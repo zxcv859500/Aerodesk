@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { calculateMetrics, isSupportedKeyCode, keyReleaseEvent, mapPointer, normalizeWheel, parseSessionLink, validateSession } from './input.js';
+import { recoveryDecision } from './recovery.js';
 
 test('supports only keys understood by both host protocol and native Mac input', () => {
   const protocol = readFileSync(new URL('../internal/protocol/input.go', import.meta.url), 'utf8');
@@ -74,4 +75,12 @@ test('uses interval metrics, including loss, instead of cumulative averages', ()
   assert.equal(calculateMetrics(current, current), null);
   assert.equal(calculateMetrics(previous, current), null);
   assert.equal(calculateMetrics(current, null), null);
+});
+
+test('limits automatic recovery and uses bounded backoff', () => {
+  assert.deepEqual(recoveryDecision(0), { retry: true, delayMs: 1000 });
+  assert.deepEqual(recoveryDecision(1), { retry: true, delayMs: 2000 });
+  assert.deepEqual(recoveryDecision(2), { retry: true, delayMs: 4000 });
+  assert.deepEqual(recoveryDecision(3), { retry: false, delayMs: 0 });
+  assert.deepEqual(recoveryDecision(-1), { retry: false, delayMs: 0 });
 });
