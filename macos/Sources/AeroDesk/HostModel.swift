@@ -236,6 +236,14 @@ final class HostModel: ObservableObject {
             let trusted = AXIsProcessTrusted()
             if !trusted { inputPermission = false; allowControl = false }
             input.handle(event: event, allowed: allowControl && trusted)
+        case "clipboard-set":
+            guard isSharing, isConnected, allowControl, AXIsProcessTrusted(),
+                  let text = event["text"] as? String, text.utf8.count <= 8 * 1024 else { return }
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(text, forType: .string)
+        case "clipboard-get":
+            guard isSharing, isConnected, allowControl, AXIsProcessTrusted() else { return }
+            engine?.sendClipboard(text: NSPasteboard.general.string(forType: .string) ?? "")
         default: break
         }
     }

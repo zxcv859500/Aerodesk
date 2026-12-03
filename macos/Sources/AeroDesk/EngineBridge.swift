@@ -87,9 +87,12 @@ final class EngineBridge {
     }
 
     func disconnectViewer() {
-        let payload = Data([2]) + Data(#"{"type":"disconnect"}"#.utf8)
-        let packet = framed(payload)
-        writer.async { [weak self] in self?.write(packet) }
+        sendCommand(type: "disconnect")
+    }
+
+    func sendClipboard(text: String) {
+        guard text.utf8.count <= 8 * 1024 else { return }
+        sendCommand(type: "clipboard-text", text: text)
     }
 
     func stop() {
@@ -109,6 +112,15 @@ final class EngineBridge {
         guard active else { return }
         do { try input.fileHandleForWriting.write(contentsOf: data) }
         catch { fail("전송 엔진에 프레임을 전달하지 못했습니다. 다시 공유를 시작하세요.") }
+    }
+
+    private func sendCommand(type: String, text: String? = nil) {
+        var command: [String: Any] = ["type": type]
+        if let text { command["text"] = text }
+        guard let data = try? JSONSerialization.data(withJSONObject: command),
+              data.count <= 16 * 1024 else { return }
+        let packet = framed(Data([2]) + data)
+        writer.async { [weak self] in self?.write(packet) }
     }
 
     private func readEvents() {

@@ -11,6 +11,7 @@ import (
 
 const MinBitrate = 500_000
 const MaxBitrate = 20_000_000
+const MaxClipboardText = 8 * 1024
 
 // Input uses pointers so missing required values cannot silently become coordinates (0,0).
 type Input struct {
@@ -24,6 +25,7 @@ type Input struct {
 	DY      *float64 `json:"dy,omitempty"`
 	Bitrate *int     `json:"bitrate,omitempty"`
 	ID      *float64 `json:"id,omitempty"`
+	Text    string   `json:"text,omitempty"`
 }
 
 var keyPattern = regexp.MustCompile(`^(Key[A-Z]|Digit[0-9]|F([1-9]|1[0-9]|2[0-4])|Numpad[0-9]|Arrow(Up|Down|Left|Right)|(Shift|Control|Alt|Meta)(Left|Right)|Enter|Escape|Backspace|Tab|Space|Minus|Equal|BracketLeft|BracketRight|Backslash|Semicolon|Quote|Backquote|Comma|Period|Slash|CapsLock|Delete|Insert|Home|End|PageUp|PageDown|Numpad(Add|Subtract|Multiply|Divide|Decimal|Enter|Equal)|IntlBackslash|IntlYen|IntlRo|Lang[12])$`)
@@ -35,7 +37,7 @@ func inRange(v *float64, min, max float64) bool {
 func ParseInput(data []byte) (Input, error) {
 	var in Input
 	bad := errors.New("invalid control event")
-	if len(data) == 0 || len(data) > 1024 {
+	if len(data) == 0 || len(data) > 16*1024 {
 		return in, bad
 	}
 	decoder := json.NewDecoder(bytes.NewReader(data))
@@ -66,6 +68,11 @@ func ParseInput(data []byte) (Input, error) {
 		}
 	case "ping":
 		if !inRange(in.ID, 0, 9_007_199_254_740_991) {
+			return Input{}, bad
+		}
+	case "clipboard-get":
+	case "clipboard-set":
+		if len(in.Text) == 0 || len(in.Text) > MaxClipboardText {
 			return Input{}, bad
 		}
 	default:

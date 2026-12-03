@@ -46,6 +46,7 @@ func TestControlInputValidation(t *testing.T) {
 		`{"type":"key","action":"up","code":"MetaLeft"}`,
 		`{"type":"wheel","dx":-100,"dy":2000}`,
 		`{"type":"release"}`, `{"type":"quality","bitrate":500000}`, `{"type":"ping","id":0}`,
+		`{"type":"clipboard-get"}`, `{"type":"clipboard-set","text":"hello"}`,
 	}
 	for _, s := range valid {
 		if _, err := ParseInput([]byte(s)); err != nil {
@@ -60,6 +61,7 @@ func TestControlInputValidation(t *testing.T) {
 		`{"type":"wheel","dx":0,"dy":2001}`, `{"type":"key","action":"press","code":"KeyA"}`,
 		`{"type":"key","action":"down","code":"LaunchShell"}`, `{"type":"quality","bitrate":499999}`,
 		`{"type":"ping","id":1e99}`, `{"type":"release","command":"anything"}`, `{"type":"release"}{}`,
+		`{"type":"clipboard-set","text":""}`,
 	}
 	for _, s := range invalid {
 		if _, err := ParseInput([]byte(s)); err == nil {
