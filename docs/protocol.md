@@ -47,7 +47,7 @@ reconnect a long-running session before they expire.
 
 Swift starts the engine subprocess. stdin: uint32 big-endian packet length
 (including type byte), uint8 type, payload. Max packet 8 MiB.
-- type 1: uint32 BE duration in microseconds, then one H.264 Annex-B access unit.
+- type 1: uint32 BE duration in microseconds, uint64 BE frame ID, then one H.264 Annex-B access unit.
   Include SPS/PPS on every IDR. Codec constrained baseline, packetization-mode=1.
   Bounded queues: drop dependent frames until next IDR after overflow; request IDR.
 - type 2: UTF-8 JSON command: `{"type":"disconnect"}`.
