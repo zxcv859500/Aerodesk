@@ -50,7 +50,9 @@ Swift starts the engine subprocess. stdin: uint32 big-endian packet length
 - type 1: uint32 BE duration in microseconds, then one H.264 Annex-B access unit.
   Include SPS/PPS on every IDR. Codec constrained baseline, packetization-mode=1.
   Bounded queues: drop dependent frames until next IDR after overflow; request IDR.
-- type 2: UTF-8 JSON command: `{"type":"disconnect"}`.
+- type 2: UTF-8 JSON command: `{"type":"disconnect"}` or
+  `{"type":"clipboard-text","text":"..." }`. Commands are bounded to 16 KiB;
+  clipboard text is bounded to 8 KiB of UTF-8.
 
 Engine stdout is newline-delimited JSON only (logs to stderr):
 - `{"type":"status","state":"connecting|ready|connected|disconnected|error","message":"..."}`
@@ -69,6 +71,12 @@ All objects have `type`. Input sizes/rates/numbers must be bounded at host.
 - release: `{"type":"release"}`. Viewer sends on blur/hidden/control-off.
 - quality: `{"type":"quality","bitrate":6000000}` (500000–20000000 bps).
 - ping: `{"type":"ping","id":123}` echoed over data channel as `pong` for RTT.
+- clipboard-get: `{"type":"clipboard-get"}` asks the host for its plain-text
+  pasteboard. The host replies with `{"type":"clipboard-text","text":"..." }`.
+- clipboard-set: `{"type":"clipboard-set","text":"..." }` replaces the host's
+  plain-text pasteboard. Both directions require viewer control and macOS
+  accessibility trust; rich text, images, files and automatic OS clipboard
+  synchronization are not supported.
 
 Viewer starts view-only; user explicitly enables control. Host also has local
 Allow Control toggle, stop sharing, and a clear active-session indicator. Tokens
@@ -78,6 +86,7 @@ address history after reading, and are never included in HTTP query/access logs.
 ## Initial limitations
 
 Mirror the logged-in user's selected display; no separate login session, kernel
-extension, FileVault pre-login, audio, file transfer or clipboard sync. Initial
+extension, FileVault pre-login, audio or file transfer. Clipboard support is
+explicit plain-text transfer only, not automatic OS clipboard sync. Initial
 video is H.264 4:2:0, bounded to 1920x1080 and up to 60 fps; text quality differs
 from RDP AVC444. Mac capture/permissions/encoding/input require hardware validation.
