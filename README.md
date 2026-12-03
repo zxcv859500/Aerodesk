@@ -9,7 +9,7 @@ TURN 서버 배포 구성을 포함합니다.
 
 > Mac 앱 소스와 빌드 스크립트를 제공합니다. Linux의 프로토콜/브라우저 테스트와
 > 실제 Mac의 캡처·하드웨어 인코딩·권한·입력 검증은 별개입니다. 실제 Mac에서의
-> 기능 검증 및 VNC 대비 성능 측정 전에는 제품 수준의 안정성이나 지연 개선을
+> 기능 검증 및 RDP/VNC 대비 성능 측정 전에는 제품 수준의 안정성이나 지연 개선을
 > 보장하지 않습니다. 이 저장소만 생성하면 인터넷 서비스가 자동 개통되지는 않습니다.
 
 ## 구현 범위
@@ -29,15 +29,20 @@ TURN 서버 배포 구성을 포함합니다.
 
 ## RDP와의 차이
 
-이 앱은 커널 드라이버나 독립적인 원격 로그인 세션을 만들지 않습니다. 로그인한
+현재 앱은 커널 드라이버나 독립적인 원격 로그인 세션을 만들지 않습니다. 로그인한
 사용자의 선택된 디스플레이를 공유합니다. 화면을 전혀 전송하지 않는 방식도
 아닙니다. 프레임 간 변화가 압축되는 영상 코덱과 실시간 전송을 이용합니다.
 
-RDP 역시 구성에 따라 H.264/HEVC 영상 인코딩을 사용합니다. 따라서 커널 모드인지
+RDP 역시 구성에 따라 H.264 YUV420/YUV444 영상 인코딩을 사용합니다. 따라서 커널 모드인지
 여부만으로 성능을 판단하지 않고, 입력 후 화면 변화까지의 지연·전송량·텍스트
 가독성을 같은 조건에서 비교해야 합니다.
 [Apple ScreenCaptureKit](https://developer.apple.com/documentation/screencapturekit),
-[Microsoft RDP 그래픽 인코딩](https://learn.microsoft.com/en-us/azure/virtual-desktop/graphics-encoding).
+[Microsoft RDP 그래픽 코덱 협상](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-rdpegfx/31c6e2b1-335b-4a75-9454-bb2309958c21).
+
+목표는 **정의된 지원 조건에서 Windows RDP 수준의 반응성**이며, 현재는 미검증입니다.
+별도 커널 드라이버의 필요성도 아직 입증되지 않았습니다. 먼저 구간별 지연과
+동일 품질의 RDP 비교를 측정하고, 확인된 병목에 따라 전송·클라이언트·캡처 경로를
+개선합니다. [판정 계획](docs/validation.md#성능-비교)과 [설계 판단](docs/architecture.md#커널-드라이버와-rdp-성능-목표)을 참고하세요.
 
 ## 시작하기
 
