@@ -15,9 +15,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/zxcv859500/Aerodesk/internal/protocol"
 	"github.com/gorilla/websocket"
 	"github.com/pion/webrtc/v4"
+	"github.com/zxcv859500/Aerodesk/internal/protocol"
 )
 
 type Config struct {
