@@ -12,7 +12,7 @@ services:
       AERODESK_HOST_KEY: ${AERODESK_HOST_KEY:?Set a random host registration key}
       AERODESK_TURN_SECRET: ${AERODESK_TURN_SECRET:?Set a separate random TURN secret}
       AERODESK_STUN_URLS: stun:${AERODESK_DOMAIN:?Set your DNS name}:3478
-      AERODESK_TURN_URLS: turn:${AERODESK_DOMAIN}:3478?transport=udp,turn:${AERODESK_DOMAIN}:3478?transport=tcp
+      AERODESK_TURN_URLS: ${AERODESK_TURN_URLS:-turn:${AERODESK_DOMAIN}:3478?transport=udp,turn:${AERODESK_DOMAIN}:3478?transport=tcp}
     read_only: true
     security_opt:
       - no-new-privileges:true
@@ -42,8 +42,12 @@ services:
       AERODESK_PUBLIC_IP: ${AERODESK_PUBLIC_IP:?Set your public IPv4}
       AERODESK_TURN_RELAY_IP: ${AERODESK_TURN_RELAY_IP:?Set the IPv4 assigned to the VPS}
       AERODESK_TURN_SECRET: ${AERODESK_TURN_SECRET:?Set a separate random TURN secret}
+      AERODESK_TURN_TLS_PORT: ${AERODESK_TURN_TLS_PORT:-5349}
+      AERODESK_TURN_TLS_CERT: ${AERODESK_TURN_TLS_CERT:-}
+      AERODESK_TURN_TLS_KEY: ${AERODESK_TURN_TLS_KEY:-}
     volumes:
       - ./turn-entrypoint.sh:/etc/coturn/aerodesk-entrypoint.sh:ro
+      - ./turn-certs:/etc/coturn/certs:ro
     read_only: true
     tmpfs:
       - /tmp:size=8m,mode=1777
