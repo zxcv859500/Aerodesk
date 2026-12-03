@@ -1,0 +1,54 @@
+name: Build and test
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  engine-and-viewer:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.x'
+          cache: true
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: go vet ./...
+      - run: go test -race ./...
+      - run: npm --prefix web test
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - run: go build -o build/aerodesk-engine ./cmd/aerodesk-engine
+      - run: go build -o build/turn-fixture ./scripts/turn-fixture
+      - name: Synthetic H.264 and input through direct WebRTC
+        run: npm run test:e2e
+      - name: Synthetic H.264 and input through TURN
+        run: npm run test:e2e
+        env:
+          E2E_TURN: '1'
+
+  macos-build:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.x'
+          cache: true
+      - name: Build Apple Silicon app
+        run: ./scripts/build-macos.sh
+      - name: Archive local-development app
+        run: ditto -c -k --sequesterRsrc --keepParent dist/AeroDesk.app dist/AeroDesk-macos-arm64.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AeroDesk-macos-arm64-development
+          path: dist/AeroDesk-macos-arm64.zip
+      # Compilation does not test ScreenCaptureKit, TCC permissions, hardware
+      # VideoToolbox encoding, CGEvent delivery, or end-to-end desktop latency.

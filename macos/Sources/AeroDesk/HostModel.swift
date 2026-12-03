@@ -1,0 +1,278 @@
+import AppKit
+import ApplicationServices
+import Combine
+import Foundation
+import ScreenCaptureKit
+import Security
+
+@MainActor
+final class HostModel: ObservableObject {
+    @Published var relayAddress = ""
+    @Published var hostKey = ""
+    @Published var displays: [SCDisplay] = []
+    @Published var selectedDisplayID: CGDirectDisplayID = 0
+    @Published var isSharing = false
+    @Published var isBusy = false
+    @Published var isConnected = false
+    @Published var status = "공유 준비"
+    @Published var errorMessage: String?
+    @Published var viewerLink = ""
+    @Published var screenPermission = false
+    @Published var inputPermission = false
+    @Published var targetBitrate = 6_000_000
+    @Published var linkCopied = false
+    @Published var allowControl = false {
+        didSet { if !allowControl { input.releaseAll() } }
+    }
+
+    private let input = InputController()
+    private var engine: EngineBridge?
+    private var capture: ScreenCapture?
+    private var generation = UUID()
+    private var isStopping = false
+
+    func refreshPermissions() {
+        screenPermission = CGPreflightScreenCaptureAccess()
+        inputPermission = AXIsProcessTrusted()
+        if !inputPermission { allowControl = false; input.releaseAll() }
+    }
+
+    func requestScreenPermission() {
+        _ = CGRequestScreenCaptureAccess()
+        refreshPermissions()
+        if !screenPermission { openPrivacy("Privacy_ScreenCapture") }
+    }
+
+    func requestInputPermission() {
+        let key = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
+        _ = AXIsProcessTrustedWithOptions([key: true] as CFDictionary)
+        refreshPermissions()
+    }
+
+    func loadDisplays() async {
+        guard !isSharing, !isBusy else { return }
+        isBusy = true
+        errorMessage = nil
+        defer { isBusy = false }
+        do { try await refreshDisplays() }
+        catch { errorMessage = error.localizedDescription }
+    }
+
+    func start() async {
+        guard !isSharing, !isBusy else { return }
+        isBusy = true
+        errorMessage = nil
+        status = "화면 캡처 준비 중"
+        let currentGeneration = UUID()
+        generation = currentGeneration
+        defer { if generation == currentGeneration { isBusy = false } }
+        do {
+            let addresses = try validatedAddresses()
+            guard hostKey.count >= 32 else {
+                throw HostError.message("중계 서버에 설정한 32자 이상의 호스트 등록 키를 입력하세요.")
+            }
+            try await refreshDisplays()
+            guard generation == currentGeneration else { return }
+            guard let display = displays.first(where: { $0.displayID == selectedDisplayID }) else {
+                throw HostError.message("공유할 화면을 선택하세요.")
+            }
+            let room = try randomHex(bytes: 16)
+            let token = try randomHex(bytes: 32)
+            var viewerURL = addresses.viewer
+            viewerURL.fragment = "room=\(room)&token=\(token)"
+            guard let link = viewerURL.url?.absoluteString else {
+                throw HostError.message("접속 링크를 만들지 못했습니다.")
+            }
+            let engine = EngineBridge()
+            let capture = ScreenCapture()
+            capture.onFrame = { [weak engine] bytes, duration, keyframe in
+                engine?.sendFrame(bytes, durationUS: duration, isKeyframe: keyframe)
+            }
+            capture.onFailure = { [weak self] message in
+                Task { @MainActor in
+                    guard let self, self.generation == currentGeneration else { return }
+                    self.errorMessage = message
+                    await self.stop()
+                }
+            }
+            engine.onKeyframeNeeded = { [weak capture] in capture?.requestKeyframe() }
+            engine.onEvent = { [weak self] event in
+                Task { @MainActor in
+                    guard let self, self.generation == currentGeneration else { return }
+                    self.handle(event)
+                }
+            }
+            engine.onFailure = { [weak self] message in
+                Task { @MainActor in
+                    guard let self, self.generation == currentGeneration else { return }
+                    self.errorMessage = message
+                    await self.stop()
+                }
+            }
+            self.engine = engine
+            self.capture = capture
+            input.displayBounds = CGDisplayBounds(display.displayID)
+            targetBitrate = 6_000_000
+            try engine.start(relayURL: addresses.websocket, room: room, token: token, hostKey: hostKey)
+            try await capture.start(display: display, bitrate: targetBitrate)
+            guard generation == currentGeneration else {
+                engine.stop()
+                await capture.stop()
+                return
+            }
+            isSharing = true
+            viewerLink = link
+            linkCopied = false
+            refreshPermissions()
+            if status == "화면 캡처 준비 중" { status = "중계 서버 연결 중" }
+        } catch {
+            guard generation == currentGeneration else { return }
+            errorMessage = error.localizedDescription
+            await stop()
+        }
+    }
+
+    func stop() async {
+        guard !isStopping else { return }
+        isStopping = true
+        let stoppedGeneration = UUID()
+        generation = stoppedGeneration
+        isBusy = true
+        defer {
+            isStopping = false
+            if generation == stoppedGeneration { isBusy = false }
+        }
+        let oldCapture = capture
+        capture = nil
+        engine?.stop()
+        engine = nil
+        input.releaseAll()
+        allowControl = false
+        isConnected = false
+        isSharing = false
+        viewerLink = ""
+        linkCopied = false
+        status = "공유 중지됨"
+        await oldCapture?.stop()
+    }
+
+    /// Synchronous cleanup for app termination; macOS tears down capture next.
+    func stopImmediately() {
+        generation = UUID()
+        engine?.stop()
+        input.releaseAll()
+    }
+
+    func disconnectViewer() {
+        engine?.disconnectViewer()
+        input.releaseAll()
+        allowControl = false
+        isConnected = false
+        status = "접속 종료 요청 중"
+    }
+
+    func copyLink() {
+        guard !viewerLink.isEmpty else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(viewerLink, forType: .string)
+        linkCopied = true
+    }
+
+    private func refreshDisplays() async throws {
+        refreshPermissions()
+        if !screenPermission {
+            _ = CGRequestScreenCaptureAccess()
+            refreshPermissions()
+            guard screenPermission else {
+                throw HostError.message("시스템 설정 → 개인정보 보호 및 보안 → 화면 및 시스템 오디오 녹음에서 AeroDesk를 허용하세요. 허용 후 앱을 다시 열어야 할 수 있습니다.")
+            }
+        }
+        let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+        displays = content.displays.sorted { $0.displayID < $1.displayID }
+        guard !displays.isEmpty else { throw HostError.message("캡처할 수 있는 화면이 없습니다.") }
+        if !displays.contains(where: { $0.displayID == selectedDisplayID }) {
+            selectedDisplayID = displays.first?.displayID ?? 0
+        }
+    }
+
+    private func handle(_ event: [String: Any]) {
+        guard let type = event["type"] as? String else { return }
+        switch type {
+        case "status":
+            let state = event["state"] as? String ?? ""
+            switch state {
+            case "connecting": status = "중계 서버 연결 중"
+            case "ready":
+                status = "접속 대기 중"
+                isConnected = false
+                allowControl = false
+                input.releaseAll()
+            case "connected":
+                status = "원격 사용자 연결됨"
+                isConnected = true
+                capture?.requestKeyframe()
+            case "disconnected":
+                status = "접속 대기 중 · 연결 종료됨"
+                isConnected = false
+                allowControl = false
+                input.releaseAll()
+            case "error":
+                status = "연결 오류"
+                isConnected = false
+                allowControl = false
+                input.releaseAll()
+                errorMessage = event["message"] as? String ?? "중계 서버 연결 상태를 확인하세요."
+            default: break
+            }
+        case "keyframe": capture?.requestKeyframe()
+        case "bitrate":
+            if let bps = event["bps"] as? Int, (500_000...20_000_000).contains(bps) {
+                targetBitrate = bps
+                capture?.updateBitrate(bps)
+            }
+        case "release": input.releaseAll()
+        case "pointer", "key", "wheel":
+            guard isSharing, isConnected else { return }
+            let trusted = AXIsProcessTrusted()
+            if !trusted { inputPermission = false; allowControl = false }
+            input.handle(event: event, allowed: allowControl && trusted)
+        default: break
+        }
+    }
+
+    private func validatedAddresses() throws -> (websocket: String, viewer: URLComponents) {
+        guard var components = URLComponents(string: relayAddress.trimmingCharacters(in: .whitespacesAndNewlines)),
+              let host = components.host, !host.isEmpty,
+              components.user == nil, components.password == nil,
+              components.query == nil, components.fragment == nil,
+              components.path.isEmpty || components.path == "/" else {
+            throw HostError.message("중계 서버의 기본 HTTPS 주소를 입력하세요. 예: https://remote.example.com")
+        }
+        let loopback = ["localhost", "127.0.0.1", "::1", "[::1]"].contains(host.lowercased())
+        guard components.scheme == "https" || (components.scheme == "http" && loopback) else {
+            throw HostError.message("인터넷 연결에는 HTTPS 중계 서버가 필요합니다. HTTP는 로컬 개발 주소에서만 허용됩니다.")
+        }
+        components.path = "/"
+        let viewer = components
+        components.scheme = components.scheme == "https" ? "wss" : "ws"
+        components.path = "/ws"
+        guard let websocket = components.url?.absoluteString else {
+            throw HostError.message("중계 서버 주소를 확인하세요.")
+        }
+        return (websocket, viewer)
+    }
+
+    private func randomHex(bytes count: Int) throws -> String {
+        var bytes = [UInt8](repeating: 0, count: count)
+        guard SecRandomCopyBytes(kSecRandomDefault, count, &bytes) == errSecSuccess else {
+            throw HostError.message("보안 접속 토큰을 생성하지 못했습니다.")
+        }
+        return bytes.map { String(format: "%02x", $0) }.joined()
+    }
+
+    private func openPrivacy(_ anchor: String) {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?\(anchor)") {
+            NSWorkspace.shared.open(url)
+        }
+    }
+}

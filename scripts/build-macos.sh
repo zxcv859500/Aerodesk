@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+project_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+if [[ "$(uname -s)" != "Darwin" ]]; then
+  echo "AeroDesk.app requires macOS 14+ and Xcode command line tools." >&2
+  exit 1
+fi
+if ! command -v swift >/dev/null || ! command -v go >/dev/null; then
+  echo "Install Xcode command line tools (Swift 5.9+) and Go, then retry." >&2
+  exit 1
+fi
+
+app_path="$project_root/dist/AeroDesk.app"
+mkdir -p "$app_path/Contents/MacOS" "$app_path/Contents/Helpers" "$app_path/Contents/Resources"
+
+# Build explicitly for the requested Apple Silicon hosts, also on Intel Macs
+# equipped with a recent Xcode SDK. Requires macOS 14+ at runtime.
+(
+  cd "$project_root"
+  CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -trimpath -ldflags='-s -w' \
+    -o "$app_path/Contents/Helpers/aerodesk-engine" ./cmd/aerodesk-engine
+)
+swift build --package-path "$project_root/macos" --configuration release --arch arm64
+swift_bin_path="$(swift build --package-path "$project_root/macos" --configuration release --arch arm64 --show-bin-path)"
+cp "$swift_bin_path/AeroDesk" "$app_path/Contents/MacOS/AeroDesk"
+cp "$project_root/macos/Resources/Info.plist" "$app_path/Contents/Info.plist"
+
+signing_identity="${CODESIGN_IDENTITY:--}"
+if [[ "$signing_identity" == "-" ]]; then
+  codesign --force --sign - "$app_path/Contents/Helpers/aerodesk-engine"
+  codesign --force --sign - "$app_path"
+else
+  codesign --force --options runtime --timestamp --sign "$signing_identity" \
+    "$app_path/Contents/Helpers/aerodesk-engine"
+  codesign --force --options runtime --timestamp --sign "$signing_identity" "$app_path"
+fi
+codesign --verify --deep --strict "$app_path"
+echo "Built $app_path"
+echo "Open this app bundle to grant Screen Recording and Accessibility permissions."
+echo "Ad-hoc builds are for local testing. Distribution requires Developer ID signing and notarization."

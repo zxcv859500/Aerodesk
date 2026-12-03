@@ -1,0 +1,262 @@
+// Real WebRTC integration test using generated video, not a Mac screen.
+// Prerequisites: build/aerodesk-engine, ffmpeg with libx264, Playwright Chromium.
+import assert from 'node:assert/strict';
+import { spawn, execFileSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
+import { mkdtemp, readFile, mkdir, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
+import net from 'node:net';
+
+const require = createRequire(import.meta.url);
+const { chromium } = require('playwright');
+const root = resolve(fileURLToPath(new URL('..', import.meta.url)));
+const artifacts = join(root, 'artifacts');
+const temp = await mkdtemp(join(tmpdir(), 'aerodesk-e2e-'));
+const processes = [];
+const forceTURN = process.env.E2E_TURN === '1';
+let browser;
+let frameTimer;
+let childLogs = '';
+let testPage;
+const hostEvents = [];
+
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+async function until(predicate, label, timeout = 15000) {
+  const end = Date.now() + timeout;
+  while (Date.now() < end) {
+    if (await predicate()) return;
+    await sleep(50);
+  }
+  throw new Error(`Timed out: ${label}`);
+}
+async function unusedPort() {
+  const socket = net.createServer();
+  await new Promise(resolve => socket.listen(0, '127.0.0.1', resolve));
+  const port = socket.address().port;
+  await new Promise(resolve => socket.close(resolve));
+  return port;
+}
+function start(args, env, binary = 'aerodesk-engine') {
+  const child = spawn(join(root, 'build', binary), args, {
+    cwd: root, env: { ...process.env, ...env }, stdio: ['pipe', 'pipe', 'pipe']
+  });
+  processes.push(child);
+  child.stderr.on('data', chunk => { childLogs += chunk.toString(); });
+  child.on('error', error => { childLogs += error.message; });
+  return child;
+}
+function accessUnits(data) {
+  const boundaries = [];
+  for (let i = 0; i < data.length - 4; i++) {
+    let prefix = 0;
+    if (data[i] === 0 && data[i + 1] === 0) {
+      if (data[i + 2] === 1) prefix = 3;
+      else if (data[i + 2] === 0 && data[i + 3] === 1) prefix = 4;
+    }
+    if (prefix) {
+      if ((data[i + prefix] & 31) === 9) boundaries.push(i);
+      i += prefix - 1;
+    }
+  }
+  assert.ok(boundaries.length > 30, 'fixture has frame access unit delimiters');
+  return boundaries.map((offset, i) => data.subarray(offset, boundaries[i + 1] ?? data.length));
+}
+async function waitForVideo(page) {
+  await page.waitForFunction(() => {
+    const video = document.querySelector('#remote-video');
+    return video && video.videoWidth > 0 && video.readyState >= 2 &&
+      video.getVideoPlaybackQuality().totalVideoFrames >= 5;
+  }, null, { timeout: 25000 });
+}
+
+try {
+  await mkdir(artifacts, { recursive: true });
+  const fixture = join(temp, 'pattern.h264');
+  execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-f', 'lavfi',
+    '-i', 'testsrc2=size=640x360:rate=30', '-t', '3', '-an', '-c:v', 'libx264',
+    '-profile:v', 'baseline', '-level', '3.1', '-pix_fmt', 'yuv420p',
+    '-preset', 'ultrafast', '-tune', 'zerolatency',
+    '-x264-params', 'aud=1:repeat-headers=1:keyint=30:scenecut=0', '-f', 'h264', fixture]);
+  const frames = accessUnits(await readFile(fixture));
+  const port = await unusedPort();
+  const base = `http://127.0.0.1:${port}`;
+  const hostKey = randomBytes(32).toString('hex');
+  const room = randomBytes(16).toString('hex');
+  const token = randomBytes(32).toString('hex');
+  const turnSecret = randomBytes(32).toString('hex');
+  let turnPort;
+  if (forceTURN) {
+    const turn = start([], { AERODESK_TURN_SECRET: turnSecret }, 'turn-fixture');
+    let output = '';
+    turn.stdout.on('data', chunk => {
+      output += chunk;
+      if (output.includes('\n')) turnPort = JSON.parse(output.split('\n')[0]).port;
+    });
+    await until(() => turnPort, 'local test TURN listener');
+  }
+  const relay = start(['relay', '--listen', `127.0.0.1:${port}`], {
+    AERODESK_HOST_KEY: hostKey, AERODESK_STUN_URLS: '',
+    AERODESK_TURN_URLS: forceTURN ? `turn:127.0.0.1:${turnPort}?transport=udp` : '',
+    AERODESK_TURN_SECRET: forceTURN ? turnSecret : ''
+  });
+  await until(async () => {
+    try { return (await fetch(base)).ok; } catch { return false; }
+  }, 'relay HTTP listener');
+  assert.equal(relay.exitCode, null);
+  const host = start(['host'], {
+    AERODESK_RELAY_URL: `ws://127.0.0.1:${port}/ws`, AERODESK_HOST_KEY: hostKey,
+    AERODESK_ROOM: room, AERODESK_TOKEN: token,
+    AERODESK_FORCE_RELAY: forceTURN ? '1' : '0'
+  });
+  const events = hostEvents;
+  let partial = '';
+  host.stdout.on('data', chunk => {
+    partial += chunk;
+    const lines = partial.split('\n');
+    partial = lines.pop();
+    for (const line of lines) {
+      try { events.push(JSON.parse(line)); } catch { throw new Error('Non-JSON engine stdout'); }
+    }
+  });
+  host.stdin.on('error', () => {});
+  await until(() => events.some(e => e.type === 'status' && e.state === 'ready'), 'host registration');
+  let frame = 0;
+  let writePending = false;
+  frameTimer = setInterval(() => {
+    if (writePending || host.stdin.destroyed) return;
+    const sample = frames[frame++ % frames.length];
+    const packet = Buffer.alloc(9 + sample.length);
+    packet.writeUInt32BE(5 + sample.length, 0);
+    packet[4] = 1;
+    packet.writeUInt32BE(33333, 5);
+    sample.copy(packet, 9);
+    if (!host.stdin.write(packet)) {
+      writePending = true;
+      host.stdin.once('drain', () => { writePending = false; });
+    }
+  }, 1000 / 30);
+
+  browser = await chromium.launch({
+    executablePath: process.env.CHROMIUM_PATH || undefined,
+    headless: true, args: ['--no-sandbox', '--autoplay-policy=no-user-gesture-required']
+  });
+  const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
+  await context.addInitScript(({ forceTURN }) => {
+    const Original = window.RTCPeerConnection;
+    window.__testPeers = [];
+    window.RTCPeerConnection = new Proxy(Original, {
+      construct(target, args) {
+        const config = { ...args[0] };
+        if (forceTURN) config.iceTransportPolicy = 'relay';
+        const pc = new target(config);
+        window.__testPeers.push(pc);
+        return pc;
+      }
+    });
+  }, { forceTURN });
+  const page = await context.newPage();
+  testPage = page;
+  const pageErrors = [];
+  page.on('pageerror', error => pageErrors.push(error.message));
+  await page.goto(`${base}/#room=${room}&token=${token}`);
+  await page.waitForFunction(() => location.hash === '');
+  await page.screenshot({ path: join(artifacts, 'viewer-ready.png'), fullPage: true });
+  await page.locator('#connect').click();
+  await waitForVideo(page);
+
+  const video = page.locator('#remote-video');
+  const initialPointers = events.filter(e => e.type === 'pointer').length;
+  await video.click();
+  await sleep(150);
+  assert.equal(events.filter(e => e.type === 'pointer').length, initialPointers,
+    'viewer must start view-only');
+  await page.locator('#control-toggle').check();
+  await video.click();
+  await page.keyboard.press('a');
+  await page.mouse.wheel(0, 80);
+  await until(() => events.some(e => e.type === 'key' && e.code === 'KeyA' && e.action === 'down'),
+    'encrypted data channel keyboard input');
+  assert.ok(events.some(e => e.type === 'pointer' && e.action === 'down'));
+  await until(() => events.some(e => e.type === 'wheel'), 'wheel input');
+  const releases = events.filter(e => e.type === 'release').length;
+  await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+  await until(() => events.filter(e => e.type === 'release').length > releases, 'release on blur');
+  await sleep(1500);
+  const decoded = await video.evaluate(video => ({
+    width: video.videoWidth, height: video.videoHeight,
+    frames: video.getVideoPlaybackQuality().totalVideoFrames
+  }));
+  assert.equal(decoded.width, 640);
+  assert.ok(decoded.frames > 10);
+  const candidate = await page.evaluate(async () => {
+    const pc = window.__testPeers.at(-1);
+    const stats = await pc.getStats();
+    let pair;
+    for (const stat of stats.values()) {
+      if (stat.type === 'transport' && stat.selectedCandidatePairId) {
+        pair = stats.get(stat.selectedCandidatePairId);
+      }
+    }
+    if (!pair) return null;
+    return { local: stats.get(pair.localCandidateId)?.candidateType,
+      remote: stats.get(pair.remoteCandidateId)?.candidateType };
+  });
+  assert.ok(candidate, 'selected ICE candidate pair exists');
+  if (forceTURN) assert.deepEqual(candidate, { local: 'relay', remote: 'relay' });
+  await page.screenshot({ path: join(artifacts, 'viewer-connected.png'), fullPage: true });
+  const beforeDisconnect = events.length;
+  await page.locator('#disconnect').click();
+  await until(() => events.slice(beforeDisconnect).some(e => e.type === 'release') &&
+    events.slice(beforeDisconnect).some(e => e.type === 'status' && e.state === 'ready'), 'disconnect');
+  await page.locator('#connect').click();
+  await waitForVideo(page);
+  await page.locator('#disconnect').click();
+
+  const mobile = await context.newPage();
+  await mobile.setViewportSize({ width: 390, height: 844 });
+  await mobile.goto(base);
+  assert.ok(await mobile.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+    'mobile layout has no horizontal overflow');
+  await mobile.screenshot({ path: join(artifacts, 'viewer-mobile.png'), fullPage: true });
+  assert.deepEqual(pageErrors, [], 'no browser runtime errors');
+  console.log(JSON.stringify({ result: 'PASS', fixture: 'synthetic H.264, not Mac capture',
+    path: forceTURN ? 'forced local TURN relay' : 'direct local connection', candidate,
+    decoded, checks: ['encrypted WebRTC video decode', 'view-only default', 'keyboard/pointer/wheel',
+      'release on blur', 'disconnect/reconnect', 'mobile layout', 'no JS runtime errors'] }, null, 2));
+} catch (error) {
+  console.error(error);
+  if (testPage) {
+    const diagnostics = await testPage.evaluate(async () => {
+      const video = document.querySelector('#remote-video');
+      const pc = window.__testPeers?.at(-1);
+      const stats = pc ? Array.from((await pc.getStats()).values()) : [];
+      return { state: document.body.dataset.state,
+        message: document.querySelector('#message')?.textContent,
+        width: video?.videoWidth, ready: video?.readyState,
+        codecs: RTCRtpReceiver.getCapabilities('video').codecs.map(c => c.mimeType),
+        connection: pc?.connectionState, ice: pc?.iceConnectionState,
+        inbound: stats.filter(s => s.type === 'inbound-rtp').map(s => ({
+          packetsReceived: s.packetsReceived, bytesReceived: s.bytesReceived,
+          framesDecoded: s.framesDecoded, keyFramesDecoded: s.keyFramesDecoded
+        })) };
+    }).catch(() => ({ unavailable: true }));
+    console.error(JSON.stringify(diagnostics));
+  }
+  console.error(JSON.stringify(hostEvents.filter(e => e.type === 'status').slice(-10)));
+  // Never emit child logs: they may include a secret if an implementation regresses.
+  console.error(`Child diagnostics captured (${childLogs.length} bytes); not printed to protect credentials.`);
+  process.exitCode = 1;
+} finally {
+  clearInterval(frameTimer);
+  await browser?.close();
+  for (const child of processes.reverse()) {
+    child.stdin?.end();
+    child.kill('SIGTERM');
+    await Promise.race([new Promise(resolve => child.once('exit', resolve)), sleep(1000)]);
+    if (child.exitCode === null) child.kill('SIGKILL');
+  }
+  await rm(temp, { recursive: true, force: true });
+}

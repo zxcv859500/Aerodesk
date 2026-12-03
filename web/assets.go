@@ -1,0 +1,8 @@
+package web
+
+import "embed"
+
+// Assets are compiled into the relay binary; no frontend build tool is needed.
+//
+//go:embed index.html style.css input.js app.js
+var Assets embed.FS

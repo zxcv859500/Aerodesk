@@ -1,0 +1,75 @@
+package protocol
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"io"
+	"math"
+	"regexp"
+)
+
+const MinBitrate = 500_000
+const MaxBitrate = 20_000_000
+
+// Input uses pointers so missing required values cannot silently become coordinates (0,0).
+type Input struct {
+	Type    string   `json:"type"`
+	Action  string   `json:"action,omitempty"`
+	X       *float64 `json:"x,omitempty"`
+	Y       *float64 `json:"y,omitempty"`
+	Button  *int     `json:"button,omitempty"`
+	Code    string   `json:"code,omitempty"`
+	DX      *float64 `json:"dx,omitempty"`
+	DY      *float64 `json:"dy,omitempty"`
+	Bitrate *int     `json:"bitrate,omitempty"`
+	ID      *float64 `json:"id,omitempty"`
+}
+
+var keyPattern = regexp.MustCompile(`^(Key[A-Z]|Digit[0-9]|F([1-9]|1[0-9]|2[0-4])|Numpad[0-9]|Arrow(Up|Down|Left|Right)|(Shift|Control|Alt|Meta)(Left|Right)|Enter|Escape|Backspace|Tab|Space|Minus|Equal|BracketLeft|BracketRight|Backslash|Semicolon|Quote|Backquote|Comma|Period|Slash|CapsLock|Delete|Insert|Home|End|PageUp|PageDown|Numpad(Add|Subtract|Multiply|Divide|Decimal|Enter|Equal)|IntlBackslash|IntlYen|IntlRo|Lang[12])$`)
+
+func inRange(v *float64, min, max float64) bool {
+	return v != nil && !math.IsNaN(*v) && !math.IsInf(*v, 0) && *v >= min && *v <= max
+}
+
+func ParseInput(data []byte) (Input, error) {
+	var in Input
+	bad := errors.New("invalid control event")
+	if len(data) == 0 || len(data) > 1024 {
+		return in, bad
+	}
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&in); err != nil {
+		return in, bad
+	}
+	if err := decoder.Decode(new(any)); err != io.EOF {
+		return in, bad
+	}
+	switch in.Type {
+	case "pointer":
+		if (in.Action != "move" && in.Action != "down" && in.Action != "up") || !inRange(in.X, 0, 1) || !inRange(in.Y, 0, 1) || in.Button == nil || *in.Button < 0 || *in.Button > 2 {
+			return Input{}, bad
+		}
+	case "key":
+		if (in.Action != "down" && in.Action != "up") || !keyPattern.MatchString(in.Code) {
+			return Input{}, bad
+		}
+	case "wheel":
+		if !inRange(in.DX, -2000, 2000) || !inRange(in.DY, -2000, 2000) {
+			return Input{}, bad
+		}
+	case "release":
+	case "quality":
+		if in.Bitrate == nil || *in.Bitrate < MinBitrate || *in.Bitrate > MaxBitrate {
+			return Input{}, bad
+		}
+	case "ping":
+		if !inRange(in.ID, 0, 9_007_199_254_740_991) {
+			return Input{}, bad
+		}
+	default:
+		return Input{}, bad
+	}
+	return in, nil
+}

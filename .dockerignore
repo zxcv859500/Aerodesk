@@ -1,0 +1,13 @@
+.git
+.env
+**/.env
+node_modules
+build
+dist
+macos/.build
+macos/.swiftpm
+test-results
+playwright-report
+*.log
+*.pem
+*.key

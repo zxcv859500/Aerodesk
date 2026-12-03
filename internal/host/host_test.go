@@ -1,0 +1,192 @@
+package host
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/zxcv859500/Aerodesk/internal/protocol"
+	"github.com/pion/webrtc/v4"
+)
+
+func TestConfigRequiresTLSExceptLoopback(t *testing.T) {
+	config := Config{RelayURL: "wss://remote.example/ws", Room: strings.Repeat("a", 32), Token: strings.Repeat("b", 64), HostKey: strings.Repeat("k", 32)}
+	if err := config.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	for _, address := range []string{"ws://remote.example/ws", "wss://u:p@remote.example/ws", "wss://remote.example/ws?token=x", "wss://remote.example/", "file:///ws"} {
+		config.RelayURL = address
+		if err := config.Validate(); err == nil {
+			t.Errorf("accepted %s", address)
+		}
+	}
+	for _, address := range []string{"ws://127.0.0.1:3000/ws", "ws://localhost:3000/ws", "ws://[::1]:3000/ws"} {
+		config.RelayURL = address
+		if err := config.Validate(); err != nil {
+			t.Errorf("rejected %s: %v", address, err)
+		}
+	}
+}
+
+func TestQueueDropsDependenciesUntilIDR(t *testing.T) {
+	queue := newFrameQueue()
+	queue.push(protocol.Frame{Data: []byte{1}})
+	if len(queue.frames) != 0 {
+		t.Fatal("accepted P frame before IDR")
+	}
+	queue.push(protocol.Frame{Data: []byte{2}, Keyframe: true})
+	queue.push(protocol.Frame{Data: []byte{3}})
+	queue.push(protocol.Frame{Data: []byte{4}})
+	if !queue.push(protocol.Frame{Data: []byte{5}}) {
+		t.Fatal("overflow did not request IDR")
+	}
+	if len(queue.frames) != 0 {
+		t.Fatal("retained dependent frames on overflow")
+	}
+	queue.push(protocol.Frame{Data: []byte{6}})
+	queue.push(protocol.Frame{Data: []byte{7}, Keyframe: true})
+	frame, ok := queue.pop(context.Background())
+	if !ok || frame.Data[0] != 7 {
+		t.Fatal("did not recover at next IDR")
+	}
+}
+
+func TestWebRTCVideoAndValidatedControl(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	emitted := make(chan []byte, 100)
+	failed := make(chan struct{}, 1)
+	p, err := newPeer(ctx, nil, false, func(value any) {
+		b, _ := json.Marshal(value)
+		select {
+		case emitted <- b:
+		default:
+		}
+	}, func() {
+		select {
+		case failed <- struct{}{}:
+		default:
+		}
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.close()
+	// The native capture stream starts before a viewer negotiates. These frames
+	// must not hit an unbound SRTP writer and abort the pending connection.
+	for range 10 {
+		p.enqueue(protocol.Frame{Data: []byte{0, 0, 0, 1, 0x65, 0x88}, Keyframe: true, Duration: time.Second / 60})
+	}
+	if len(p.queue.frames) != 0 {
+		t.Fatal("queued frames before DTLS connected")
+	}
+	settings := webrtc.SettingEngine{}
+	settings.SetIncludeLoopbackCandidate(true)
+	viewer, err := webrtc.NewAPI(webrtc.WithSettingEngine(settings)).NewPeerConnection(webrtc.Configuration{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer viewer.Close()
+	if _, err = viewer.AddTransceiverFromKind(webrtc.RTPCodecTypeVideo, webrtc.RTPTransceiverInit{Direction: webrtc.RTPTransceiverDirectionRecvonly}); err != nil {
+		t.Fatal(err)
+	}
+	control, err := viewer.CreateDataChannel("control", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	opened := make(chan struct{})
+	control.OnOpen(func() { close(opened) })
+	pongs := make(chan string, 1)
+	control.OnMessage(func(message webrtc.DataChannelMessage) {
+		select {
+		case pongs <- string(message.Data):
+		default:
+		}
+	})
+	received := make(chan struct{}, 1)
+	viewer.OnTrack(func(track *webrtc.TrackRemote, _ *webrtc.RTPReceiver) {
+		packet, _, readErr := track.ReadRTP()
+		if readErr == nil && len(packet.Payload) > 0 {
+			select {
+			case received <- struct{}{}:
+			default:
+			}
+		}
+	})
+	offer, err := viewer.CreateOffer(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gathered := webrtc.GatheringCompletePromise(viewer)
+	if err = viewer.SetLocalDescription(offer); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-gathered:
+	case <-ctx.Done():
+		t.Fatal("viewer ICE timed out")
+	}
+	answer, err := p.answer(viewer.LocalDescription().SDP)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = viewer.SetRemoteDescription(webrtc.SessionDescription{Type: webrtc.SDPTypeAnswer, SDP: answer}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-opened:
+	case <-ctx.Done():
+		t.Fatal("control channel did not open")
+	}
+	p.enqueue(protocol.Frame{Data: []byte{0, 0, 0, 1, 0x65, 0x88, 0x84, 0x21}, Keyframe: true, Duration: time.Second / 60})
+	select {
+	case <-received:
+	case <-ctx.Done():
+		t.Fatal("H264 RTP did not arrive")
+	}
+	if err = control.SendText(`{"type":"key","action":"down","code":"KeyA"}`); err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for !found {
+		select {
+		case event := <-emitted:
+			found = strings.Contains(string(event), `"code":"KeyA"`)
+		case <-ctx.Done():
+			t.Fatal("validated key did not reach native pipe")
+		}
+	}
+	if err = control.SendText(`{"type":"ping","id":123}`); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case pong := <-pongs:
+		if !strings.Contains(pong, `"type":"pong"`) {
+			t.Fatal(pong)
+		}
+	case <-ctx.Done():
+		t.Fatal("missing pong")
+	}
+	if err = control.SendText(`{"type":"quality","bitrate":2000000}`); err != nil {
+		t.Fatal(err)
+	}
+	found = false
+	for !found {
+		select {
+		case event := <-emitted:
+			found = strings.Contains(string(event), `"bps":2000000`)
+		case <-ctx.Done():
+			t.Fatal("quality did not reach encoder")
+		}
+	}
+	if err = control.SendText(`{"type":"key","action":"down","code":"Execute"}`); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-failed:
+	case <-ctx.Done():
+		t.Fatal("malformed remote input did not terminate session")
+	}
+}
