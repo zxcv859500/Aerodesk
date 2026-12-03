@@ -22,6 +22,7 @@ let frameTimer;
 let childLogs = '';
 let testPage;
 const hostEvents = [];
+const signalEvents = [];
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 async function until(predicate, label, timeout = 15000) {
@@ -147,18 +148,48 @@ try {
   await context.addInitScript(({ forceTURN }) => {
     const Original = window.RTCPeerConnection;
     window.__testPeers = [];
+    window.__testStates = [];
+    window.__testCandidates = [];
     window.RTCPeerConnection = new Proxy(Original, {
       construct(target, args) {
         const config = { ...args[0] };
         if (forceTURN) config.iceTransportPolicy = 'relay';
         const pc = new target(config);
         window.__testPeers.push(pc);
+        pc.addEventListener('icecandidate', event => {
+          if (event.candidate) window.__testCandidates.push({
+            type: event.candidate.type, protocol: event.candidate.protocol
+          });
+        });
+        for (const name of ['connectionstatechange', 'iceconnectionstatechange', 'icecandidateerror']) {
+          pc.addEventListener(name, event => window.__testStates.push({
+            event: name, connection: pc.connectionState, ice: pc.iceConnectionState,
+            code: event.errorCode, text: event.errorText
+          }));
+        }
         return pc;
       }
     });
   }, { forceTURN });
   const page = await context.newPage();
   testPage = page;
+  page.on('websocket', socket => {
+    for (const direction of ['framereceived', 'framesent']) {
+      socket.on(direction, frame => {
+        try {
+          const message = JSON.parse(frame.payload);
+          const sdpLines = message.sdp?.split('\r\n');
+          // Record shape only. Never record room tokens, credentials or SDP bodies.
+          signalEvents.push({
+            direction, type: message.type, sdpBytes: message.sdp?.length,
+            candidateCount: sdpLines?.filter(line => line.startsWith('a=candidate:')).length,
+            sdpMeta: sdpLines?.filter(line => /^(m=|a=mid|a=group|a=inactive|a=recvonly|a=sendonly)/.test(line)),
+            sessionPresent: Boolean(message.session)
+          });
+        } catch { /* Ignore non-JSON diagnostic frames. */ }
+      });
+    }
+  });
   const pageErrors = [];
   page.on('pageerror', error => pageErrors.push(error.message));
   await page.goto(`${base}/#room=${room}&token=${token}`);
@@ -237,7 +268,7 @@ try {
         message: document.querySelector('#message')?.textContent,
         width: video?.videoWidth, ready: video?.readyState,
         codecs: RTCRtpReceiver.getCapabilities('video').codecs.map(c => c.mimeType),
-        connection: pc?.connectionState, ice: pc?.iceConnectionState,
+        connection: pc?.connectionState, ice: pc?.iceConnectionState, transitions:window.__testStates, candidates:window.__testCandidates,
         inbound: stats.filter(s => s.type === 'inbound-rtp').map(s => ({
           packetsReceived: s.packetsReceived, bytesReceived: s.bytesReceived,
           framesDecoded: s.framesDecoded, keyFramesDecoded: s.keyFramesDecoded
@@ -245,6 +276,7 @@ try {
     }).catch(() => ({ unavailable: true }));
     console.error(JSON.stringify(diagnostics));
   }
+  console.error(JSON.stringify(signalEvents));
   console.error(JSON.stringify(hostEvents.filter(e => e.type === 'status').slice(-10)));
   // Never emit child logs: they may include a secret if an implementation regresses.
   console.error(`Child diagnostics captured (${childLogs.length} bytes); not printed to protect credentials.`);

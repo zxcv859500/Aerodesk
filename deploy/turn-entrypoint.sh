@@ -25,12 +25,9 @@ static-auth-secret=$AERODESK_TURN_SECRET
 min-port=49160
 max-port=49200
 no-tls
-no-dtls
-no-cli
+# coturn 4.19 defaults: DTLS, CLI, RFC5780, legacy STUN mapping are OFF.
 no-multicast-peers
 no-tcp-relay
-no-stun-backward-compatibility
-no-rfc5780
 user-quota=12
 total-quota=64
 max-bps=3000000

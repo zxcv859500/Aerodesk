@@ -1,6 +1,43 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { calculateMetrics, mapPointer, normalizeWheel, parseSessionLink, validateSession } from './input.js';
+import { readFileSync } from 'node:fs';
+import { calculateMetrics, isSupportedKeyCode, keyReleaseEvent, mapPointer, normalizeWheel, parseSessionLink, validateSession } from './input.js';
+
+test('supports only keys understood by both host protocol and native Mac input', () => {
+  const protocol = readFileSync(new URL('../internal/protocol/input.go', import.meta.url), 'utf8');
+  const backendKeys = new RegExp(protocol.match(/keyPattern = regexp.MustCompile\(`([^`]+)`\)/)[1]);
+  const native = readFileSync(new URL('../macos/Sources/AeroDesk/InputController.swift', import.meta.url), 'utf8');
+  const nativeMap = native.split('private static let keyCodes:')[1];
+  const nativeKeys = new Set([...nativeMap.matchAll(/"([A-Za-z0-9]+)": \d+/g)].map(match => match[1]));
+  assert.ok(nativeKeys.size > 100, 'the native physical key map was found');
+  for (const code of nativeKeys) assert.equal(isSupportedKeyCode(code), backendKeys.test(code), code);
+  for (const code of ['KeyA', 'Digit9', 'F20', 'IntlYen', 'IntlRo', 'MetaLeft', 'NumpadEnter', 'ArrowDown']) {
+    assert.equal(isSupportedKeyCode(code), true, code);
+  }
+  for (const code of ['AudioVolumeUp', 'MediaPlayPause', 'NumLock', 'NumpadComma', 'CapsLock', 'Lang1', 'Lang2', 'F21', 'F24', 'F25', 'Unidentified', '', undefined]) {
+    assert.equal(isSupportedKeyCode(code), false, String(code));
+  }
+});
+
+test('Command keyup releases keys whose keyup Chrome suppressed', () => {
+  for (const meta of ['MetaLeft', 'MetaRight']) {
+    const held = new Set([meta, 'ShiftLeft', 'KeyA']);
+    assert.deepEqual(keyReleaseEvent(held, meta), { type: 'release' });
+    assert.equal(held.size, 0);
+    assert.equal(keyReleaseEvent(held, 'KeyA'), null, 'a late keyup is harmless');
+    held.add('KeyB');
+    assert.deepEqual(keyReleaseEvent(held, 'KeyB'), { type: 'key', action: 'up', code: 'KeyB' });
+    assert.equal(held.size, 0);
+  }
+});
+
+test('regular keyup preserves other held keys and ignores unrelated keys', () => {
+  const held = new Set(['ControlLeft', 'KeyC']);
+  assert.equal(keyReleaseEvent(held, 'AudioVolumeUp'), null);
+  assert.deepEqual(keyReleaseEvent(held, 'KeyC'), { type: 'key', action: 'up', code: 'KeyC' });
+  assert.deepEqual([...held], ['ControlLeft']);
+  assert.equal(keyReleaseEvent(new Set(), 'MetaLeft'), null);
+});
 
 test('contains video coordinates and rejects letterbox bars', () => {
   const rect = { left: 50, top: 20, width: 1000, height: 800 };

@@ -1,6 +1,25 @@
 export const ROOM_RE = /^[a-f0-9]{32}$/;
 export const TOKEN_RE = /^[a-f0-9]{64}$/;
 
+// The intersection of the Go protocol whitelist and InputController's macOS
+// physical key map. Do not forward OS/media keys: unknown events reject a peer.
+const SUPPORTED_KEY_RE = /^(Key[A-Z]|Digit[0-9]|F([1-9]|1[0-9]|20)|Numpad[0-9]|Arrow(Up|Down|Left|Right)|(Shift|Control|Alt|Meta)(Left|Right)|Enter|Escape|Backspace|Tab|Space|Minus|Equal|BracketLeft|BracketRight|Backslash|Semicolon|Quote|Backquote|Comma|Period|Slash|Delete|Insert|Home|End|PageUp|PageDown|Numpad(Add|Subtract|Multiply|Divide|Decimal|Enter|Equal)|IntlBackslash|IntlYen|IntlRo)$/;
+
+export function isSupportedKeyCode(code) {
+  return typeof code === 'string' && SUPPORTED_KEY_RE.test(code);
+}
+
+// Chrome on macOS can omit a normal key's keyup while Command is held. Releasing
+// either Command key therefore releases the entire remote chord and local set.
+export function keyReleaseEvent(pressedKeys, code) {
+  if ((code === 'MetaLeft' || code === 'MetaRight') && pressedKeys.size) {
+    pressedKeys.clear();
+    return { type: 'release' };
+  }
+  if (!pressedKeys.delete(code)) return null;
+  return { type: 'key', action: 'up', code };
+}
+
 export function parseSessionLink(value, origin) {
   const link = new URL(value, origin);
   if (link.origin !== origin) throw new Error('링크의 서버 주소가 현재 서버와 다릅니다. 공유받은 링크를 직접 열어주세요.');

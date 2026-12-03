@@ -24,11 +24,16 @@ Viewer creates recvonly video transceiver and a reliable, ordered data channel
 named `control`, then sends `{ "type":"offer", "sdp":"..." }`. Non-trickle ICE:
 wait for gathering before sending offer and answer (bounded timeout). Host sends
 `{ "type":"answer", "sdp":"..." }`. Relay only forwards the expected role's SDP.
-It sends host `{"type":"peer-joined"}` when viewer authenticates and
-`{"type":"peer-left"}` to the remaining peer on disconnect. Errors are
+It assigns a fresh 32-hex `session` ID to each viewer connection and sends host
+`{"type":"peer-joined","session":"...","iceServers":[...]}` with fresh TURN
+credentials when the viewer authenticates. Forwarded offers include this ID;
+the host echoes it in its answer. The relay discards answers for an old session,
+preventing late ICE negotiation from crossing into a replacement connection.
+The relay sends `{"type":"peer-left","session":"..."}` on disconnect. Errors are
 `{"type":"error","message":"..."}`. Reconnect requires a fresh offer/PeerConnection.
 Host can send `{"type":"disconnect"}` to revoke the current viewer; relay must
-close that viewer socket. Host disconnect removes room and closes viewer.
+close that viewer socket. Automatic failures include `session` so a delayed
+failure cannot revoke a replacement viewer. Host disconnect removes room and closes viewer.
 
 ## Host engine
 
@@ -36,6 +41,9 @@ close that viewer socket. Host disconnect removes room and closes viewer.
 `aerodesk-engine host` connects outbound using env `AERODESK_RELAY_URL`
 (full wss://.../ws), `AERODESK_ROOM`, `AERODESK_TOKEN`, `AERODESK_HOST_KEY`.
 Plain ws:// only for loopback development. Host reconnects with bounded backoff.
+`AERODESK_FORCE_RELAY=1` forces the host's ICE policy to TURN for diagnostics.
+The browser also offers a TURN-only option. TURN credentials last 12 hours;
+reconnect a long-running session before they expire.
 
 Swift starts the engine subprocess. stdin: uint32 big-endian packet length
 (including type byte), uint8 type, payload. Max packet 8 MiB.

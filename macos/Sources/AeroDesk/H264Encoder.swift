@@ -54,7 +54,7 @@ final class H264Encoder {
             var hardware: CFTypeRef?
             let propertyStatus = VTSessionCopyProperty(session,
                 key: kVTCompressionPropertyKey_UsingHardwareAcceleratedVideoEncoder,
-                allocator: kCFAllocatorDefault, propertyValueOut: &hardware)
+                allocator: kCFAllocatorDefault, valueOut: &hardware)
             guard propertyStatus == noErr, (hardware as? Bool) == true else {
                 throw HostError.message("하드웨어 H.264 인코더를 사용할 수 없습니다.")
             }

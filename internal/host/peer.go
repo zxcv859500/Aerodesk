@@ -8,11 +8,11 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/zxcv859500/Aerodesk/internal/protocol"
 	"github.com/pion/interceptor"
 	"github.com/pion/rtcp"
 	"github.com/pion/webrtc/v4"
 	"github.com/pion/webrtc/v4/pkg/media"
+	"github.com/zxcv859500/Aerodesk/internal/protocol"
 	"golang.org/x/time/rate"
 )
 
@@ -85,6 +85,7 @@ func newPeer(ctx context.Context, ice []webrtc.ICEServer, forceRelay bool, emit 
 			emit(map[string]any{"type": "release"})
 		case webrtc.PeerConnectionStateFailed:
 			p.connected.Store(false)
+			emit(map[string]string{"type": "status", "state": "error", "message": "WebRTC connection failed"})
 			onFailure()
 		}
 	})
@@ -105,11 +106,13 @@ func newPeer(ctx context.Context, ice []webrtc.ICEServer, forceRelay bool, emit 
 				return
 			}
 			if !message.IsString || !limiter.Allow() {
+				emit(map[string]string{"type": "status", "state": "error", "message": "Invalid or excessive control messages"})
 				onFailure()
 				return
 			}
 			input, parseErr := protocol.ParseInput(message.Data)
 			if parseErr != nil {
+				emit(map[string]string{"type": "status", "state": "error", "message": "Invalid control event rejected"})
 				onFailure()
 				return
 			}
@@ -189,6 +192,7 @@ func (p *peer) writeFrames() {
 			return
 		}
 		if err := p.track.WriteSample(media.Sample{Data: frame.Data, Duration: frame.Duration}); err != nil {
+			p.emit(map[string]string{"type": "status", "state": "error", "message": "Video send failed"})
 			p.onFailure()
 			return
 		}

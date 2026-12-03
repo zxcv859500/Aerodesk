@@ -1,4 +1,4 @@
-import { calculateMetrics, mapPointer, normalizeWheel, parseSessionLink, validateSession } from './input.js';
+import { calculateMetrics, isSupportedKeyCode, keyReleaseEvent, mapPointer, normalizeWheel, parseSessionLink, validateSession } from './input.js';
 
 const $ = id => document.getElementById(id);
 const video = $('remote-video');
@@ -356,16 +356,17 @@ video.addEventListener('wheel', event => {
 video.addEventListener('keydown', event => {
   if (!controlling || event.code === 'Escape') return;
   // IME composition and browser-reserved shortcuts cannot reliably be remoted.
-  if (event.isComposing || !event.code || event.code === 'Unidentified') return;
+  if (event.isComposing || !isSupportedKeyCode(event.code)) return;
   event.preventDefault();
   pressedKeys.add(event.code);
   sendControl({ type: 'key', action: 'down', code: event.code });
 });
 window.addEventListener('keyup', event => {
-  if (!pressedKeys.has(event.code)) return;
+  const message = keyReleaseEvent(pressedKeys, event.code);
+  if (!message) return;
   event.preventDefault();
-  pressedKeys.delete(event.code);
-  sendControl({ type: 'key', action: 'up', code: event.code });
+  if (message.type === 'release') releaseInput();
+  else sendControl(message);
 }, true);
 window.addEventListener('keydown', event => {
   if (event.code === 'Escape' && controlling) {
