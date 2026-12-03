@@ -21,6 +21,7 @@ const pressedKeys = new Set();
 const pressedButtons = new Set();
 let pendingMove = null;
 let moveFrame = 0;
+let pendingClipboardCopy = false;
 const profiles = [];
 let selectedID = null;
 let activeProfile = null;
@@ -252,6 +253,7 @@ function releaseInput() {
     sendControl({ type: "release" });
   pressedKeys.clear();
   pressedButtons.clear();
+  pendingClipboardCopy = false;
 }
 
 function closeSession(context = current) {
@@ -512,6 +514,20 @@ function sendControl(data) {
   }
 }
 
+function isClipboardCopyShortcut(event) {
+  return (
+    (event.code === "KeyC" || event.code === "KeyX") &&
+    (event.metaKey || event.ctrlKey)
+  );
+}
+
+function requestClipboardAfterCopy(context) {
+  setTimeout(() => {
+    if (current !== context || !context.active || !controlling) return;
+    sendControl({ type: "clipboard-get" });
+  }, 120);
+}
+
 function connectProfile(profile) {
   if (current?.active) return;
   const credentials = { room: profile.room, token: profile.token };
@@ -746,6 +762,7 @@ video.addEventListener("keydown", (event) => {
   // IME composition and browser-reserved shortcuts cannot reliably be remoted.
   if (event.isComposing || !isSupportedKeyCode(event.code)) return;
   event.preventDefault();
+  if (isClipboardCopyShortcut(event)) pendingClipboardCopy = true;
   pressedKeys.add(event.code);
   sendControl({ type: "key", action: "down", code: event.code });
 });
@@ -757,6 +774,15 @@ window.addEventListener(
     event.preventDefault();
     if (message.type === "release") releaseInput();
     else sendControl(message);
+    if (
+      message.type === "key" &&
+      (event.code === "KeyC" || event.code === "KeyX") &&
+      pendingClipboardCopy
+    ) {
+      pendingClipboardCopy = false;
+      const context = current;
+      if (context) requestClipboardAfterCopy(context);
+    }
   },
   true,
 );

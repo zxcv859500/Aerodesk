@@ -76,7 +76,9 @@ All objects have `type`. Input sizes/rates/numbers must be bounded at host.
 - clipboard-set: `{"type":"clipboard-set","text":"..." }` replaces the host's
   plain-text pasteboard. Both directions require viewer control and macOS
   accessibility trust; rich text, images, files and automatic OS clipboard
-  synchronization are not supported.
+  synchronization are not supported. The viewer explicitly requests
+  `clipboard-get` after a remote Cmd/Ctrl+C or Cmd/Ctrl+X key sequence, with a
+  short delay for the host application to finish copying.
 
 Viewer starts view-only; user explicitly enables control. Host also has local
 Allow Control toggle, stop sharing, and a clear active-session indicator. Tokens
