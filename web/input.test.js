@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { calculateMetrics, isSupportedKeyCode, keyReleaseEvent, mapPointer, normalizeWheel, parseSessionLink, validateSession } from './input.js';
+import { calculateMetrics, isSupportedKeyCode, keyReleaseEvent, mapPointer, normalizeWheel, parseSessionLink, validateClipboardText, validateSession } from './input.js';
 
 test('supports only keys understood by both host protocol and native Mac input', () => {
   const protocol = readFileSync(new URL('../internal/protocol/input.go', import.meta.url), 'utf8');
@@ -74,4 +74,11 @@ test('uses interval metrics, including loss, instead of cumulative averages', ()
   assert.equal(calculateMetrics(current, current), null);
   assert.equal(calculateMetrics(previous, current), null);
   assert.equal(calculateMetrics(current, null), null);
+});
+
+test('bounds clipboard text by UTF-8 bytes', () => {
+  assert.equal(validateClipboardText('한글\nline'), '한글\nline');
+  assert.throws(() => validateClipboardText(''), /비어/);
+  assert.equal(validateClipboardText('', true), '');
+  assert.throws(() => validateClipboardText('😀'.repeat(2049)), /너무 깁니다/);
 });

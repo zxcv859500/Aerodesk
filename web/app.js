@@ -5,6 +5,7 @@ import {
   mapPointer,
   normalizeWheel,
   parseSessionLink,
+  validateClipboardText,
   validateSession,
 } from "./input.js";
 
@@ -431,9 +432,9 @@ async function startPeer(context, iceServers) {
         context.pings.delete(data.id);
       } else if (
         data.type === "clipboard-text" &&
-        typeof data.text === "string" &&
-        new TextEncoder().encode(data.text).length <= 8192
+        typeof data.text === "string"
       ) {
+        validateClipboardText(data.text, true);
         if (!navigator.clipboard?.writeText) {
           showMessage("브라우저가 클립보드 쓰기를 지원하지 않습니다.", true);
           return;
@@ -634,9 +635,7 @@ $("quality").addEventListener("change", () =>
 );
 pasteClipboard.addEventListener("click", async () => {
   try {
-    const text = await navigator.clipboard.readText();
-    if (!text || new TextEncoder().encode(text).length > 8192)
-      throw new Error("클립보드 텍스트가 비어 있거나 너무 깁니다.");
+    const text = validateClipboardText(await navigator.clipboard.readText());
     if (sendControl({ type: "clipboard-set", text }))
       showMessage("텍스트를 원격 Mac 클립보드에 보냈습니다.");
   } catch (error) {

@@ -99,7 +99,7 @@ UI는 Microsoft Remote Desktop처럼 PC 목록과 원격 세션을 분리하는 
     브라우저로 가져오는 명시적 동작을 추가했습니다. 원격 앱의 Cmd/Ctrl+C·X 후
     호스트 클립보드를 요청하는 흐름도 연결했습니다. 크기는 UTF-8 8 KiB로 제한하고,
     원격 제어 허용 상태와 macOS 손쉬운 사용 권한을 요구합니다.
-  - 자동 검증: 브라우저 단위 테스트 8/8, JavaScript 문법 검사, Go 전체 테스트와
+  - 자동 검증: 브라우저 단위 테스트 9/9, JavaScript 문법 검사, Go 전체 테스트와
     host/protocol/relay race 테스트를 실행했습니다. Swift 컴파일은 Linux 환경에
     도구체인이 없어 실행하지 못했습니다.
   - 외부 검증 필요: 실제 Mac 권한, Safari/Chrome 클립보드 권한, 한글·줄바꿈·8 KiB
