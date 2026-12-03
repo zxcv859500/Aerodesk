@@ -1,9 +1,17 @@
-import { calculateMetrics, isSupportedKeyCode, keyReleaseEvent, mapPointer, normalizeWheel, parseSessionLink, validateSession } from './input.js';
+import {
+  calculateMetrics,
+  isSupportedKeyCode,
+  keyReleaseEvent,
+  mapPointer,
+  normalizeWheel,
+  parseSessionLink,
+  validateSession,
+} from "./input.js";
 
-const $ = id => document.getElementById(id);
-const video = $('remote-video');
-const stage = $('remote-stage');
-const controlToggle = $('control-toggle');
+const $ = (id) => document.getElementById(id);
+const video = $("remote-video");
+const stage = $("remote-stage");
+const controlToggle = $("control-toggle");
 let current = null;
 let serial = 0;
 let controlling = false;
@@ -11,65 +19,224 @@ const pressedKeys = new Set();
 const pressedButtons = new Set();
 let pendingMove = null;
 let moveFrame = 0;
+const profiles = [];
+let selectedID = null;
+let activeProfile = null;
+let editingID = null;
+let notificationTimer = 0;
+let profileSerial = 0;
 
 const stateText = {
-  idle: ['연결 준비', '연결 대기 중'],
-  connecting: ['연결 중', '호스트 확인 중'],
-  negotiating: ['연결 중', '보안 연결 설정 중'],
-  connected: ['연결됨', '연결됨'],
-  recovering: ['연결 복구 중', '네트워크 연결 확인 중'],
-  error: ['연결 확인 필요', '연결되지 않음'],
+  idle: "연결 대기",
+  connecting: "호스트 확인 중",
+  negotiating: "연결 설정 중",
+  connected: "연결됨",
+  recovering: "연결 복구 중",
+  error: "연결 실패",
 };
 
 function showMessage(text, error = false) {
-  $('message').hidden = !text;
-  $('message').textContent = text || '';
-  $('message').classList.toggle('error', error);
+  clearTimeout(notificationTimer);
+  $("message").hidden = !text;
+  $("message").textContent = text || "";
+  $("message").classList.toggle("error", error);
+  if (text && !error)
+    notificationTimer = setTimeout(() => {
+      $("message").hidden = true;
+    }, 4500);
 }
 
 function setState(state) {
   document.body.dataset.state = state;
-  const [header, label] = stateText[state];
-  $('header-status').textContent = header;
-  $('connection-status').textContent = label;
-  const active = state === 'connected';
-  const busy = ['connecting', 'negotiating', 'recovering'].includes(state);
-  for (const id of ['header-dot', 'stage-dot']) {
-    $(id).className = `status-dot${active ? ' active' : busy ? ' pending' : state === 'error' ? ' error' : ''}`;
-  }
-  $('connect').disabled = active || busy;
-  $('disconnect').hidden = !active && !busy;
-  $('connect-label').textContent = active ? 'Mac에 연결됨' : busy ? '연결하는 중…' : state === 'error' ? '다시 연결하기' : 'Mac에 연결하기';
-  for (const id of ['session-link', 'room', 'token', 'relay-only']) $(id).disabled = active || busy;
-  $('stage-eyebrow').textContent = busy ? 'ESTABLISHING CONNECTION' : 'READY WHEN YOU ARE';
-  $('stage-title').textContent = busy ? 'Mac과 안전하게 연결하고 있어요' : '내 Mac과 연결할 준비가 됐어요';
-  $('stage-description').replaceChildren();
-  $('stage-description').append(document.createTextNode(busy ? '네트워크 경로를 찾고 있습니다.' : 'Mac에서 공유를 시작하고 연결 링크를 붙여넣으세요.'));
-  $('stage-description').append(document.createElement('br'));
-  $('stage-description').append(document.createTextNode(busy ? '처음 연결할 때는 잠시 시간이 걸릴 수 있습니다.' : '연결되면 이곳에 원격 화면이 나타납니다.'));
+  $("connection-status").textContent = stateText[state];
+  const active = state === "connected";
+  const busy = ["connecting", "negotiating", "recovering"].includes(state);
+  $("stage-dot").className =
+    `status-dot${active ? " active" : busy ? " pending" : state === "error" ? " error" : ""}`;
+  document.querySelectorAll('[data-action="connect"]').forEach((button) => {
+    button.disabled = active || busy;
+  });
+  $("connection-spinner").hidden = !busy;
+  $("session-retry").hidden = state !== "error";
+  $("stage-title").textContent =
+    state === "error"
+      ? "PC에 연결할 수 없습니다"
+      : `${activeProfile?.name || "PC"}에 연결 중…`;
+  $("stage-description").textContent =
+    state === "error"
+      ? "호스트의 공유 상태와 네트워크 연결을 확인해주세요."
+      : state === "negotiating"
+        ? "보안 연결을 설정하고 있습니다."
+        : "호스트의 응답을 기다리고 있습니다.";
 }
 
+function selectProfile(id) {
+  selectedID = id;
+  document.querySelectorAll(".pc-card").forEach((card) => {
+    const selected = card.dataset.profile === id;
+    card.classList.toggle("selected", selected);
+    card.setAttribute("aria-current", String(selected));
+  });
+}
+
+function renderProfiles() {
+  const query = $("search-pcs").value.trim().toLocaleLowerCase();
+  const filtered = profiles.filter((profile) =>
+    profile.name.toLocaleLowerCase().includes(query),
+  );
+  if ($("sort-pcs").value === "name")
+    filtered.sort((a, b) => a.name.localeCompare(b.name));
+  const grid = $("pc-grid");
+  grid.replaceChildren();
+  filtered.forEach((profile, index) => {
+    const card = document.createElement("article");
+    card.className = "pc-card";
+    card.tabIndex = 0;
+    card.dataset.profile = profile.id;
+    card.setAttribute("aria-label", `${profile.name} 원격 PC`);
+    card.innerHTML = `<div class="pc-preview" aria-hidden="true"><div class="pc-monitor"><svg viewBox="0 0 96 76"><rect x="7" y="6" width="82" height="51" rx="3" fill="#f6f9fc"/><rect x="12" y="11" width="72" height="40" rx="1" fill="#d0deeb" stroke="none"/><path d="M35 68h26M48 57v11"/><path d="M42 25h12v13H42zM44 22h8M46 41h4" stroke="#7895b1"/></svg></div></div><div class="pc-card-info"><div class="pc-text"><h2 class="pc-name"></h2><p class="pc-description"></p></div><div class="card-actions"><button class="button card-connect" data-action="connect" type="button">연결</button><details class="card-menu"><summary class="icon-button" aria-label="PC 옵션"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="4" r="1"/><circle cx="10" cy="10" r="1"/><circle cx="10" cy="16" r="1"/></svg></summary><div class="card-menu-popover"><button class="edit-pc" type="button">PC 편집</button><button class="delete-pc" type="button">제거</button></div></details></div></div>`;
+    card.querySelector(".pc-name").textContent = profile.name;
+    card.querySelector(".pc-description").textContent = profile.relayOnly
+      ? "macOS · TURN 중계"
+      : "macOS";
+    const connect = card.querySelector('[data-action="connect"]');
+    if (index === 0) connect.id = "connect";
+    connect.addEventListener("click", (event) => {
+      event.stopPropagation();
+      connectProfile(profile);
+    });
+    card.addEventListener("click", () => selectProfile(profile.id));
+    card.addEventListener("dblclick", (event) => {
+      if (!event.target.closest("button, summary, details"))
+        connectProfile(profile);
+    });
+    card.addEventListener("keydown", (event) => {
+      if (event.target === card && event.code === "Enter") {
+        event.preventDefault();
+        connectProfile(profile);
+      }
+    });
+    card
+      .querySelector(".edit-pc")
+      .addEventListener("click", () => openProfileDialog(profile));
+    card.querySelector(".delete-pc").addEventListener("click", () => {
+      const position = profiles.findIndex((item) => item.id === profile.id);
+      if (position >= 0) profiles.splice(position, 1);
+      if (selectedID === profile.id) selectedID = profiles[0]?.id || null;
+      renderProfiles();
+    });
+    grid.append(card);
+  });
+  selectProfile(selectedID);
+  $("pc-count").textContent = String(profiles.length);
+  $("library-status-count").textContent = `${profiles.length}개의 PC`;
+  $("library-empty").hidden = profiles.length > 0;
+  $("no-results").hidden = !profiles.length || filtered.length > 0;
+}
+
+function openProfileDialog(profile = null) {
+  editingID = profile?.id || null;
+  document.querySelectorAll(".card-menu[open]").forEach((menu) => {
+    menu.open = false;
+  });
+  $("dialog-title").textContent = profile ? "PC 편집" : "PC 추가";
+  $("save-pc").textContent = profile ? "저장" : "추가";
+  $("pc-name").value = profile?.name || "";
+  $("session-link").value = "";
+  $("room").value = profile?.room || "";
+  $("token").value = profile?.token || "";
+  $("relay-only").checked = profile?.relayOnly || false;
+  $("link-hint").textContent = profile
+    ? "링크를 비워두면 기존 연결 정보를 유지합니다."
+    : "같은 중계 서버의 AeroDesk 연결 링크를 사용하세요.";
+  $("manual-fields").open = false;
+  $("form-error").hidden = true;
+  $("pc-dialog").showModal();
+  $("pc-name").focus();
+}
+
+function showLibrary() {
+  closeSession();
+  if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  $("session-view").hidden = true;
+  $("pc-library").hidden = false;
+  $("session-options").open = false;
+  setState("idle");
+  showMessage("");
+  renderProfiles();
+}
+
+$("add-pc").addEventListener("click", () => openProfileDialog());
+$("empty-add-pc").addEventListener("click", () => openProfileDialog());
+$("close-dialog").addEventListener("click", () => $("pc-dialog").close());
+$("cancel-dialog").addEventListener("click", () => $("pc-dialog").close());
+$("pc-dialog").addEventListener("close", () => {
+  $("session-link").value = "";
+  $("room").value = "";
+  $("token").value = "";
+});
+$("search-pcs").addEventListener("input", renderProfiles);
+$("sort-pcs").addEventListener("change", renderProfiles);
+document.addEventListener("click", (event) => {
+  document
+    .querySelectorAll(".card-menu[open], #session-options[open]")
+    .forEach((menu) => {
+      if (!menu.contains(event.target)) menu.open = false;
+    });
+});
+$("connect-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  try {
+    const credentials = $("session-link").value.trim()
+      ? parseSessionLink($("session-link").value.trim(), location.origin)
+      : validateSession($("room").value, $("token").value);
+    const name = $("pc-name").value.trim();
+    if (!name) throw new Error("PC 이름을 입력해주세요.");
+    const profile = {
+      id: editingID || `pc-${++profileSerial}`,
+      name,
+      ...credentials,
+      relayOnly: $("relay-only").checked,
+    };
+    const position = profiles.findIndex((item) => item.id === editingID);
+    if (position >= 0) profiles[position] = profile;
+    else profiles.push(profile);
+    selectedID = profile.id;
+    $("pc-dialog").close();
+    renderProfiles();
+  } catch (error) {
+    $("form-error").textContent = error.message;
+    $("form-error").hidden = false;
+  }
+});
+$("retry-connect").addEventListener("click", () => {
+  if (activeProfile) connectProfile(activeProfile);
+});
+$("return-pcs").addEventListener("click", showLibrary);
+
 function metric(id, value, unit) {
-  const small = document.createElement('small');
+  const small = document.createElement("small");
   small.textContent = unit;
   $(id).replaceChildren(document.createTextNode(value), small);
 }
 
 function resetMetrics() {
-  metric('metric-rtt', '—', 'ms');
-  metric('metric-fps', '—', 'fps');
-  metric('metric-bitrate', '—', 'Mbps');
-  metric('metric-loss', '—', '%');
+  metric("metric-rtt", "—", "ms");
+  metric("metric-fps", "—", "fps");
+  metric("metric-bitrate", "—", "Mbps");
+  metric("metric-loss", "—", "%");
 }
 
 function setControl(enabled) {
-  enabled = Boolean(enabled && current?.channel?.readyState === 'open' && video.videoWidth);
+  enabled = Boolean(
+    enabled && current?.channel?.readyState === "open" && video.videoWidth,
+  );
   if (!enabled) releaseInput();
   controlling = enabled;
   controlToggle.checked = enabled;
-  video.classList.toggle('controlling', enabled);
-  $('control-badge').hidden = !enabled;
-  $('view-mode').textContent = enabled ? '원격 제어' : '보기 전용';
+  video.classList.toggle("controlling", enabled);
+  $("control-badge").hidden = !enabled;
+  $("view-mode").textContent = enabled ? "원격 제어" : "보기 전용";
   if (enabled) video.focus({ preventScroll: true });
 }
 
@@ -77,7 +244,8 @@ function releaseInput() {
   pendingMove = null;
   if (moveFrame) cancelAnimationFrame(moveFrame);
   moveFrame = 0;
-  if (controlling || pressedKeys.size || pressedButtons.size) sendControl({ type: 'release' });
+  if (controlling || pressedKeys.size || pressedButtons.size)
+    sendControl({ type: "release" });
   pressedKeys.clear();
   pressedButtons.clear();
 }
@@ -92,16 +260,16 @@ function closeSession(context = current) {
   context.cancelGather?.();
   context.channel?.close();
   context.pc?.close();
-  context.ws?.close(1000, 'Session ended');
+  context.ws?.close(1000, "Session ended");
   if (context === current) {
     current = null;
     controlToggle.disabled = true;
-    $('fullscreen').disabled = true;
-    $('play-video').hidden = true;
+    $("fullscreen").disabled = true;
+    $("play-video").hidden = true;
     video.pause();
     video.srcObject = null;
     video.hidden = true;
-    $('empty-state').hidden = false;
+    $("empty-state").hidden = false;
     resetMetrics();
   }
 }
@@ -109,77 +277,121 @@ function closeSession(context = current) {
 function fail(context, message) {
   if (context && (context !== current || !context.active)) return;
   closeSession(context);
-  setState('error');
+  setState("error");
   showMessage(message, true);
 }
 
 function relayError(message) {
-  const text = typeof message === 'string' ? message : '';
+  const text = typeof message === "string" ? message : "";
   if (/auth|token|credential|room|unavailable|not found|invalid/i.test(text)) {
-    return '세션을 확인할 수 없습니다. Mac에서 공유 중인지 확인하고 최신 연결 링크를 복사해주세요.';
+    return "세션을 확인할 수 없습니다. Mac에서 공유 중인지 확인하고 최신 연결 링크를 복사해주세요.";
   }
-  if (/busy|occupied|viewer|already/i.test(text)) return '이미 다른 클라이언트가 연결되어 있습니다. 기존 연결을 종료한 뒤 다시 시도해주세요.';
-  return '호스트에 연결할 수 없습니다. Mac의 공유 상태와 중계 서버 연결을 확인해주세요.';
+  if (/busy|occupied|viewer|already/i.test(text))
+    return "이미 다른 클라이언트가 연결되어 있습니다. 기존 연결을 종료한 뒤 다시 시도해주세요.";
+  return "호스트에 연결할 수 없습니다. Mac의 공유 상태와 중계 서버 연결을 확인해주세요.";
 }
 
 async function gatherICE(pc, context) {
-  if (pc.iceGatheringState === 'complete') return;
+  if (pc.iceGatheringState === "complete") return;
   await new Promise((resolve, reject) => {
-    const finish = error => {
+    const finish = (error) => {
       clearTimeout(timer);
-      pc.removeEventListener('icegatheringstatechange', changed);
+      pc.removeEventListener("icegatheringstatechange", changed);
       context.cancelGather = null;
       error ? reject(error) : resolve();
     };
-    const changed = () => { if (pc.iceGatheringState === 'complete') finish(); };
-    const timer = setTimeout(() => finish(new Error('네트워크 경로 확인 시간이 초과됐습니다. TURN 서버 설정과 방화벽을 확인해주세요.')), 15000);
-    context.cancelGather = () => finish(new Error('연결이 취소되었습니다.'));
-    pc.addEventListener('icegatheringstatechange', changed);
+    const changed = () => {
+      if (pc.iceGatheringState === "complete") finish();
+    };
+    const timer = setTimeout(
+      () =>
+        finish(
+          new Error(
+            "네트워크 경로 확인 시간이 초과됐습니다. TURN 서버 설정과 방화벽을 확인해주세요.",
+          ),
+        ),
+      15000,
+    );
+    context.cancelGather = () => finish(new Error("연결이 취소되었습니다."));
+    pc.addEventListener("icegatheringstatechange", changed);
   });
 }
 
 async function startPeer(context, iceServers) {
   if (context.pc || !context.active) return;
-  if (!Array.isArray(iceServers)) throw new Error('중계 서버의 연결 설정이 올바르지 않습니다.');
-  if (context.relayOnly && !iceServers.some(server => (Array.isArray(server.urls) ? server.urls : [server.urls]).some(url => /^turns?:/.test(url)))) {
-    throw new Error('이 서버에 TURN이 설정되지 않았습니다. 서버 설정을 확인하거나 TURN 중계만 사용을 해제해주세요.');
+  if (!Array.isArray(iceServers))
+    throw new Error("중계 서버의 연결 설정이 올바르지 않습니다.");
+  if (
+    context.relayOnly &&
+    !iceServers.some((server) =>
+      (Array.isArray(server.urls) ? server.urls : [server.urls]).some((url) =>
+        /^turns?:/.test(url),
+      ),
+    )
+  ) {
+    throw new Error(
+      "이 서버에 TURN이 설정되지 않았습니다. 서버 설정을 확인하거나 TURN 중계만 사용을 해제해주세요.",
+    );
   }
-  setState('negotiating');
-  const pc = context.pc = new RTCPeerConnection({ iceServers, iceTransportPolicy: context.relayOnly ? 'relay' : 'all', bundlePolicy: 'max-bundle' });
-  const receiver = pc.addTransceiver('video', { direction: 'recvonly' });
-  const capabilities = RTCRtpReceiver.getCapabilities('video');
-  const codecs = capabilities?.codecs.filter(codec => /video\/(h264|rtx)/i.test(codec.mimeType));
-  if (!codecs?.some(codec => /video\/h264/i.test(codec.mimeType))) throw new Error('이 브라우저는 H.264 WebRTC 수신을 지원하지 않습니다. 최신 Chrome 또는 Edge를 사용해주세요.');
+  setState("negotiating");
+  const pc = (context.pc = new RTCPeerConnection({
+    iceServers,
+    iceTransportPolicy: context.relayOnly ? "relay" : "all",
+    bundlePolicy: "max-bundle",
+  }));
+  const receiver = pc.addTransceiver("video", { direction: "recvonly" });
+  const capabilities = RTCRtpReceiver.getCapabilities("video");
+  const codecs = capabilities?.codecs.filter((codec) =>
+    /video\/(h264|rtx)/i.test(codec.mimeType),
+  );
+  if (!codecs?.some((codec) => /video\/h264/i.test(codec.mimeType)))
+    throw new Error(
+      "이 브라우저는 H.264 WebRTC 수신을 지원하지 않습니다. 최신 Chrome 또는 Edge를 사용해주세요.",
+    );
   if (receiver.setCodecPreferences) receiver.setCodecPreferences(codecs);
-  pc.ontrack = event => {
+  pc.ontrack = (event) => {
     if (!context.active) return;
     video.srcObject = event.streams[0] || new MediaStream([event.track]);
     video.hidden = false;
-    $('empty-state').hidden = true;
-    video.play().catch(() => { if (context.active) $('play-video').hidden = false; });
+    $("empty-state").hidden = true;
+    video.play().catch(() => {
+      if (context.active) $("play-video").hidden = false;
+    });
   };
   pc.onconnectionstatechange = () => {
     if (!context.active) return;
-    if (pc.connectionState === 'connected') {
+    if (pc.connectionState === "connected") {
       clearTimeout(context.connectionTimer);
       clearTimeout(context.recoveryTimer);
-      setState('connected');
-      showMessage('연결되었습니다. 원격 조작은 키보드·마우스 제어를 켜면 시작됩니다.');
-      $('fullscreen').disabled = false;
-    } else if (pc.connectionState === 'failed') {
-      fail(context, '직접 연결과 중계 연결에 실패했습니다. 호스트와 TURN 서버의 네트워크 설정을 확인해주세요.');
-    } else if (pc.connectionState === 'disconnected') {
+      setState("connected");
+      showMessage("");
+      $("fullscreen").disabled = false;
+    } else if (pc.connectionState === "failed") {
+      fail(
+        context,
+        "직접 연결과 중계 연결에 실패했습니다. 호스트와 TURN 서버의 네트워크 설정을 확인해주세요.",
+      );
+    } else if (pc.connectionState === "disconnected") {
       setControl(false);
-      setState('recovering');
+      setState("recovering");
       clearTimeout(context.recoveryTimer);
-      context.recoveryTimer = setTimeout(() => fail(context, '네트워크 연결이 끊어졌습니다. 연결 상태를 확인하고 다시 연결해주세요.'), 10000);
+      context.recoveryTimer = setTimeout(
+        () =>
+          fail(
+            context,
+            "네트워크 연결이 끊어졌습니다. 연결 상태를 확인하고 다시 연결해주세요.",
+          ),
+        10000,
+      );
     }
   };
-  const channel = context.channel = pc.createDataChannel('control', { ordered: true });
+  const channel = (context.channel = pc.createDataChannel("control", {
+    ordered: true,
+  }));
   channel.onopen = () => {
     if (!context.active) return;
     controlToggle.disabled = !video.videoWidth;
-    sendControl({ type: 'quality', bitrate: Number($('quality').value) });
+    sendControl({ type: "quality", bitrate: Number($("quality").value) });
     context.statsTimer = setInterval(() => updateStats(context), 1000);
     updateStats(context);
   };
@@ -187,36 +399,50 @@ async function startPeer(context, iceServers) {
     if (!context.active) return;
     setControl(false);
     controlToggle.disabled = true;
-    fail(context, '원격 제어 채널이 종료되었습니다. 다시 연결해주세요.');
+    fail(context, "원격 제어 채널이 종료되었습니다. 다시 연결해주세요.");
   };
-  channel.onmessage = event => {
-    if (!context.active || typeof event.data !== 'string' || event.data.length > 4096) return;
+  channel.onmessage = (event) => {
+    if (
+      !context.active ||
+      typeof event.data !== "string" ||
+      event.data.length > 4096
+    )
+      return;
     try {
       const data = JSON.parse(event.data);
-      if (data.type === 'pong' && context.pings.has(data.id)) {
-        metric('metric-rtt', String(Math.round(performance.now() - context.pings.get(data.id))), 'ms');
+      if (data.type === "pong" && context.pings.has(data.id)) {
+        metric(
+          "metric-rtt",
+          String(Math.round(performance.now() - context.pings.get(data.id))),
+          "ms",
+        );
         context.pings.delete(data.id);
       }
-    } catch { /* Ignore malformed telemetry without touching the video session. */ }
+    } catch {
+      /* Ignore malformed telemetry without touching the video session. */
+    }
   };
   await pc.setLocalDescription(await pc.createOffer());
   await gatherICE(pc, context);
   if (!context.active || context.ws.readyState !== WebSocket.OPEN) return;
-  context.ws.send(JSON.stringify({ type: 'offer', sdp: pc.localDescription.sdp }));
+  context.ws.send(
+    JSON.stringify({ type: "offer", sdp: pc.localDescription.sdp }),
+  );
 }
 
 async function updateStats(context) {
   if (!context.active || !context.pc || context.collectingStats) return;
   const id = ++context.pingID;
-  if (context.pings.size >= 5) context.pings.delete(context.pings.keys().next().value);
+  if (context.pings.size >= 5)
+    context.pings.delete(context.pings.keys().next().value);
   context.pings.set(id, performance.now());
-  sendControl({ type: 'ping', id });
+  sendControl({ type: "ping", id });
   context.collectingStats = true;
   try {
     const stats = await context.pc.getStats();
     if (!context.active) return;
     for (const report of stats.values()) {
-      if (report.type !== 'inbound-rtp' || report.kind !== 'video') continue;
+      if (report.type !== "inbound-rtp" || report.kind !== "video") continue;
       const snapshot = {
         timestamp: report.timestamp,
         bytesReceived: report.bytesReceived || 0,
@@ -227,87 +453,178 @@ async function updateStats(context) {
       const metrics = calculateMetrics(snapshot, context.previousStats);
       context.previousStats = snapshot;
       if (metrics) {
-        metric('metric-fps', metrics.fps.toFixed(0), 'fps');
-        metric('metric-bitrate', metrics.mbps.toFixed(2), 'Mbps');
-        metric('metric-loss', metrics.loss.toFixed(1), '%');
+        metric("metric-fps", metrics.fps.toFixed(0), "fps");
+        metric("metric-bitrate", metrics.mbps.toFixed(2), "Mbps");
+        metric("metric-loss", metrics.loss.toFixed(1), "%");
       }
     }
-  } catch { /* A closed connection can reject its final pending stats read. */ }
-  finally { context.collectingStats = false; }
+  } catch {
+    /* A closed connection can reject its final pending stats read. */
+  } finally {
+    context.collectingStats = false;
+  }
 }
 
 function sendControl(data) {
   const channel = current?.channel;
-  if (!channel || channel.readyState !== 'open') return false;
+  if (!channel || channel.readyState !== "open") return false;
   if (channel.bufferedAmount > 262144) {
-    fail(current, '입력 전송이 지연되어 연결을 종료했습니다. 네트워크 상태를 확인하고 다시 연결해주세요.');
+    fail(
+      current,
+      "입력 전송이 지연되어 연결을 종료했습니다. 네트워크 상태를 확인하고 다시 연결해주세요.",
+    );
     return false;
   }
-  if (data.type === 'pointer' && data.action === 'move' && channel.bufferedAmount > 16384) return false;
-  try { channel.send(JSON.stringify(data)); return true; }
-  catch { return false; }
+  if (
+    data.type === "pointer" &&
+    data.action === "move" &&
+    channel.bufferedAmount > 16384
+  )
+    return false;
+  try {
+    channel.send(JSON.stringify(data));
+    return true;
+  } catch {
+    return false;
+  }
 }
 
-$('connect-form').addEventListener('submit', event => {
-  event.preventDefault();
-  if ($('connect').disabled) return;
-  let credentials;
-  try {
-    credentials = $('session-link').value.trim() ? parseSessionLink($('session-link').value.trim(), location.origin) : validateSession($('room').value, $('token').value);
-  } catch (error) { showMessage(error.message, true); return; }
-  if (!window.isSecureContext || typeof RTCPeerConnection === 'undefined') {
-    showMessage('원격 연결에는 HTTPS와 WebRTC를 지원하는 브라우저가 필요합니다. HTTPS 주소에서 최신 Chrome 또는 Edge로 접속해주세요.', true);
+function connectProfile(profile) {
+  if (current?.active) return;
+  const credentials = { room: profile.room, token: profile.token };
+  if (!window.isSecureContext || typeof RTCPeerConnection === "undefined") {
+    showMessage(
+      "원격 연결에는 HTTPS와 WebRTC를 지원하는 브라우저가 필요합니다. HTTPS 주소에서 최신 Chrome 또는 Edge로 접속해주세요.",
+      true,
+    );
     return;
   }
   closeSession();
-  $('room').value = credentials.room;
-  $('token').value = credentials.token;
-  $('session-link').value = '';
-  const context = current = { serial: ++serial, active: true, pings: new Map(), pingID: 0, relayOnly: $('relay-only').checked };
-  setState('connecting');
-  showMessage('호스트를 확인하고 있습니다.');
-  context.connectionTimer = setTimeout(() => fail(context, '연결 시간이 초과됐습니다. Mac의 공유 상태와 중계 서버 설정을 확인해주세요.'), 45000);
+  activeProfile = profile;
+  selectedID = profile.id;
+  $("session-name").textContent = profile.name;
+  $("pc-library").hidden = true;
+  $("session-view").hidden = false;
+  $("session-options").open = false;
+  const context = (current = {
+    serial: ++serial,
+    active: true,
+    pings: new Map(),
+    pingID: 0,
+    relayOnly: profile.relayOnly,
+  });
+  setState("connecting");
+  showMessage("");
+  context.connectionTimer = setTimeout(
+    () =>
+      fail(
+        context,
+        "연결 시간이 초과됐습니다. Mac의 공유 상태와 중계 서버 설정을 확인해주세요.",
+      ),
+    45000,
+  );
   try {
-    const socketURL = new URL('/ws', location.href);
-    socketURL.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const ws = context.ws = new WebSocket(socketURL);
-    ws.onopen = () => { if (context.active) ws.send(JSON.stringify({ type: 'hello', role: 'viewer', ...credentials })); };
-    ws.onmessage = async event => {
+    const socketURL = new URL("/ws", location.href);
+    socketURL.protocol = location.protocol === "https:" ? "wss:" : "ws:";
+    const ws = (context.ws = new WebSocket(socketURL));
+    ws.onopen = () => {
+      if (context.active)
+        ws.send(
+          JSON.stringify({ type: "hello", role: "viewer", ...credentials }),
+        );
+    };
+    ws.onmessage = async (event) => {
       if (!context.active) return;
       try {
-        if (typeof event.data !== 'string' || event.data.length > 262144) throw new Error('중계 서버가 올바르지 않은 응답을 보냈습니다.');
+        if (typeof event.data !== "string" || event.data.length > 262144)
+          throw new Error("중계 서버가 올바르지 않은 응답을 보냈습니다.");
         const data = JSON.parse(event.data);
-        if (data.type === 'ready') await startPeer(context, data.iceServers || []);
-        else if (data.type === 'answer' && context.pc && typeof data.sdp === 'string') await context.pc.setRemoteDescription({ type: 'answer', sdp: data.sdp });
-        else if (data.type === 'error') fail(context, relayError(data.message));
-        else if (data.type === 'peer-left') fail(context, 'Mac에서 공유가 종료되었거나 호스트 연결이 끊어졌습니다.');
-      } catch (error) { fail(context, error instanceof SyntaxError ? '중계 서버가 올바르지 않은 응답을 보냈습니다.' : error.message); }
+        if (data.type === "ready")
+          await startPeer(context, data.iceServers || []);
+        else if (
+          data.type === "answer" &&
+          context.pc &&
+          typeof data.sdp === "string"
+        )
+          await context.pc.setRemoteDescription({
+            type: "answer",
+            sdp: data.sdp,
+          });
+        else if (data.type === "error") fail(context, relayError(data.message));
+        else if (data.type === "peer-left")
+          fail(
+            context,
+            "Mac에서 공유가 종료되었거나 호스트 연결이 끊어졌습니다.",
+          );
+      } catch (error) {
+        fail(
+          context,
+          error instanceof SyntaxError
+            ? "중계 서버가 올바르지 않은 응답을 보냈습니다."
+            : error.message,
+        );
+      }
     };
-    ws.onerror = () => fail(context, '중계 서버에 연결할 수 없습니다. 서버 주소, HTTPS 인증서, 인터넷 연결을 확인해주세요.');
-    ws.onclose = () => { if (context.active) fail(context, '세션 연결이 종료되었습니다. Mac의 공유 상태를 확인하고 다시 연결해주세요.'); };
-  } catch { fail(context, '브라우저에서 연결을 시작하지 못했습니다. 최신 Chrome 또는 Edge에서 다시 시도해주세요.'); }
-});
+    ws.onerror = () =>
+      fail(
+        context,
+        "중계 서버에 연결할 수 없습니다. 서버 주소, HTTPS 인증서, 인터넷 연결을 확인해주세요.",
+      );
+    ws.onclose = () => {
+      if (context.active)
+        fail(
+          context,
+          "세션 연결이 종료되었습니다. Mac의 공유 상태를 확인하고 다시 연결해주세요.",
+        );
+    };
+  } catch {
+    fail(
+      context,
+      "브라우저에서 연결을 시작하지 못했습니다. 최신 Chrome 또는 Edge에서 다시 시도해주세요.",
+    );
+  }
+}
 
-$('disconnect').addEventListener('click', () => {
-  closeSession();
-  setState('idle');
-  showMessage('연결을 종료했습니다. 다시 연결하려면 Mac에 연결하기를 누르세요.');
-});
+$("disconnect").addEventListener("click", showLibrary);
 
-controlToggle.addEventListener('change', () => setControl(controlToggle.checked));
-$('quality').addEventListener('change', () => sendControl({ type: 'quality', bitrate: Number($('quality').value) }));
-$('fullscreen').addEventListener('click', async () => {
-  try { await stage.requestFullscreen(); } catch { showMessage('이 브라우저에서는 전체 화면을 열 수 없습니다.', true); }
+controlToggle.addEventListener("change", () =>
+  setControl(controlToggle.checked),
+);
+$("quality").addEventListener("change", () =>
+  sendControl({ type: "quality", bitrate: Number($("quality").value) }),
+);
+$("fullscreen").addEventListener("click", async () => {
+  try {
+    await $("session-view").requestFullscreen();
+  } catch {
+    showMessage("이 브라우저에서는 전체 화면을 열 수 없습니다.", true);
+  }
 });
-$('play-video').addEventListener('click', async () => {
-  try { await video.play(); $('play-video').hidden = true; } catch { showMessage('원격 화면을 재생할 수 없습니다. H.264 수신을 지원하는 브라우저인지 확인해주세요.', true); }
+$("play-video").addEventListener("click", async () => {
+  try {
+    await video.play();
+    $("play-video").hidden = true;
+  } catch {
+    showMessage(
+      "원격 화면을 재생할 수 없습니다. H.264 수신을 지원하는 브라우저인지 확인해주세요.",
+      true,
+    );
+  }
 });
-video.addEventListener('loadeddata', () => {
-  if (current?.active) controlToggle.disabled = current.channel?.readyState !== 'open';
+video.addEventListener("loadeddata", () => {
+  if (current?.active)
+    controlToggle.disabled = current.channel?.readyState !== "open";
 });
 
 function pointerPosition(event, clamp = false) {
-  return mapPointer(event.clientX, event.clientY, video.getBoundingClientRect(), video.videoWidth, video.videoHeight, clamp);
+  return mapPointer(
+    event.clientX,
+    event.clientY,
+    video.getBoundingClientRect(),
+    video.videoWidth,
+    video.videoHeight,
+    clamp,
+  );
 }
 
 function flushMove() {
@@ -317,15 +634,25 @@ function flushMove() {
   pendingMove = null;
 }
 
-video.addEventListener('pointermove', event => {
-  if (!controlling || event.pointerType === 'touch') return;
+video.addEventListener("pointermove", (event) => {
+  if (!controlling || event.pointerType === "touch") return;
   const position = pointerPosition(event, pressedButtons.size > 0);
   if (!position) return;
-  pendingMove = { type: 'pointer', action: 'move', ...position, button: pressedButtons.values().next().value ?? 0 };
+  pendingMove = {
+    type: "pointer",
+    action: "move",
+    ...position,
+    button: pressedButtons.values().next().value ?? 0,
+  };
   if (!moveFrame) moveFrame = requestAnimationFrame(flushMove);
 });
-video.addEventListener('pointerdown', event => {
-  if (!controlling || ![0, 1, 2].includes(event.button) || event.pointerType === 'touch') return;
+video.addEventListener("pointerdown", (event) => {
+  if (
+    !controlling ||
+    ![0, 1, 2].includes(event.button) ||
+    event.pointerType === "touch"
+  )
+    return;
   const position = pointerPosition(event);
   if (!position) return;
   event.preventDefault();
@@ -333,62 +660,103 @@ video.addEventListener('pointerdown', event => {
   video.setPointerCapture(event.pointerId);
   flushMove();
   pressedButtons.add(event.button);
-  sendControl({ type: 'pointer', action: 'down', ...position, button: event.button });
+  sendControl({
+    type: "pointer",
+    action: "down",
+    ...position,
+    button: event.button,
+  });
 });
-video.addEventListener('pointerup', event => {
+video.addEventListener("pointerup", (event) => {
   if (!controlling || !pressedButtons.has(event.button)) return;
   event.preventDefault();
   flushMove();
   const position = pointerPosition(event, true);
-  if (position) sendControl({ type: 'pointer', action: 'up', ...position, button: event.button });
-  else sendControl({ type: 'release' });
+  if (position)
+    sendControl({
+      type: "pointer",
+      action: "up",
+      ...position,
+      button: event.button,
+    });
+  else sendControl({ type: "release" });
   pressedButtons.delete(event.button);
-  if (!pressedButtons.size && video.hasPointerCapture(event.pointerId)) video.releasePointerCapture(event.pointerId);
+  if (!pressedButtons.size && video.hasPointerCapture(event.pointerId))
+    video.releasePointerCapture(event.pointerId);
 });
-video.addEventListener('pointercancel', releaseInput);
-video.addEventListener('lostpointercapture', () => { if (pressedButtons.size) releaseInput(); });
-video.addEventListener('contextmenu', event => { if (controlling) event.preventDefault(); });
-video.addEventListener('wheel', event => {
-  if (!controlling || !pointerPosition(event)) return;
-  event.preventDefault();
-  sendControl({ type: 'wheel', ...normalizeWheel(event, video.clientHeight) });
-}, { passive: false });
-video.addEventListener('keydown', event => {
-  if (!controlling || event.code === 'Escape') return;
+video.addEventListener("pointercancel", releaseInput);
+video.addEventListener("lostpointercapture", () => {
+  if (pressedButtons.size) releaseInput();
+});
+video.addEventListener("contextmenu", (event) => {
+  if (controlling) event.preventDefault();
+});
+video.addEventListener(
+  "wheel",
+  (event) => {
+    if (!controlling || !pointerPosition(event)) return;
+    event.preventDefault();
+    sendControl({
+      type: "wheel",
+      ...normalizeWheel(event, video.clientHeight),
+    });
+  },
+  { passive: false },
+);
+video.addEventListener("keydown", (event) => {
+  if (!controlling || event.code === "Escape") return;
   // IME composition and browser-reserved shortcuts cannot reliably be remoted.
   if (event.isComposing || !isSupportedKeyCode(event.code)) return;
   event.preventDefault();
   pressedKeys.add(event.code);
-  sendControl({ type: 'key', action: 'down', code: event.code });
+  sendControl({ type: "key", action: "down", code: event.code });
 });
-window.addEventListener('keyup', event => {
-  const message = keyReleaseEvent(pressedKeys, event.code);
-  if (!message) return;
-  event.preventDefault();
-  if (message.type === 'release') releaseInput();
-  else sendControl(message);
-}, true);
-window.addEventListener('keydown', event => {
-  if (event.code === 'Escape' && controlling) {
-    setControl(false);
+window.addEventListener(
+  "keyup",
+  (event) => {
+    const message = keyReleaseEvent(pressedKeys, event.code);
+    if (!message) return;
     event.preventDefault();
-    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
-  }
-}, true);
-video.addEventListener('blur', releaseInput);
-window.addEventListener('blur', () => setControl(false));
-document.addEventListener('visibilitychange', () => { if (document.hidden) setControl(false); });
-window.addEventListener('pagehide', () => { closeSession(); setState('idle'); });
+    if (message.type === "release") releaseInput();
+    else sendControl(message);
+  },
+  true,
+);
+window.addEventListener(
+  "keydown",
+  (event) => {
+    if (event.code === "Escape" && controlling) {
+      setControl(false);
+      event.preventDefault();
+      if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    }
+  },
+  true,
+);
+video.addEventListener("blur", releaseInput);
+window.addEventListener("blur", () => setControl(false));
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) setControl(false);
+});
+window.addEventListener("pagehide", showLibrary);
 
-setState('idle');
+setState("idle");
 if (location.hash) {
   const link = location.href;
-  // The bearer token never belongs in referrers, browser history, or server logs.
-  history.replaceState(null, '', location.pathname + location.search);
+  // Credentials stay in this tab's memory; neither browser storage nor history.
+  history.replaceState(null, "", location.pathname + location.search);
   try {
-    const session = parseSessionLink(link, location.origin);
-    $('room').value = session.room;
-    $('token').value = session.token;
-    showMessage('연결 링크를 불러왔습니다. Mac에 연결하기를 눌러 시작하세요.');
-  } catch (error) { showMessage(error.message, true); }
+    const credentials = parseSessionLink(link, location.origin);
+    const profile = {
+      id: `pc-${++profileSerial}`,
+      name: "My Mac",
+      ...credentials,
+      relayOnly: false,
+    };
+    profiles.push(profile);
+    selectedID = profile.id;
+  } catch (error) {
+    showMessage(error.message, true);
+  }
 }
+renderProfiles();

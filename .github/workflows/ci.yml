@@ -7,6 +7,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   engine-and-viewer:
     runs-on: ubuntu-latest
@@ -50,5 +54,19 @@ jobs:
         with:
           name: AeroDesk-macos-arm64-development
           path: dist/AeroDesk-macos-arm64.zip
+      - name: Capture native host UI when a desktop is available
+        continue-on-error: true
+        timeout-minutes: 1
+        run: |
+          open -a "$PWD/dist/AeroDesk.app"
+          sleep 3
+          screencapture -x dist/host-ui.png
+      - name: Upload optional native UI screenshot
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: AeroDesk-native-ui
+          path: dist/host-ui.png
+          if-no-files-found: ignore
       # Compilation does not test ScreenCaptureKit, TCC permissions, hardware
       # VideoToolbox encoding, CGEvent delivery, or end-to-end desktop latency.
