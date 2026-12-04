@@ -3,6 +3,7 @@ import ApplicationServices
 import Combine
 import Foundation
 import IOKit.pwr_mgt
+import OSLog
 import ScreenCaptureKit
 import Security
 
@@ -27,12 +28,21 @@ final class HostModel: ObservableObject {
     }
 
     private let input = InputController()
+    private let frameTimingLogger = Logger(subsystem: "io.aerodesk.host", category: "host-frame-timing")
+    private var frameTimingSamples: [FrameTimingSample] = []
+    private var nextFrameTimingSample = 0
+    private var lastFrameTimingSummaryNs = DispatchTime.now().uptimeNanoseconds
     private var engine: EngineBridge?
     private var capture: ScreenCapture?
     private var captureRecoveryTask: Task<Void, Never>?
     private var sleepAssertion: IOPMAssertionID?
     private var generation = UUID()
     private var isStopping = false
+
+    private struct FrameTimingSample {
+        let queueWaitNs: Int64
+        let trackWriteCallNs: Int64
+    }
 
     func refreshPermissions() {
         screenPermission = CGPreflightScreenCaptureAccess()
@@ -354,6 +364,7 @@ final class HostModel: ObservableObject {
                 capture?.updateBitrate(bps)
             }
         case "release": input.releaseAll()
+        case "frame-sent": recordFrameTiming(event)
         case "pointer", "key", "wheel":
             guard isSharing, isConnected else { return }
             let trusted = AXIsProcessTrusted()
@@ -369,6 +380,35 @@ final class HostModel: ObservableObject {
             engine?.sendClipboard(text: NSPasteboard.general.string(forType: .string) ?? "")
         default: break
         }
+    }
+
+    private func recordFrameTiming(_ event: [String: Any]) {
+        guard let queueWaitNs = (event["queueWaitNs"] as? NSNumber)?.int64Value,
+              queueWaitNs >= 0,
+              let trackWriteCallNs = (event["trackWriteCallNs"] as? NSNumber)?.int64Value,
+              trackWriteCallNs >= 0 else { return }
+
+        let sample = FrameTimingSample(queueWaitNs: queueWaitNs, trackWriteCallNs: trackWriteCallNs)
+        if frameTimingSamples.count < 256 {
+            frameTimingSamples.append(sample)
+        } else {
+            frameTimingSamples[nextFrameTimingSample] = sample
+            nextFrameTimingSample = (nextFrameTimingSample + 1) % frameTimingSamples.count
+        }
+
+        let now = DispatchTime.now().uptimeNanoseconds
+        guard now - lastFrameTimingSummaryNs >= 1_000_000_000 else { return }
+        lastFrameTimingSummaryNs = now
+
+        let queueWaits = frameTimingSamples.map(\.queueWaitNs).sorted()
+        let trackWriteCalls = frameTimingSamples.map(\.trackWriteCallNs).sorted()
+        let count = queueWaits.count
+        guard count > 0 else { return }
+        let medianIndex = (count - 1) / 2
+        let p95Index = (count * 95 + 99) / 100 - 1
+        frameTimingLogger.info(
+            "rolling_frames=\(count, privacy: .public) queue_wait_ns_p50=\(queueWaits[medianIndex], privacy: .public) queue_wait_ns_p95=\(queueWaits[p95Index], privacy: .public) track_write_call_ns_p50=\(trackWriteCalls[medianIndex], privacy: .public) track_write_call_ns_p95=\(trackWriteCalls[p95Index], privacy: .public)"
+        )
     }
 
     private func validatedAddresses() throws -> (websocket: String, viewer: URLComponents) {

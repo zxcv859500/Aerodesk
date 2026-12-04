@@ -40,6 +40,9 @@ type Frame struct {
 	Data     []byte
 	Duration time.Duration
 	Keyframe bool
+	// QueueEnqueuedAt is process-local monotonic timing metadata. It is set by
+	// the host queue and is not part of the pipe frame format.
+	QueueEnqueuedAt time.Time
 }
 
 func ParseFrame(data []byte) (Frame, error) {

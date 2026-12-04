@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/zxcv859500/Aerodesk/internal/protocol"
 	"github.com/pion/webrtc/v4"
+	"github.com/zxcv859500/Aerodesk/internal/protocol"
 )
 
 func TestConfigRequiresTLSExceptLoopback(t *testing.T) {
@@ -50,6 +50,18 @@ func TestQueueDropsDependenciesUntilIDR(t *testing.T) {
 	frame, ok := queue.pop(context.Background())
 	if !ok || frame.Data[0] != 7 {
 		t.Fatal("did not recover at next IDR")
+	}
+}
+
+func TestFrameQueueRecordsMonotonicEnqueueTime(t *testing.T) {
+	queue := newFrameQueue()
+	queue.push(protocol.Frame{ID: 10, Data: []byte{1}, Keyframe: true})
+	frame, ok := queue.pop(context.Background())
+	if !ok || frame.QueueEnqueuedAt.IsZero() {
+		t.Fatal("queued frame is missing its enqueue timestamp")
+	}
+	if wait := time.Since(frame.QueueEnqueuedAt); wait < 0 {
+		t.Fatalf("queue timestamp is in the future: %s", wait)
 	}
 }
 
@@ -145,6 +157,20 @@ func TestWebRTCVideoAndValidatedControl(t *testing.T) {
 	case <-received:
 	case <-ctx.Done():
 		t.Fatal("H264 RTP did not arrive")
+	}
+	frameEventFound := false
+	for !frameEventFound {
+		select {
+		case event := <-emitted:
+			if strings.Contains(string(event), `"type":"frame-sent"`) {
+				if !strings.Contains(string(event), `"queueWaitNs":`) || !strings.Contains(string(event), `"trackWriteCallNs":`) {
+					t.Fatalf("frame telemetry is missing host timing fields: %s", event)
+				}
+				frameEventFound = true
+			}
+		case <-ctx.Done():
+			t.Fatal("missing frame send timing event")
+		}
 	}
 	if err = control.SendText(`{"type":"key","action":"down","code":"KeyA"}`); err != nil {
 		t.Fatal(err)
