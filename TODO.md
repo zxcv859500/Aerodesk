@@ -77,7 +77,24 @@ UI는 Microsoft Remote Desktop처럼 PC 목록과 원격 세션을 분리하는 
     `PreventUserIdleSystemSleep` / `AeroDesk active remote session` 항목이 나타났고,
     앱에서 공유 중지 후 같은 검색 결과가 사라졌습니다. 원격 뷰어 연결이나 입력은 보내지
     않았습니다. 이는 assertion 수명주기 확인이며, Mac이 실제 장시간 동안 잠들지 않는지,
-    디스플레이 잠자기·덮개 닫기 동작까지 확인한 결과는 아닙니다.
+    덮개 닫기 동작까지 확인한 결과는 아닙니다.
+  - 디스플레이 절전 재현·복구 (2026-12-04): 첫 `pmset displaysleepnow` 시험에서
+    ScreenCaptureKit이 `캡처할 디스플레이 또는 윈도우를 찾는 데 실패함`으로 중단되고
+    공유가 종료되며 잠자기 assertion도 해제됐습니다. 복구 처리를 추가한 뒤 같은 시험을
+    반복했을 때 패널이 꺼진 동안 공유 프로세스와 assertion이 유지됐고, 패널을 다시 깨운 뒤
+    UI가 `접속 대기 중`으로 돌아왔습니다. 뷰어를 연결하지 않아 새 영상 프레임 수신은 확인하지
+    않았습니다. 재시작 중 원격 입력은 차단하고 눌린 입력을 해제합니다.
+    재시도는 기존 캡처 객체를 HostModel에서 분리한 후 비동기 중지를 기다려 늦게 온 종료 콜백이
+    복구 세션을 종료하지 않게 하며, 대체 화면을 선택하면 화면 ID와 입력 경계도 함께 갱신합니다.
+  - 최종 수정본 재시험 (2026-12-04): 수정본을 고정 경로 검증 앱에 설치하고 Screen Recording
+    항목을 새 CDHash로 재등록했습니다. M2 MacBook Air·macOS 27.2.1에서 로컬 릴레이 공유 중
+    `pmset displaysleepnow` 뒤 프로세스와 assertion이 유지됐고, `caffeinate -u -t 1`로 화면을
+    깨우자 UI가 `접속 대기 중`으로 복귀했습니다. 공유를 중지한 뒤 assertion도 사라졌습니다.
+    로컬 뷰어를 연결하거나 실제 원격 입력을 보내지는 않았습니다.
+  - 로컬 회귀: `./scripts/build-macos.sh`, `codesign --verify --deep --strict
+    dist/AeroDesk.app`, `go test -race ./...`, `go vet ./...`, `npm --prefix web test`
+    (11/11), 직접 `npm run test:e2e`, 강제 로컬 TURN `E2E_TURN=1 npm run test:e2e`,
+    `git diff --check`가 통과했습니다. E2E 영상은 합성 영상입니다.
   - 헤드리스 경로 조사: 호스트 Mac용 `CGVirtualDisplay` 생성 선언은 설치된 SDK의
     CoreGraphics 헤더에서 찾지 못했습니다. IOKit `IOHIDLib.h`에는 가상 디스플레이 등록·해제·영역
     변경 함수가 선언되어 있지만 `Used by Window Server only` 주석과 macOS 11부터의 폐기 표시가
@@ -85,10 +102,11 @@ UI는 Microsoft Remote Desktop처럼 PC 목록과 원격 세션을 분리하는 
     검증하지 않았습니다. `PGDisplay`는 가상 머신 게스트 화면용이고 Apple Screen Sharing의
     가상 화면은 별도 High Performance 세션 기능입니다. 단독 AeroDesk의 지원 가능한 가상 화면
     경로는 미확정입니다.
-  - 미완료: 정지 화면의 첫 프레임·재연결, 외장 화면·Retina 배율, 화면이 연결되지 않은
-    MacBook의 가상 화면, 실제 시스템 잠자기·디스플레이 잠자기 및 덮개를 닫았을 때의 동작은
-    확인하지 않았습니다. 현재 코드는 `SCShareableContent`의 디스플레이가 비어 있으면 중단하며
-    가상 디스플레이를 만들지 않습니다. 따라서 디스플레이 없는 MacBook은 아직 지원되지
+  - 미완료: 정지 화면의 첫 프레임·뷰어 재연결, 외장 화면·Retina 배율, 화면이 연결되지 않은
+    MacBook의 가상 화면, 실제 시스템 잠자기 및 덮개를 닫았을 때의 동작은 확인하지 않았습니다.
+    현재 코드는 시작할 때 `SCShareableContent`의 디스플레이가 비어 있으면 중단하며 가상
+    디스플레이를 만들지 않습니다. 공유 중 패널 절전은 재연결을 시도하지만, 패널이 꺼진 동안
+    실제 영상 전송은 시험하지 않았습니다. 따라서 디스플레이 없는 MacBook은 아직 지원되지
     않습니다. CI 빌드는 이 실기기 검증을 대체하지 않습니다.
   - 상세 결과: [Mac 실기 캡처·인코더 검증](docs/validation.md).
 

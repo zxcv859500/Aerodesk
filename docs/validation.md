@@ -180,7 +180,32 @@ Mac 화면 프레임을 표시했습니다. 첫 로컬 뷰어 연결은 확인�
 UI가 `공유 중지됨`으로 바뀌었고, 같은 `pmset` 검색에서 assertion이 더는 나타나지
 않았습니다. 이 세션에는 뷰어를 연결하지 않았으며 외부 네트워크나 입력 이벤트도 사용하지
 않았습니다. 확인한 범위는 실제 앱의 assertion 생성·해제 수명주기입니다. macOS가 장시간
-잠들지 않는지, 디스플레이가 잠드는지, 덮개를 닫았을 때 동작은 별도로 검증해야 합니다.
+잠들지 않는지와 덮개를 닫았을 때 동작은 별도로 검증해야 합니다.
+
+#### 패널 절전 중 캡처 복구
+
+2026-12-04 첫 화면 절전 시험에서는 공유 중 `pmset displaysleepnow`를 실행하자
+ScreenCaptureKit delegate가 `캡처할 디스플레이 또는 윈도우를 찾는 데 실패함` 오류를
+보고했습니다. AeroDesk는 오류와 함께 공유를 종료하고 `PreventUserIdleSystemSleep`
+assertion을 해제했습니다. 이를 재현한 뒤 `SCStream`의 종료 오류를 일시적 캡처 중단으로
+처리하고, 공유 세션과 릴레이 연결을 유지한 채 디스플레이 목록과 새 캡처 시작을 1초 간격으로
+재시도하도록 수정했습니다. 재시도는 이전 캡처 객체를 HostModel에서 먼저 분리한 뒤 비동기
+중지를 기다려 종료 콜백이 복구 세션을 닫지 않도록 하고, 대체 디스플레이를 고르면 화면 ID와
+입력 좌표 경계도 동기화합니다. 재시도 중에는 원격 제어를 끄고 눌린 키·버튼을 해제합니다.
+ScreenCaptureKit의 사용자 중지 코드는 재시도가 아닌 정상 공유 종료로 처리합니다.
+
+같은 날 수정본을 고정 경로 검증 앱에 설치해 다시 시험했습니다. `pmset displaysleepnow` 뒤
+AeroDesk 프로세스와 잠자기 assertion이 유지됐고, `caffeinate -u -t 1`로 패널을 깨운 뒤 앱 상태가
+`접속 대기 중`으로 복귀했습니다. 공유를 정상 중지한 뒤 assertion도 사라졌습니다. 이번 반복
+시험은 로컬 릴레이만 사용했고 뷰어 연결·입력은 보내지 않았습니다. 따라서 확인된 것은 ScreenCaptureKit 스트림의
+재시작과 호스트 공유 상태 복구까지이며, 패널이 꺼진 동안 원격 뷰어가 계속 새 프레임을 받는지는
+검증하지 않았습니다.
+
+Apple은 `PreventUserIdleDisplaySleep`이 유휴 시간에 따른 화면 끄기를 막는 assertion이며,
+이미 꺼진 화면이나 덮개를 닫은 휴대용 Mac을 켜는 기능은 아니라고 설명합니다. 따라서 기존
+`PreventUserIdleSystemSleep` assertion이나 화면 절전 방지 assertion을 디스플레이 없는 작동의
+대안으로 판정하지 않습니다. [PreventUserIdleDisplaySleep](https://developer.apple.com/documentation/iokit/kiopmassertiontypepreventuseridledisplaysleep),
+[SCStreamError](https://developer.apple.com/documentation/screencapturekit/scstreamerror).
 
 #### 디스플레이 없는 MacBook 요구사항
 
@@ -192,8 +217,9 @@ UI가 `공유 중지됨`으로 바뀌었고, 같은 `pmset` 검색에서 asserti
 해제하도록 했습니다. 이는 사용자 유휴로 인한 시스템 잠자기만 막으며, 디스플레이 잠자기나
 덮개 닫기 동작을 막는 것으로 간주하지 않습니다. CLT의 `MacOSX26.5.sdk`를 사용하는
 `./scripts/build-macos.sh`가 통과했고, 독립 IOKit probe에서 assertion 생성과 해제를
-확인했습니다. 실제 AeroDesk 세션의 assertion 생성과 중지 후 해제는 위에서 확인했지만,
-실제 잠자기 억제 효과와 화면이 없는 상태의 캡처는 검증하지 않았습니다. Apple은
+확인했습니다. 실제 AeroDesk 세션에서는 패널 절전 때 ScreenCaptureKit이 중단되는 것을
+재현했고, 복구 처리 뒤 패널 복귀 후 앱이 캡처 대기 상태로 돌아오는 것까지 확인했습니다.
+실제 시스템 잠자기 억제 효과와 화면이 연결되지 않은 상태의 캡처는 검증하지 않았습니다. Apple은
 `SCDisplay`를 Mac에 연결된 물리 디스플레이로
 설명하고, 자체 Screen Sharing 앱에서는 High Performance 연결에 가상 디스플레이 옵션을
 제공합니다. 이 옵션은 현재 AeroDesk의 ScreenCaptureKit 경로에서 만들거나 선택하는
@@ -224,8 +250,10 @@ USB·Serial·NIC·HID 등 드라이버 계열을 설명할 뿐 일반 Mac 호스
 처리하지 않습니다.
 
 따라서 디스플레이가 연결되지 않은 MacBook의 가상 화면 생성, 캡처 및 원격 입력은
-미검증이며 현재 지원되지 않습니다. 로그인된 사용자 세션은 유지된다는 조건으로 실제
-MacBook에서 확인해야 합니다. 외장 디스플레이와 Retina 배율도 미검증입니다.
+미검증이며 현재 지원되지 않습니다. 시작 시 `SCShareableContent`에 화면이 없으면 공유를
+시작할 수 없고, 공유 중 패널 절전 뒤에는 화면이 돌아올 때까지 스트림 재시작을 기다립니다.
+로그인된 사용자 세션은 유지된다는 조건으로 실제 디스플레이 없는 MacBook에서 별도 확인해야
+합니다. 외장 디스플레이와 Retina 배율도 미검증입니다.
 
 ## 실제 Mac 점검
 

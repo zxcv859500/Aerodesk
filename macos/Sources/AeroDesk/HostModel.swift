@@ -29,6 +29,7 @@ final class HostModel: ObservableObject {
     private let input = InputController()
     private var engine: EngineBridge?
     private var capture: ScreenCapture?
+    private var captureRecoveryTask: Task<Void, Never>?
     private var sleepAssertion: IOPMAssertionID?
     private var generation = UUID()
     private var isStopping = false
@@ -86,18 +87,7 @@ final class HostModel: ObservableObject {
                 throw HostError.message("접속 링크를 만들지 못했습니다.")
             }
             let engine = EngineBridge()
-            let capture = ScreenCapture()
-            capture.onFrame = { [weak engine] bytes, duration, frameID, keyframe in
-                engine?.sendFrame(bytes, durationUS: duration, frameID: frameID, isKeyframe: keyframe)
-            }
-            capture.onFailure = { [weak self] message in
-                Task { @MainActor in
-                    guard let self, self.generation == currentGeneration else { return }
-                    self.errorMessage = message
-                    await self.stop()
-                }
-            }
-            engine.onKeyframeNeeded = { [weak capture] in capture?.requestKeyframe() }
+            let capture = makeCapture(engine: engine, generation: currentGeneration)
             engine.onEvent = { [weak self] event in
                 Task { @MainActor in
                     guard let self, self.generation == currentGeneration else { return }
@@ -140,6 +130,8 @@ final class HostModel: ObservableObject {
         isStopping = true
         let stoppedGeneration = UUID()
         generation = stoppedGeneration
+        captureRecoveryTask?.cancel()
+        captureRecoveryTask = nil
         isBusy = true
         defer {
             isStopping = false
@@ -163,6 +155,8 @@ final class HostModel: ObservableObject {
     /// Synchronous cleanup for app termination; macOS tears down capture next.
     func stopImmediately() {
         generation = UUID()
+        captureRecoveryTask?.cancel()
+        captureRecoveryTask = nil
         engine?.stop()
         endPreventingIdleSleep()
         input.releaseAll()
@@ -224,6 +218,98 @@ final class HostModel: ObservableObject {
             throw HostError.message("macOS 자동 잠자기를 방지하지 못했습니다 (IOKit 오류 \(result)).")
         }
         sleepAssertion = assertionID
+    }
+
+    private func makeCapture(engine: EngineBridge, generation expectedGeneration: UUID) -> ScreenCapture {
+        let capture = ScreenCapture()
+        capture.onFrame = { [weak engine] bytes, duration, frameID, keyframe in
+            engine?.sendFrame(bytes, durationUS: duration, frameID: frameID, isKeyframe: keyframe)
+        }
+        capture.onFailure = { [weak self, weak capture] message in
+            Task { @MainActor in
+                guard let self, let capture, self.capture === capture,
+                      self.generation == expectedGeneration else { return }
+                self.errorMessage = message
+                await self.stop()
+            }
+        }
+        capture.onStreamFailure = { [weak self, weak capture] message in
+            Task { @MainActor in
+                guard let self, let capture, self.capture === capture,
+                      self.generation == expectedGeneration else { return }
+                self.recoverCapture(after: message, generation: expectedGeneration)
+            }
+        }
+        engine.onKeyframeNeeded = { [weak capture] in capture?.requestKeyframe() }
+        return capture
+    }
+
+    private func recoverCapture(after message: String, generation expectedGeneration: UUID) {
+        guard captureRecoveryTask == nil, isSharing else { return }
+        errorMessage = message
+        status = "화면 캡처를 다시 연결하는 중"
+        allowControl = false
+        input.releaseAll()
+        captureRecoveryTask = Task { [weak self] in
+            guard let self else { return }
+            await self.retryCapture(generation: expectedGeneration)
+        }
+    }
+
+    private func retryCapture(generation expectedGeneration: UUID) async {
+        defer {
+            if generation == expectedGeneration {
+                captureRecoveryTask = nil
+            }
+        }
+
+        let stoppedCapture = capture
+        if capture === stoppedCapture {
+            capture = nil
+        }
+        await stoppedCapture?.stop()
+        while !Task.isCancelled, generation == expectedGeneration {
+            do {
+                try await Task.sleep(nanoseconds: 1_000_000_000)
+                guard !Task.isCancelled, generation == expectedGeneration,
+                      let engine else { return }
+                let content = try await SCShareableContent.excludingDesktopWindows(
+                    false, onScreenWindowsOnly: true
+                )
+                guard !Task.isCancelled, generation == expectedGeneration, isSharing else { return }
+                guard let display = content.displays.first(where: { $0.displayID == selectedDisplayID })
+                    ?? content.displays.first else {
+                    status = "캡처 가능한 화면을 기다리는 중"
+                    continue
+                }
+                selectedDisplayID = display.displayID
+
+                let replacement = makeCapture(engine: engine, generation: expectedGeneration)
+                capture = replacement
+                input.displayBounds = CGDisplayBounds(display.displayID)
+                do {
+                    try await replacement.start(display: display, bitrate: targetBitrate)
+                } catch {
+                    if capture === replacement { capture = nil }
+                    await replacement.stop()
+                    errorMessage = error.localizedDescription
+                    continue
+                }
+
+                guard !Task.isCancelled, generation == expectedGeneration else {
+                    if capture === replacement { capture = nil }
+                    await replacement.stop()
+                    return
+                }
+                errorMessage = nil
+                status = isConnected ? "원격 사용자 연결됨" : "접속 대기 중"
+                return
+            } catch {
+                if Task.isCancelled { return }
+                errorMessage = error.localizedDescription
+                status = "캡처 가능한 화면을 기다리는 중"
+            }
+        }
     }
 
     private func endPreventingIdleSleep() {
