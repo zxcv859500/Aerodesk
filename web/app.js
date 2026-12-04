@@ -7,6 +7,7 @@ import {
   parseSessionLink,
   validateSession,
 } from "./input.js";
+import { recoveryDecision } from "./recovery.js";
 import { createTelemetry } from "./telemetry.js";
 
 const $ = (id) => document.getElementById(id);
@@ -282,6 +283,26 @@ function fail(context, message) {
   showMessage(message, true);
 }
 
+function recover(context, message) {
+  if (!context?.active || !context.wasConnected || context.recoveryScheduled) return;
+  const decision = recoveryDecision(context.recoveryAttempts);
+  if (!decision.retry) {
+    fail(context, message);
+    return;
+  }
+  context.recoveryScheduled = true;
+  setControl(false);
+  setState("recovering");
+  showMessage("연결이 끊겨 새 연결을 준비하고 있습니다.");
+  context.recoveryTimer = setTimeout(() => {
+    if (!context.active) return;
+    const profile = activeProfile;
+    const attempts = context.recoveryAttempts + 1;
+    closeSession(context);
+    connectProfile(profile, attempts);
+  }, decision.delayMs);
+}
+
 function relayError(message) {
   const text = typeof message === "string" ? message : "";
   if (/auth|token|credential|room|unavailable|not found|invalid/i.test(text)) {
@@ -380,22 +401,17 @@ async function startPeer(context, iceServers) {
       setState("connected");
       showMessage("");
       $("fullscreen").disabled = false;
+      context.wasConnected = true;
+      context.recoveryAttempts = 0;
     } else if (pc.connectionState === "failed") {
-      fail(
+      recover(
         context,
         "직접 연결과 중계 연결에 실패했습니다. 호스트와 TURN 서버의 네트워크 설정을 확인해주세요.",
       );
     } else if (pc.connectionState === "disconnected") {
-      setControl(false);
-      setState("recovering");
-      clearTimeout(context.recoveryTimer);
-      context.recoveryTimer = setTimeout(
-        () =>
-          fail(
-            context,
-            "네트워크 연결이 끊어졌습니다. 연결 상태를 확인하고 다시 연결해주세요.",
-          ),
-        10000,
+      recover(
+        context,
+        "네트워크 연결이 복구되지 않았습니다. 호스트와 네트워크 설정을 확인해주세요.",
       );
     }
   };
@@ -413,7 +429,9 @@ async function startPeer(context, iceServers) {
     if (!context.active) return;
     setControl(false);
     controlToggle.disabled = true;
-    fail(context, "원격 제어 채널이 종료되었습니다. 다시 연결해주세요.");
+    if (context.wasConnected)
+      recover(context, "원격 제어 채널이 종료되었습니다. 연결을 다시 시도합니다.");
+    else fail(context, "원격 제어 채널이 종료되었습니다. 다시 연결해주세요.");
   };
   channel.onmessage = (event) => {
     if (
@@ -538,7 +556,7 @@ function sendControl(data) {
   }
 }
 
-function connectProfile(profile) {
+function connectProfile(profile, recoveryAttempts = 0) {
   if (current?.active) return;
   const credentials = { room: profile.room, token: profile.token };
   if (!window.isSecureContext || typeof RTCPeerConnection === "undefined") {
@@ -558,6 +576,9 @@ function connectProfile(profile) {
   const context = (current = {
     serial: ++serial,
     active: true,
+    recoveryAttempts,
+    recoveryScheduled: false,
+    wasConnected: false,
     pings: new Map(),
     pingID: 0,
     telemetryID: 0,
@@ -624,11 +645,10 @@ function connectProfile(profile) {
         "중계 서버에 연결할 수 없습니다. 서버 주소, HTTPS 인증서, 인터넷 연결을 확인해주세요.",
       );
     ws.onclose = () => {
-      if (context.active)
-        fail(
-          context,
-          "세션 연결이 종료되었습니다. Mac의 공유 상태를 확인하고 다시 연결해주세요.",
-        );
+      if (!context.active) return;
+      if (context.wasConnected)
+        recover(context, "세션 연결이 종료되었습니다. 연결을 다시 시도합니다.");
+      else fail(context, "세션 연결이 종료되었습니다. Mac의 공유 상태를 확인하고 다시 연결해주세요.");
     };
   } catch {
     fail(
