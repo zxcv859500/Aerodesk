@@ -13,9 +13,10 @@ final class H264Encoder {
     private var previousTime: CMTime?
 
     init(width: Int, height: Int, bitrate: Int) throws {
+        // Low-latency rate control selects High-profile encoders; this stream uses
+        // Constrained Baseline for WebRTC compatibility.
         let specification: [CFString: Any] = [
-            kVTVideoEncoderSpecification_RequireHardwareAcceleratedVideoEncoder: true,
-            kVTVideoEncoderSpecification_EnableLowLatencyRateControl: true
+            kVTVideoEncoderSpecification_RequireHardwareAcceleratedVideoEncoder: true
         ]
         let callback: VTCompressionOutputCallback = { refcon, _, status, flags, sample in
             guard let refcon else { return }
@@ -55,7 +56,10 @@ final class H264Encoder {
             let propertyStatus = VTSessionCopyProperty(session,
                 key: kVTCompressionPropertyKey_UsingHardwareAcceleratedVideoEncoder,
                 allocator: kCFAllocatorDefault, valueOut: &hardware)
-            guard propertyStatus == noErr, (hardware as? Bool) == true else {
+            guard propertyStatus == noErr else {
+                throw HostError.encoder("하드웨어 사용 확인", propertyStatus)
+            }
+            guard (hardware as? Bool) == true else {
                 throw HostError.message("하드웨어 H.264 인코더를 사용할 수 없습니다.")
             }
         } catch {

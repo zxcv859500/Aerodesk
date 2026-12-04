@@ -88,6 +88,32 @@ AERODESK_MACOS_SDK=/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk \
 최신 SDK에서 SwiftUIMacros 플러그인이 제공되는 조합은 별도 Mac/Xcode 검증 전까지
 지원된다고 판정하지 않습니다.
 
+### 2026-12-04 Mac 실기 캡처·인코더 검증 — 진행 중
+
+Apple M2 (Mac14,2), macOS 27.2.1, CLT 27.2.0, Swift 6.4.2에서 SDK 26.5로
+수정 전후 앱을 빌드하고 실행했습니다. 첫 실행에서 ScreenCaptureKit이 화면 1
+(1470 × 956)을 열거했으나, H.264 인코더 시작은 `하드웨어 H.264 인코더를 사용할 수
+없습니다.`로 실패했습니다.
+
+원인은 인코더 선택 사양에 `kVTVideoEncoderSpecification_EnableLowLatencyRateControl`을
+하드웨어 필수 조건과 함께 넣은 뒤, 하드웨어 사용 속성을 조회한 것이었습니다. 앱과
+같은 H.264 설정을 쓰는 독립 VideoToolbox probe에서 하드웨어 필수 조건만 사용하면
+세션 생성과 속성 조회가 성공하고 `true`를 반환했습니다. 저지연 rate-control 옵션을
+추가하면 세션 생성은 성공하지만 속성 조회가 `-12900` (`kVTPropertyNotSupportedErr`)
+으로 실패했습니다. Apple 문서상 하드웨어 필수 조건은 지원되지 않으면 세션 생성을
+실패시키며, 저지연 rate-control 사양은 High 프로필만 지원합니다. AeroDesk는 WebRTC
+호환성을 위해 Constrained Baseline 프로필을 사용하므로 저지연 선택 사양을 제거하고,
+하드웨어 확인 오류를 실제 OSStatus로 보고하도록 수정했습니다. [하드웨어 필수 조건](https://developer.apple.com/documentation/videotoolbox/kvtvideoencoderspecification_requirehardwareacceleratedvideoencoder),
+[저지연 rate-control 조건](https://developer.apple.com/documentation/videotoolbox/kvtvideoencoderspecification_enablelowlatencyratecontrol).
+
+수정본 `./scripts/build-macos.sh`와 `codesign --verify --deep --strict`
+검증은 통과했습니다. 최종 빌드에서 macOS Screen Recording 목록에는 고정 경로의
+검증 앱이 허용 상태로 보이지만, 앱 재실행 후에도 `CGPreflightScreenCaptureAccess()`가
+거부를 반환해 실제 캡처 시작은 화면 권한 안내에서 멈췄습니다. 따라서 수정본의 실제
+H.264 인코더 사용, 프레임 수신, 정지 화면 첫 연결·재연결은 아직 검증되지 않았습니다.
+외장 디스플레이와 Retina 배율도 미검증입니다. 권한 목록과 앱 API 결과가 일치하지 않는
+원인은 추가 확인이 필요합니다.
+
 ## 실제 Mac 점검
 
 1. macOS 14 이상 M2 이상에서 개발용 앱을 빌드·실행합니다. 화면 기록 권한 거부,
