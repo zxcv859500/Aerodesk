@@ -155,12 +155,11 @@ UI는 Microsoft Remote Desktop처럼 PC 목록과 원격 세션을 분리하는 
     두 바이너리를 먼저 빌드한 뒤 동일 시험을 재실행해 통과했습니다.
 
 - [x] **AD-023 · Windows/macOS CI 검증 — 완료**
-  - GitHub Actions PR 실행 `47241358533`에서 Windows, macOS, `engine-and-viewer`
-    세 job이 모두 성공했습니다. Windows/macOS 각각 Go race/vet, 브라우저 테스트,
-    Chromium 기반 직접/TURN 합성 WebRTC E2E를 통과했고, macOS Apple Silicon 앱 빌드도
-    통과했습니다. Windows 실행 파일 경로도 E2E에서 사용했습니다.
-  - 같은 head의 push 실행 `47241482013`에서 macOS job 하나가 실행 단계 없이 취소됐지만,
-    별도 PR 실행의 세 job은 모두 완료·성공했습니다.
+  - PR head `f2600f7`의 GitHub Actions PR 실행
+    [47263950734](https://github.com/zxcv859500/Aerodesk/actions/runs/47263950734)에서
+    `engine-and-viewer`, `macos-build`, `windows-and-viewer` 세 job이 모두 성공했습니다.
+    Windows Go race/vet·브라우저 테스트·직접/TURN 합성 WebRTC E2E와 `.exe` 경로,
+    macOS 앱 빌드를 확인했습니다.
   - Azure Pipeline 정의는 추가했지만 Azure DevOps 프로젝트에 연결하지 않아 실행하지
     않았습니다. GitHub Actions 결과가 AD-023의 완료 기준을 충족합니다.
   - 범위: CI는 OS·컴파일·합성 영상·브라우저 경로를 검증했습니다. ScreenCaptureKit TCC,
