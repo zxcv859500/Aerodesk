@@ -13,6 +13,22 @@ fi
 
 macos_sdk="${AERODESK_MACOS_SDK:-}"
 if [[ -z "$macos_sdk" ]]; then
+  # CLT 27.2 on the Mac used for validation lacks the SwiftUIMacros plugin,
+  # while the installed 26.5 SDK builds this package successfully. Prefer the
+  # tested SDK when it is installed, but allow newer Xcode installations to
+  # select their current SDK when no tested SDK is available.
+  tested_sdk_name="${AERODESK_MACOS_TESTED_SDK_NAME:-MacOSX26.5.sdk}"
+  while IFS= read -r candidate; do
+    if [[ -d "$candidate" ]]; then
+      macos_sdk="$candidate"
+      break
+    fi
+  done < <(find \
+    /Library/Developer/CommandLineTools/SDKs \
+    /Applications \
+    -type d -name "$tested_sdk_name" -print 2>/dev/null)
+fi
+if [[ -z "$macos_sdk" ]]; then
   macos_sdk="$(xcrun --sdk macosx --show-sdk-path)"
 fi
 if [[ ! -d "$macos_sdk" ]]; then

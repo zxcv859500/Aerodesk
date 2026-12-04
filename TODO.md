@@ -160,11 +160,12 @@ UI는 Microsoft Remote Desktop처럼 PC 목록과 원격 세션을 분리하는 
     실패했습니다. CLT 26.5 SDK를 명시하면 앱 빌드와
     `codesign --verify --deep --strict`가 통과했습니다.
   - 수정: 빌드 스크립트가 `AERODESK_MACOS_SDK`를 받아 SwiftPM의 `--sdk`와
-    `SDKROOT`에 같은 SDK를 사용하도록 했습니다. 지정하지 않으면 `xcrun`이
-    선택한 기본 SDK를 사용하고, 설치되지 않은 경로는 즉시 오류로 알립니다.
-  - 재현 방법: `AERODESK_MACOS_SDK=/path/to/MacOSX26.5.sdk
-    ./scripts/build-macos.sh`. SDK 27.2에서 SwiftUIMacros 플러그인이 제공되는
-    최신 Xcode/CLT 조합과 실제 권한·하드웨어 동작은 별도 검증 전까지 완료하지
+    `SDKROOT`에 같은 SDK를 사용합니다. 지정하지 않아도 설치된 검증 SDK
+    `MacOSX26.5.sdk`를 먼저 찾고, 없을 때만 `xcrun`의 현재 SDK를 선택합니다.
+    설치되지 않은 명시 경로는 즉시 오류로 알립니다.
+  - 재현 방법: 기본 `./scripts/build-macos.sh` 또는
+    `AERODESK_MACOS_SDK=/path/to/MacOSX26.5.sdk ./scripts/build-macos.sh`.
+    최신 Xcode/CLT 조합과 실제 권한·하드웨어 동작은 Mac 재검증 전까지 완료하지
     않습니다.
 
 ## 선택 항목 — 우선순위·범위 미확정

@@ -52,8 +52,9 @@ E2E_TURN=1 npm run test:e2e
 ### macOS SDK 선택
 
 `scripts/build-macos.sh`는 `AERODESK_MACOS_SDK`가 있으면 해당 SDK 경로를
-SwiftPM의 `--sdk`와 `SDKROOT`에 함께 사용합니다. 없으면 `xcrun --sdk macosx
---show-sdk-path`의 기본 SDK를 사용합니다.
+SwiftPM의 `--sdk`와 `SDKROOT`에 함께 사용합니다. 지정하지 않으면 설치된
+검증 SDK `MacOSX26.5.sdk`를 먼저 찾고, 없을 때 `xcrun --sdk macosx
+--show-sdk-path`의 현재 SDK를 사용합니다. 선택한 경로는 빌드 로그에 출력됩니다.
 
 Mac 검토에서 CLT 27.2 기본 SDK는 SwiftUI `@State`의
 `SwiftUIMacros.StateMacro` 플러그인을 찾지 못해 실패했고, CLT 26.5 SDK를
@@ -61,9 +62,15 @@ Mac 검토에서 CLT 27.2 기본 SDK는 SwiftUI `@State`의
 SDK 버전과 CLT/Xcode 버전을 결과에 기록합니다.
 
 ```sh
-AERODESK_MACOS_SDK=/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk \
 ./scripts/build-macos.sh
 codesign --verify --deep --strict dist/AeroDesk.app
+```
+
+자동 선택을 우회해야 할 때만 다음처럼 SDK를 직접 지정합니다.
+
+```sh
+AERODESK_MACOS_SDK=/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk \
+./scripts/build-macos.sh
 ```
 
 최신 SDK에서 SwiftUIMacros 플러그인이 제공되는 조합은 별도 Mac/Xcode 검증 전까지
