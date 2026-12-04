@@ -1,5 +1,14 @@
 export const ROOM_RE = /^[a-f0-9]{32}$/;
 export const TOKEN_RE = /^[a-f0-9]{64}$/;
+export const MAX_CLIPBOARD_BYTES = 8 * 1024;
+
+export function validateClipboardText(value, allowEmpty = false) {
+  if (typeof value !== "string") throw new Error("클립보드 텍스트가 아닙니다.");
+  const bytes = new TextEncoder().encode(value).length;
+  if ((!allowEmpty && value.length === 0) || bytes > MAX_CLIPBOARD_BYTES)
+    throw new Error("클립보드 텍스트가 비어 있거나 너무 깁니다.");
+  return value;
+}
 
 // The intersection of the Go protocol whitelist and InputController's macOS
 // physical key map. Do not forward OS/media keys: unknown events reject a peer.

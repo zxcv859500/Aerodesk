@@ -15,9 +15,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/zxcv859500/Aerodesk/internal/protocol"
 	"github.com/gorilla/websocket"
 	"github.com/pion/webrtc/v4"
+	"github.com/zxcv859500/Aerodesk/internal/protocol"
 )
 
 type Config struct {
@@ -135,13 +135,26 @@ func (e *Engine) readInput() error {
 		case 2:
 			var command struct {
 				Type string `json:"type"`
+				Text string `json:"text,omitempty"`
 			}
-			if len(packet.Payload) > 1024 || json.Unmarshal(packet.Payload, &command) != nil || command.Type != "disconnect" {
+			if len(packet.Payload) > 16*1024 || json.Unmarshal(packet.Payload, &command) != nil {
 				return errors.New("invalid host command")
 			}
-			select {
-			case e.commands <- struct{}{}:
+			switch command.Type {
+			case "disconnect":
+				select {
+				case e.commands <- struct{}{}:
+				default:
+				}
+			case "clipboard-text":
+				if len(command.Text) > protocol.MaxClipboardText {
+					return errors.New("invalid clipboard text")
+				}
+				if p := e.current(); p != nil {
+					_ = p.sendClipboard(command.Text)
+				}
 			default:
+				return errors.New("invalid host command")
 			}
 		}
 	}

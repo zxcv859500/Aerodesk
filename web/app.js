@@ -5,14 +5,18 @@ import {
   mapPointer,
   normalizeWheel,
   parseSessionLink,
+  validateClipboardText,
   validateSession,
 } from "./input.js";
+import { recoveryDecision } from "./recovery.js";
 import { createTelemetry } from "./telemetry.js";
 
 const $ = (id) => document.getElementById(id);
 const video = $("remote-video");
 const stage = $("remote-stage");
 const controlToggle = $("control-toggle");
+const pasteClipboard = $("paste-clipboard");
+const copyClipboard = $("copy-clipboard");
 let current = null;
 let serial = 0;
 let controlling = false;
@@ -20,6 +24,7 @@ const pressedKeys = new Set();
 const pressedButtons = new Set();
 let pendingMove = null;
 let moveFrame = 0;
+let pendingClipboardCopy = false;
 const profiles = [];
 let selectedID = null;
 let activeProfile = null;
@@ -238,6 +243,8 @@ function setControl(enabled) {
   video.classList.toggle("controlling", enabled);
   $("control-badge").hidden = !enabled;
   $("view-mode").textContent = enabled ? "원격 제어" : "보기 전용";
+  pasteClipboard.disabled = !enabled;
+  copyClipboard.disabled = !enabled;
   if (enabled) video.focus({ preventScroll: true });
 }
 
@@ -249,6 +256,7 @@ function releaseInput() {
     sendControl({ type: "release" });
   pressedKeys.clear();
   pressedButtons.clear();
+  pendingClipboardCopy = false;
 }
 
 function closeSession(context = current) {
@@ -265,6 +273,8 @@ function closeSession(context = current) {
   if (context === current) {
     current = null;
     controlToggle.disabled = true;
+    pasteClipboard.disabled = true;
+    copyClipboard.disabled = true;
     $("fullscreen").disabled = true;
     $("play-video").hidden = true;
     video.pause();
@@ -280,6 +290,26 @@ function fail(context, message) {
   closeSession(context);
   setState("error");
   showMessage(message, true);
+}
+
+function recover(context, message) {
+  if (!context?.active || !context.wasConnected || context.recoveryScheduled) return;
+  const decision = recoveryDecision(context.recoveryAttempts);
+  if (!decision.retry) {
+    fail(context, message);
+    return;
+  }
+  context.recoveryScheduled = true;
+  setControl(false);
+  setState("recovering");
+  showMessage("연결이 끊겨 새 연결을 준비하고 있습니다.");
+  context.recoveryTimer = setTimeout(() => {
+    if (!context.active) return;
+    const profile = activeProfile;
+    const attempts = context.recoveryAttempts + 1;
+    closeSession(context);
+    connectProfile(profile, attempts);
+  }, decision.delayMs);
 }
 
 function relayError(message) {
@@ -380,22 +410,17 @@ async function startPeer(context, iceServers) {
       setState("connected");
       showMessage("");
       $("fullscreen").disabled = false;
+      context.wasConnected = true;
+      context.recoveryAttempts = 0;
     } else if (pc.connectionState === "failed") {
-      fail(
+      recover(
         context,
         "직접 연결과 중계 연결에 실패했습니다. 호스트와 TURN 서버의 네트워크 설정을 확인해주세요.",
       );
     } else if (pc.connectionState === "disconnected") {
-      setControl(false);
-      setState("recovering");
-      clearTimeout(context.recoveryTimer);
-      context.recoveryTimer = setTimeout(
-        () =>
-          fail(
-            context,
-            "네트워크 연결이 끊어졌습니다. 연결 상태를 확인하고 다시 연결해주세요.",
-          ),
-        10000,
+      recover(
+        context,
+        "네트워크 연결이 복구되지 않았습니다. 호스트와 네트워크 설정을 확인해주세요.",
       );
     }
   };
@@ -405,6 +430,8 @@ async function startPeer(context, iceServers) {
   channel.onopen = () => {
     if (!context.active) return;
     controlToggle.disabled = !video.videoWidth;
+    pasteClipboard.disabled = true;
+    copyClipboard.disabled = true;
     sendControl({ type: "quality", bitrate: Number($("quality").value) });
     context.statsTimer = setInterval(() => updateStats(context), 1000);
     updateStats(context);
@@ -413,13 +440,17 @@ async function startPeer(context, iceServers) {
     if (!context.active) return;
     setControl(false);
     controlToggle.disabled = true;
-    fail(context, "원격 제어 채널이 종료되었습니다. 다시 연결해주세요.");
+    pasteClipboard.disabled = true;
+    copyClipboard.disabled = true;
+    if (context.wasConnected)
+      recover(context, "원격 제어 채널이 종료되었습니다. 연결을 다시 시도합니다.");
+    else fail(context, "원격 제어 채널이 종료되었습니다. 다시 연결해주세요.");
   };
   channel.onmessage = (event) => {
     if (
       !context.active ||
       typeof event.data !== "string" ||
-      event.data.length > 4096
+      event.data.length > 16384
     )
       return;
     try {
@@ -431,6 +462,19 @@ async function startPeer(context, iceServers) {
           "ms",
         );
         context.pings.delete(data.id);
+      } else if (
+        data.type === "clipboard-text" &&
+        typeof data.text === "string"
+      ) {
+        validateClipboardText(data.text, true);
+        if (!navigator.clipboard?.writeText) {
+          showMessage("브라우저가 클립보드 쓰기를 지원하지 않습니다.", true);
+          return;
+        }
+        navigator.clipboard
+          .writeText(data.text)
+          .then(() => showMessage("원격 Mac의 텍스트를 클립보드로 가져왔습니다."))
+          .catch(() => showMessage("브라우저가 클립보드 쓰기를 허용하지 않았습니다.", true));
       } else if (data.type === "input-ack" && Number.isSafeInteger(data.telemetryId)) {
         const sentAt = context.inputSent.get(data.telemetryId);
         if (sentAt !== undefined) {
@@ -538,7 +582,21 @@ function sendControl(data) {
   }
 }
 
-function connectProfile(profile) {
+function isClipboardCopyShortcut(event) {
+  return (
+    (event.code === "KeyC" || event.code === "KeyX") &&
+    (event.metaKey || event.ctrlKey)
+  );
+}
+
+function requestClipboardAfterCopy(context) {
+  setTimeout(() => {
+    if (current !== context || !context.active || !controlling) return;
+    sendControl({ type: "clipboard-get" });
+  }, 120);
+}
+
+function connectProfile(profile, recoveryAttempts = 0) {
   if (current?.active) return;
   const credentials = { room: profile.room, token: profile.token };
   if (!window.isSecureContext || typeof RTCPeerConnection === "undefined") {
@@ -558,6 +616,9 @@ function connectProfile(profile) {
   const context = (current = {
     serial: ++serial,
     active: true,
+    recoveryAttempts,
+    recoveryScheduled: false,
+    wasConnected: false,
     pings: new Map(),
     pingID: 0,
     telemetryID: 0,
@@ -624,11 +685,10 @@ function connectProfile(profile) {
         "중계 서버에 연결할 수 없습니다. 서버 주소, HTTPS 인증서, 인터넷 연결을 확인해주세요.",
       );
     ws.onclose = () => {
-      if (context.active)
-        fail(
-          context,
-          "세션 연결이 종료되었습니다. Mac의 공유 상태를 확인하고 다시 연결해주세요.",
-        );
+      if (!context.active) return;
+      if (context.wasConnected)
+        recover(context, "세션 연결이 종료되었습니다. 연결을 다시 시도합니다.");
+      else fail(context, "세션 연결이 종료되었습니다. Mac의 공유 상태를 확인하고 다시 연결해주세요.");
     };
   } catch {
     fail(
@@ -646,6 +706,19 @@ controlToggle.addEventListener("change", () =>
 $("quality").addEventListener("change", () =>
   sendControl({ type: "quality", bitrate: Number($("quality").value) }),
 );
+pasteClipboard.addEventListener("click", async () => {
+  try {
+    const text = validateClipboardText(await navigator.clipboard.readText());
+    if (sendControl({ type: "clipboard-set", text }))
+      showMessage("텍스트를 원격 Mac 클립보드에 보냈습니다.");
+  } catch (error) {
+    showMessage(error.message || "브라우저가 클립보드 읽기를 허용하지 않았습니다.", true);
+  }
+});
+copyClipboard.addEventListener("click", () => {
+  if (sendControl({ type: "clipboard-get" }))
+    showMessage("원격 Mac 클립보드를 요청했습니다.");
+});
 $("fullscreen").addEventListener("click", async () => {
   try {
     await $("session-view").requestFullscreen();
@@ -761,6 +834,7 @@ video.addEventListener("keydown", (event) => {
   // IME composition and browser-reserved shortcuts cannot reliably be remoted.
   if (event.isComposing || !isSupportedKeyCode(event.code)) return;
   event.preventDefault();
+  if (isClipboardCopyShortcut(event)) pendingClipboardCopy = true;
   pressedKeys.add(event.code);
   sendControl({ type: "key", action: "down", code: event.code });
 });
@@ -772,6 +846,15 @@ window.addEventListener(
     event.preventDefault();
     if (message.type === "release") releaseInput();
     else sendControl(message);
+    if (
+      message.type === "key" &&
+      (event.code === "KeyC" || event.code === "KeyX") &&
+      pendingClipboardCopy
+    ) {
+      pendingClipboardCopy = false;
+      const context = current;
+      if (context) requestClipboardAfterCopy(context);
+    }
   },
   true,
 );

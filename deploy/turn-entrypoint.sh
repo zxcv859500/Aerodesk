@@ -5,11 +5,20 @@ set -eu
 : "${AERODESK_DOMAIN:?Missing domain}"
 : "${AERODESK_PUBLIC_IP:?Missing public IPv4}"
 : "${AERODESK_TURN_RELAY_IP:?Missing interface IPv4}"
+: "${AERODESK_TURN_TLS_PORT:=5349}"
 case "$AERODESK_TURN_SECRET" in *[!a-fA-F0-9]*) echo 'TURN secret must be hex' >&2; exit 1;; esac
 [ "${#AERODESK_TURN_SECRET}" -eq 64 ] || { echo 'TURN secret must contain 64 hex characters' >&2; exit 1; }
 case "$AERODESK_DOMAIN" in *[!a-zA-Z0-9.-]*|'') echo 'Invalid domain' >&2; exit 1;; esac
 case "$AERODESK_PUBLIC_IP" in *[!0-9.]*|'') echo 'Invalid public IPv4' >&2; exit 1;; esac
 case "$AERODESK_TURN_RELAY_IP" in *[!0-9.]*|'') echo 'Invalid interface IPv4' >&2; exit 1;; esac
+case "$AERODESK_TURN_TLS_PORT" in *[!0-9]*|'') echo 'Invalid TURN TLS port' >&2; exit 1;; esac
+[ "$AERODESK_TURN_TLS_PORT" -ge 1 ] && [ "$AERODESK_TURN_TLS_PORT" -le 65535 ] || { echo 'TURN TLS port out of range' >&2; exit 1; }
+if [ "${AERODESK_TURN_TLS_CERT-}" != "" ] || [ "${AERODESK_TURN_TLS_KEY-}" != "" ]; then
+  : "${AERODESK_TURN_TLS_CERT:?TURN TLS certificate is required when TLS is enabled}"
+  : "${AERODESK_TURN_TLS_KEY:?TURN TLS private key is required when TLS is enabled}"
+  [ -r "$AERODESK_TURN_TLS_CERT" ] || { echo 'TURN TLS certificate is not readable' >&2; exit 1; }
+  [ -r "$AERODESK_TURN_TLS_KEY" ] || { echo 'TURN TLS private key is not readable' >&2; exit 1; }
+fi
 
 umask 077
 cat > /tmp/aerodesk-turn.conf <<EOF
@@ -48,4 +57,7 @@ pidfile=/tmp/aerodesk-turn.pid
 log-file=stdout
 simple-log
 EOF
+if [ "${AERODESK_TURN_TLS_CERT-}" != "" ]; then
+  sed -i "s/^no-tls$/tls-listening-port=$AERODESK_TURN_TLS_PORT\ncert=$AERODESK_TURN_TLS_CERT\npkey=$AERODESK_TURN_TLS_KEY/" /tmp/aerodesk-turn.conf
+fi
 exec turnserver -c /tmp/aerodesk-turn.conf

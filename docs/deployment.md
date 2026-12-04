@@ -17,6 +17,7 @@ Mac과 접속 브라우저가 모두 외부 서버에 연결합니다. 외부 �
 | 80 | TCP | HTTPS 인증서 발급/갱신과 HTTPS 리다이렉트 |
 | 443 | TCP | 브라우저와 Mac의 HTTPS/WSS |
 | 3478 | UDP, TCP | STUN/TURN 클라이언트 연결 |
+| 5349 | TCP | 선택적 TURN/TLS 기본 포트 |
 | 49160–49200 | UDP | coturn 미디어 릴레이 할당 |
 
 3000번 포트는 인터넷에 열지 않습니다. 서버 내부 루프백에만 게시됩니다.
@@ -47,6 +48,8 @@ openssl rand -hex 32
 | `AERODESK_TURN_RELAY_IP` | VPS 인터페이스에 실제 할당된 IPv4. 1:1 NAT 환경이면 사설 IP |
 | `AERODESK_HOST_KEY` | 첫 번째 64자리 hex 난수. Mac 앱에도 입력 |
 | `AERODESK_TURN_SECRET` | 두 번째 64자리 hex 난수. 서버끼리만 공유 |
+| `AERODESK_TURN_TLS_PORT` | 선택적 TURN/TLS 수신 포트. 기본 5349 |
+| `AERODESK_TURN_TLS_CERT` / `AERODESK_TURN_TLS_KEY` | 컨테이너에 마운트한 인증서·개인키 경로. 둘 다 설정해야 활성화 |
 
 ```sh
 docker compose --env-file deploy/.env -f deploy/docker-compose.yml up -d --build
@@ -92,7 +95,9 @@ coturn의 `no-tcp-relay`는 RFC 6062 TCP 릴레이 할당을 끄는 옵션이며
 그 환경에는 유효한 서버 인증서를 갖춘 `turns:turn.example.com:443?transport=tcp`
 서버가 추가로 필요합니다. Caddy의 일반 HTTP reverse proxy는 TURN을 프록시하지
 않으며, 같은 IP의 443을 동시에 차지할 수 없습니다. 별도 공인 IP/서버에 TURN/TLS를
-배포하거나 적절한 L4 분기를 구성하고 `AERODESK_TURN_URLS`에 추가하세요.
+배포하거나 적절한 L4 분기를 구성하고 `AERODESK_TURN_URLS`에 `turns:` URL을
+추가하세요. 선택적 설정은 `deploy/turn-certs`를 `/etc/coturn/certs`에 마운트하고
+`AERODESK_TURN_TLS_CERT`, `AERODESK_TURN_TLS_KEY`를 설정하는 방식입니다.
 TLS 인증서/개인키의 배포·갱신과 제한망에서의 연결을 별도로 검증해야 합니다.
 
 ## 운영과 중단
