@@ -92,6 +92,15 @@ UI는 Microsoft Remote Desktop처럼 PC 목록과 원격 세션을 분리하는 
     확인합니다. 자격 증명은 저장소에 넣지 않습니다.
   - 현재 상태: CI에서 ad hoc 서명한 개발용 앱 ZIP 제공 완료. 정식 공증은 미실행.
 
+- [ ] **AD-021 · 컨테이너 빌드 인증서 검증 — 외부 환경 필요**
+  - 발견: 가상환경에서 docker build -f deploy/Dockerfile . 실행 시 Go builder가
+    proxy.golang.org 인증서를 검증하지 못해 go mod download가 실패했습니다.
+  - 결과: golang:1.27-bookworm에 ca-certificates가 이미 있지만, Cloud의
+    네트워크 프록시 CA가 컨테이너에 전달되지 않아 go mod download가 실패했습니다.
+    --network=host에서도 동일했습니다.
+  - 판정: TLS 검증을 끄거나 비밀 CA를 저장소에 넣는 수정은 하지 않습니다.
+    일반 Docker/CI 환경 또는 승인된 CA 바인딩이 있는 환경에서 재검증해야 합니다.
+
 ## 선택 항목 — 우선순위·범위 미확정
 
 - [ ] **AD-009 · 443 제한망 지원:** TURN/TLS와 인증서 갱신 구성, 실제 제한망 검증.
