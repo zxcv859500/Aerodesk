@@ -2,6 +2,7 @@ import AppKit
 import ApplicationServices
 import Combine
 import Foundation
+import IOKit.pwr_mgt
 import ScreenCaptureKit
 import Security
 
@@ -28,6 +29,7 @@ final class HostModel: ObservableObject {
     private let input = InputController()
     private var engine: EngineBridge?
     private var capture: ScreenCapture?
+    private var sleepAssertion: IOPMAssertionID?
     private var generation = UUID()
     private var isStopping = false
 
@@ -113,6 +115,7 @@ final class HostModel: ObservableObject {
             self.capture = capture
             input.displayBounds = CGDisplayBounds(display.displayID)
             targetBitrate = 6_000_000
+            try beginPreventingIdleSleep()
             try engine.start(relayURL: addresses.websocket, room: room, token: token, hostKey: hostKey)
             try await capture.start(display: display, bitrate: targetBitrate)
             guard generation == currentGeneration else {
@@ -146,6 +149,7 @@ final class HostModel: ObservableObject {
         capture = nil
         engine?.stop()
         engine = nil
+        endPreventingIdleSleep()
         input.releaseAll()
         allowControl = false
         isConnected = false
@@ -160,6 +164,7 @@ final class HostModel: ObservableObject {
     func stopImmediately() {
         generation = UUID()
         engine?.stop()
+        endPreventingIdleSleep()
         input.releaseAll()
     }
 
@@ -193,6 +198,38 @@ final class HostModel: ObservableObject {
         if !displays.contains(where: { $0.displayID == selectedDisplayID }) {
             selectedDisplayID = displays.first?.displayID ?? 0
         }
+    }
+
+    private func beginPreventingIdleSleep() throws {
+        guard sleepAssertion == nil else { return }
+        var assertionID = IOPMAssertionID(0)
+        guard let assertionType = CFStringCreateWithCString(
+            nil,
+            "PreventUserIdleSystemSleep",
+            CFStringBuiltInEncodings.UTF8.rawValue
+        ), let assertionName = CFStringCreateWithCString(
+            nil,
+            "AeroDesk active remote session",
+            CFStringBuiltInEncodings.UTF8.rawValue
+        ) else {
+            throw HostError.message("macOS 잠자기 방지 설정을 만들지 못했습니다.")
+        }
+        let result = IOPMAssertionCreateWithName(
+            assertionType,
+            IOPMAssertionLevel(kIOPMAssertionLevelOn),
+            assertionName,
+            &assertionID
+        )
+        guard result == kIOReturnSuccess else {
+            throw HostError.message("macOS 자동 잠자기를 방지하지 못했습니다 (IOKit 오류 \(result)).")
+        }
+        sleepAssertion = assertionID
+    }
+
+    private func endPreventingIdleSleep() {
+        guard let assertionID = sleepAssertion else { return }
+        _ = IOPMAssertionRelease(assertionID)
+        sleepAssertion = nil
     }
 
     private func handle(_ event: [String: Any]) {

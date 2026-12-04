@@ -11,7 +11,8 @@ let package = Package(
             .linkedFramework("ScreenCaptureKit"),
             .linkedFramework("VideoToolbox"),
             .linkedFramework("ApplicationServices"),
-            .linkedFramework("Security")
+            .linkedFramework("Security"),
+            .linkedFramework("IOKit")
         ])
     ]
 )

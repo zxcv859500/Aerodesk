@@ -127,6 +127,72 @@ AERODESK_MACOS_SDK=/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk \
 최신 SDK에서 SwiftUIMacros 플러그인이 제공되는 조합은 별도 Mac/Xcode 검증 전까지
 지원된다고 판정하지 않습니다.
 
+### 2026-12-04 Mac 실기 캡처·인코더 검증 — 진행 중
+
+Apple M2 (Mac14,2), macOS 27.2.1, CLT 27.2.0, Swift 6.4.2에서 SDK 26.5로
+수정 전후 앱을 빌드하고 실행했습니다. 첫 실행에서 ScreenCaptureKit이 화면 1
+(1470 × 956)을 열거했으나, H.264 인코더 시작은 `하드웨어 H.264 인코더를 사용할 수
+없습니다.`로 실패했습니다.
+
+원인은 인코더 선택 사양에 `kVTVideoEncoderSpecification_EnableLowLatencyRateControl`을
+하드웨어 필수 조건과 함께 넣은 뒤, 하드웨어 사용 속성을 조회한 것이었습니다. 앱과
+같은 H.264 설정을 쓰는 독립 VideoToolbox probe에서 하드웨어 필수 조건만 사용하면
+세션 생성과 속성 조회가 성공하고 `true`를 반환했습니다. 저지연 rate-control 옵션을
+추가하면 세션 생성은 성공하지만 속성 조회가 `-12900` (`kVTPropertyNotSupportedErr`)
+으로 실패했습니다. Apple 문서상 하드웨어 필수 조건은 지원되지 않으면 세션 생성을
+실패시키며, 저지연 rate-control 사양은 High 프로필만 지원합니다. AeroDesk는 WebRTC
+호환성을 위해 Constrained Baseline 프로필을 사용하므로 저지연 선택 사양을 제거하고,
+하드웨어 확인 오류를 실제 OSStatus로 보고하도록 수정했습니다. [하드웨어 필수 조건](https://developer.apple.com/documentation/videotoolbox/kvtvideoencoderspecification_requirehardwareacceleratedvideoencoder),
+[저지연 rate-control 조건](https://developer.apple.com/documentation/videotoolbox/kvtvideoencoderspecification_enablelowlatencyratecontrol).
+
+수정본 `./scripts/build-macos.sh`와 `codesign --verify --deep --strict`
+검증은 통과했습니다. 화면 기록 목록에 남아 있던 이전 빌드의 TCC 코드 요구사항이
+새 빌드의 CDHash와 일치하지 않아 `CGPreflightScreenCaptureAccess()`가 거부를
+반환하고 있었습니다. 이전 항목을 제거하고 `/Users/jonadan/Applications/AeroDesk-validation.app`
+을 다시 등록한 뒤 화면 기록 사전 확인이 허용됐습니다. 손쉬운 사용 항목도 현재 검증
+앱을 다시 등록하고 재실행해 허용 상태를 확인했습니다.
+
+수정본에서 ScreenCaptureKit이 화면 1 (1470 × 956)을 열거하고 `SCStream` 캡처를
+시작했습니다. `H264Encoder`는 하드웨어 인코더를 필수로 요구하고 실제 하드웨어 사용
+속성이 `true`가 아니면 생성을 실패하도록 되어 있으므로, 캡처 시작 성공은 수정된
+하드웨어 H.264 초기화도 통과했음을 확인합니다. 로컬 AeroDesk 뷰어가 연결됐고 실제
+Mac 화면 프레임을 표시했습니다. 첫 로컬 뷰어 연결은 확인했지만 정지 화면의 첫 프레임과
+재연결은 아직 시험하지 않았습니다.
+
+#### 디스플레이 없는 MacBook 요구사항
+
+사용자가 추가로 명확히 한 필수 요구사항은 외장 모니터와 켜진 내장 패널 없이 MacBook의
+전원만 켜져 있어도 원격 화면을 캡처하고 제어하는 것입니다. 현재 호스트는
+`SCShareableContent`가 반환한 `SCDisplay`만 선택하며 목록이 비면
+`캡처할 수 있는 화면이 없습니다.`로 중단합니다. 가상 디스플레이를 만드는 코드는 없습니다.
+공유 시작 시 IOKit `PreventUserIdleSystemSleep` assertion을 만들고 세션 중지·앱 종료 때
+해제하도록 했습니다. 이는 사용자 유휴로 인한 시스템 잠자기만 막으며, 디스플레이 잠자기나
+덮개 닫기 동작을 막는 것으로 간주하지 않습니다. CLT의 `MacOSX26.5.sdk`를 사용하는
+`./scripts/build-macos.sh`가 통과했고, 독립 IOKit probe에서 assertion 생성과 해제를
+확인했습니다. 실제 AeroDesk 세션에서 assertion이 유지되는지와 화면이 없는 상태의 캡처는
+아직 검증하지 않았습니다. Apple은 `SCDisplay`를 Mac에 연결된 물리 디스플레이로
+설명하고, 자체 Screen Sharing 앱에서는 High Performance 연결에 가상 디스플레이 옵션을
+제공합니다. 이 옵션은 현재 AeroDesk의 ScreenCaptureKit 경로에서 만들거나 선택하는
+기능이 아닙니다. [SCDisplay](https://developer.apple.com/documentation/screencapturekit/scdisplay),
+[Apple Screen Sharing의 가상 디스플레이](https://support.apple.com/guide/mac-help/mchl1883115d/27/mac/27).
+
+2026-12-04 API 조사에서 설치된 CLT SDK의 공개 CoreGraphics 헤더와 Apple 개발자 문서에
+호스트 Mac용 `CGVirtualDisplay` 생성 선언을 찾지 못했습니다. CoreGraphics 바이너리 stub에
+같은 이름의 심볼은 있지만, 이것만으로 공개·지원 API라고 볼 수 없습니다.
+Apple의 `PGDisplay`는 가상화 앱이 가상 머신 게스트에 제공하는 화면이며, DriverKit 문서도
+USB·Serial·NIC·HID 등 드라이버 계열을 설명할 뿐 일반 Mac 호스트용 가상 디스플레이 API를
+제공하지 않습니다. [PGDisplay](https://developer.apple.com/documentation/paravirtualizedgraphics/pgdisplay),
+[DriverKit](https://developer.apple.com/documentation/driverkit).
+
+따라서 디스플레이 없는 MacBook 지원을 추가하려면 Apple Screen Sharing High Performance
+세션을 전제하거나, 별도 가상 디스플레이 구성요소/지원되지 않는 인터페이스를 검토해야
+합니다. 어느 경로도 AeroDesk의 독립 호스트 기능으로 구현·검증하지 않았습니다. 선택 전에는
+가상 화면 생성 구현을 완료 처리하지 않습니다.
+
+따라서 디스플레이가 연결되지 않은 MacBook의 가상 화면 생성, 캡처 및 원격 입력은
+미검증이며 현재 지원되지 않습니다. 로그인된 사용자 세션은 유지된다는 조건으로 실제
+MacBook에서 확인해야 합니다. 외장 디스플레이와 Retina 배율도 미검증입니다.
+
 ## 실제 Mac 점검
 
 1. macOS 14 이상 M2 이상에서 개발용 앱을 빌드·실행합니다. 화면 기록 권한 거부,
@@ -136,15 +202,19 @@ AERODESK_MACOS_SDK=/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk \
    선택하고 영상의 크기·좌표와 실제 클릭 위치를 대조합니다.
 3. 하드웨어 인코더가 실제로 생성되는지 확인합니다. 소프트웨어 인코더로 조용히
    전환하거나 무조건 성공 메시지를 표시해서는 안 됩니다.
-4. Mac 로컬 제어 허용과 브라우저 제어 허용을 각각 껐다 켜고, 꺼진 상태에서
+4. 외장 디스플레이가 없고 내장 패널이 꺼진 MacBook에서 캡처 가능한 화면을 제공하고,
+   로그인된 세션·네트워크·캡처가 유지되는지 확인합니다. macOS가 잠자기 상태에 들어갈
+   때 연결이 끊기는지도 별도로 기록합니다. 더미 플러그를 연결한 결과는 이 요구사항의
+   통과 근거로 사용하지 않습니다.
+5. Mac 로컬 제어 허용과 브라우저 제어 허용을 각각 껐다 켜고, 꺼진 상태에서
    마우스·키가 전달되지 않는지 확인합니다.
-5. 드래그 중 브라우저 밖으로 이동, Alt/Shift/Cmd를 누른 채 탭 변경, 네트워크
+6. 드래그 중 브라우저 밖으로 이동, Alt/Shift/Cmd를 누른 채 탭 변경, 네트워크
    끊김, 원격 종료 후 눌린 키나 버튼이 남지 않는지 확인합니다.
-6. 한글/영문 입력 소스, Command/Control, 스크롤 방향, 반복 입력, 키 조합을
+7. 한글/영문 입력 소스, Command/Control, 스크롤 방향, 반복 입력, 키 조합을
    확인합니다. 브라우저가 가로채는 예약 단축키를 기록합니다.
-7. 움직임이 많은 화면과 정지 문서에서 CPU/GPU 사용량과 전송량을 관찰합니다.
+8. 움직임이 많은 화면과 정지 문서에서 CPU/GPU 사용량과 전송량을 관찰합니다.
    메모리나 전송 큐가 계속 커지거나 오래된 프레임이 수초 뒤 나타나지 않는지 봅니다.
-8. 공유 중지, 앱 종료, 잠자기/잠금, 모니터 분리, 서버 재시작을 시험합니다.
+9. 공유 중지, 앱 종료, 잠자기/잠금, 모니터 분리, 서버 재시작을 시험합니다.
    이전 세션이 남아 원격 제어가 계속되지 않는지 확인합니다.
 
 ## 성능 비교
