@@ -77,7 +77,13 @@ UI는 Microsoft Remote Desktop처럼 PC 목록과 원격 세션을 분리하는 
     `PreventUserIdleSystemSleep` / `AeroDesk active remote session` 항목이 나타났고,
     앱에서 공유 중지 후 같은 검색 결과가 사라졌습니다. 원격 뷰어 연결이나 입력은 보내지
     않았습니다. 이는 assertion 수명주기 확인이며, Mac이 실제 장시간 동안 잠들지 않는지,
-    디스플레이 잠자기·덮개 닫기 동작까지 확인한 결과는 아닙니다.
+    덮개 닫기 동작까지 확인한 결과는 아닙니다.
+  - 디스플레이 절전 재현·복구 (2026-12-04): 첫 `pmset displaysleepnow` 시험에서
+    ScreenCaptureKit이 `캡처할 디스플레이 또는 윈도우를 찾는 데 실패함`으로 중단되고
+    공유가 종료되며 잠자기 assertion도 해제됐습니다. 복구 처리를 추가한 뒤 같은 시험을
+    반복했을 때 패널이 꺼진 동안 공유 프로세스와 assertion이 유지됐고, 패널을 다시 깨운 뒤
+    UI가 `접속 대기 중`으로 돌아왔습니다. 뷰어를 연결하지 않아 새 영상 프레임 수신은 확인하지
+    않았습니다. 재시작 중 원격 입력은 차단하고 눌린 입력을 해제합니다.
   - 헤드리스 경로 조사: 호스트 Mac용 `CGVirtualDisplay` 생성 선언은 설치된 SDK의
     CoreGraphics 헤더에서 찾지 못했습니다. IOKit `IOHIDLib.h`에는 가상 디스플레이 등록·해제·영역
     변경 함수가 선언되어 있지만 `Used by Window Server only` 주석과 macOS 11부터의 폐기 표시가
@@ -85,10 +91,11 @@ UI는 Microsoft Remote Desktop처럼 PC 목록과 원격 세션을 분리하는 
     검증하지 않았습니다. `PGDisplay`는 가상 머신 게스트 화면용이고 Apple Screen Sharing의
     가상 화면은 별도 High Performance 세션 기능입니다. 단독 AeroDesk의 지원 가능한 가상 화면
     경로는 미확정입니다.
-  - 미완료: 정지 화면의 첫 프레임·재연결, 외장 화면·Retina 배율, 화면이 연결되지 않은
-    MacBook의 가상 화면, 실제 시스템 잠자기·디스플레이 잠자기 및 덮개를 닫았을 때의 동작은
-    확인하지 않았습니다. 현재 코드는 `SCShareableContent`의 디스플레이가 비어 있으면 중단하며
-    가상 디스플레이를 만들지 않습니다. 따라서 디스플레이 없는 MacBook은 아직 지원되지
+  - 미완료: 정지 화면의 첫 프레임·뷰어 재연결, 외장 화면·Retina 배율, 화면이 연결되지 않은
+    MacBook의 가상 화면, 실제 시스템 잠자기 및 덮개를 닫았을 때의 동작은 확인하지 않았습니다.
+    현재 코드는 시작할 때 `SCShareableContent`의 디스플레이가 비어 있으면 중단하며 가상
+    디스플레이를 만들지 않습니다. 공유 중 패널 절전은 재연결을 시도하지만, 패널이 꺼진 동안
+    실제 영상 전송은 시험하지 않았습니다. 따라서 디스플레이 없는 MacBook은 아직 지원되지
     않습니다. CI 빌드는 이 실기기 검증을 대체하지 않습니다.
   - 상세 결과: [Mac 실기 캡처·인코더 검증](docs/validation.md).
 

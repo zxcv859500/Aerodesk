@@ -7,6 +7,7 @@ import ScreenCaptureKit
 final class ScreenCapture: NSObject, SCStreamOutput, SCStreamDelegate {
     var onFrame: ((Data, UInt32, UInt64, Bool) -> Void)?
     var onFailure: ((String) -> Void)?
+    var onStreamFailure: ((String) -> Void)?
     private let queue = DispatchQueue(label: "io.aerodesk.capture", qos: .userInteractive)
     @MainActor private var stream: SCStream?
     @MainActor private var captureGeneration = UUID()
@@ -107,6 +108,10 @@ final class ScreenCapture: NSObject, SCStreamOutput, SCStreamDelegate {
     }
 
     func stream(_ stream: SCStream, didStopWithError error: Error) {
-        onFailure?("화면 캡처가 중단되었습니다: \(error.localizedDescription)")
+        if let streamError = error as? SCStreamError, streamError.code == .userStopped {
+            onFailure?("화면 캡처가 사용자 요청으로 중단되었습니다.")
+            return
+        }
+        onStreamFailure?("화면 캡처가 중단되었습니다: \(error.localizedDescription)")
     }
 }
