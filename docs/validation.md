@@ -125,17 +125,21 @@ Mac 화면 프레임을 표시했습니다. 첫 로컬 뷰어 연결은 확인�
 사용자가 추가로 명확히 한 필수 요구사항은 외장 모니터와 켜진 내장 패널 없이 MacBook의
 전원만 켜져 있어도 원격 화면을 캡처하고 제어하는 것입니다. 현재 호스트는
 `SCShareableContent`가 반환한 `SCDisplay`만 선택하며 목록이 비면
-`캡처할 수 있는 화면이 없습니다.`로 중단합니다. 가상 디스플레이를 만들거나 켜진 화면을
-유지하는 코드는 없습니다. Apple은 `SCDisplay`를 Mac에 연결된 물리 디스플레이로
+`캡처할 수 있는 화면이 없습니다.`로 중단합니다. 가상 디스플레이를 만드는 코드는 없습니다.
+공유 시작 시 IOKit `PreventUserIdleSystemSleep` assertion을 만들고 세션 중지·앱 종료 때
+해제하도록 했습니다. 이는 사용자 유휴로 인한 시스템 잠자기만 막으며, 디스플레이 잠자기나
+덮개 닫기 동작을 막는 것으로 간주하지 않습니다. CLT의 `MacOSX26.5.sdk`를 사용하는
+`./scripts/build-macos.sh`가 통과했고, 독립 IOKit probe에서 assertion 생성과 해제를
+확인했습니다. 실제 AeroDesk 세션에서 assertion이 유지되는지와 화면이 없는 상태의 캡처는
+아직 검증하지 않았습니다. Apple은 `SCDisplay`를 Mac에 연결된 물리 디스플레이로
 설명하고, 자체 Screen Sharing 앱에서는 High Performance 연결에 가상 디스플레이 옵션을
 제공합니다. 이 옵션은 현재 AeroDesk의 ScreenCaptureKit 경로에서 만들거나 선택하는
 기능이 아닙니다. [SCDisplay](https://developer.apple.com/documentation/screencapturekit/scdisplay),
 [Apple Screen Sharing의 가상 디스플레이](https://support.apple.com/guide/mac-help/share-screen-mh14066/mac).
 
-따라서 디스플레이가 연결되지 않은 MacBook의 가상 화면 생성, 캡처, 원격 입력 및 잠자기
-방지 동작은 미검증이며 현재 지원되지 않습니다. 로그인된 사용자 세션은 유지된다는
-조건으로 실제 MacBook에서 확인해야 합니다. 덮개를 닫았을 때 macOS가 잠들지 않는 조건도
-별도로 확인해야 합니다. 외장 디스플레이와 Retina 배율도 미검증입니다.
+따라서 디스플레이가 연결되지 않은 MacBook의 가상 화면 생성, 캡처 및 원격 입력은
+미검증이며 현재 지원되지 않습니다. 로그인된 사용자 세션은 유지된다는 조건으로 실제
+MacBook에서 확인해야 합니다. 외장 디스플레이와 Retina 배율도 미검증입니다.
 
 ## 실제 Mac 점검
 
