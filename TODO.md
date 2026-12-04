@@ -154,23 +154,27 @@ UI는 Microsoft Remote Desktop처럼 PC 목록과 원격 세션을 분리하는 
     worktree에 CI가 만드는 build/aerodesk-engine·turn-fixture가 없었기 때문이며,
     두 바이너리를 먼저 빌드한 뒤 동일 시험을 재실행해 통과했습니다.
 
-- [ ] **AD-024 · macOS SDK 선택과 빌드 재현성 — 검증 대기**
+- [x] **AD-024 · macOS SDK 선택과 빌드 재현성 — 완료**
   - 발견: Mac의 기본 CLT 27.2 SDK에서 SwiftUI `@State`를 컴파일할 때
     `SwiftUIMacros.StateMacro` 플러그인을 찾지 못해 `./scripts/build-macos.sh`가
-    실패했습니다. CLT 26.5 SDK를 명시하면 앱 빌드와
-    `codesign --verify --deep --strict`가 통과했습니다.
+    실패했습니다. CLT 26.5 SDK에서는 앱 빌드와
+    `codesign --verify --deep --strict`가 통과합니다.
   - 수정: 빌드 스크립트가 `AERODESK_MACOS_SDK`를 받아 SwiftPM의 `--sdk`와
     `SDKROOT`에 같은 SDK를 사용합니다. 지정하지 않아도 설치된 검증 SDK
     `MacOSX26.5.sdk`를 먼저 찾고, 없을 때만 `xcrun`의 현재 SDK를 선택합니다.
     설치되지 않은 명시 경로는 즉시 오류로 알립니다.
-  - 재현 방법: 기본 `./scripts/build-macos.sh` 또는
-    `AERODESK_MACOS_SDK=/path/to/MacOSX26.5.sdk ./scripts/build-macos.sh`.
-    최신 Xcode/CLT 조합과 실제 권한·하드웨어 동작은 Mac 재검증 전까지 완료하지
-    않습니다.
-  - CI: head `6ba92a7`의 GitHub Actions run `47247058292`에서
-    `engine-and-viewer`와 `macos-build`가 성공했습니다. 이 결과는 hosted runner의
-    SDK 조합만 확인하며, CLT 27.2 Mac에서 기본 실행이 자동으로 26.5 SDK를
-    선택하는지는 별도 Mac 재검증이 필요합니다.
+  - Mac 검증 (2026-12-04): Apple M2 (Mac14,2), macOS 27.2.1, CLT 27.2.0,
+    Swift 6.4.2. `xcrun` 기본 SDK는 `MacOSX27.2.sdk`였고, SDK를 지정하지 않은
+    기본 `./scripts/build-macos.sh`가 설치된 `MacOSX26.5.sdk`를 자동 선택해
+    완료했습니다. 앱은 arm64이며 최소 macOS 14.0으로 빌드됐고,
+    `codesign --verify --deep --strict dist/AeroDesk.app`도 통과했습니다.
+  - 비차단 경고: `H264Encoder.swift`의 `Optional<AnyObject>` 포인터 경고와 CLT의
+    두 linker search path 경고가 출력됐지만 앱 빌드와 서명 검증에는 영향이 없었습니다.
+  - 범위: 이 결과는 SDK 선택·앱 빌드·ad hoc 서명 검증입니다. CLT 27.2 SDK 자체의
+    `SwiftUIMacros` 플러그인 문제는 해결된 것으로 판정하지 않습니다. ScreenCaptureKit,
+    TCC 권한, 하드웨어 VideoToolbox, CGEvent 입력은 AD-001/AD-002에서 검증합니다.
+  - CI: PR head `15c408f`의 GitHub Actions run `47247603713`에서
+    `engine-and-viewer`와 `macos-build`가 성공했습니다.
 
 ## 선택 항목 — 우선순위·범위 미확정
 

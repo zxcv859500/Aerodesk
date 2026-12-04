@@ -56,10 +56,22 @@ SwiftPM의 `--sdk`와 `SDKROOT`에 함께 사용합니다. 지정하지 않으�
 검증 SDK `MacOSX26.5.sdk`를 먼저 찾고, 없을 때 `xcrun --sdk macosx
 --show-sdk-path`의 현재 SDK를 사용합니다. 선택한 경로는 빌드 로그에 출력됩니다.
 
-Mac 검토에서 CLT 27.2 기본 SDK는 SwiftUI `@State`의
-`SwiftUIMacros.StateMacro` 플러그인을 찾지 못해 실패했고, CLT 26.5 SDK를
-명시한 빌드는 성공했습니다. 따라서 지원 SDK를 고정할 때는 다음처럼 실행하고
-SDK 버전과 CLT/Xcode 버전을 결과에 기록합니다.
+2026-12-04 검증에서 Apple M2 (Mac14,2), macOS 27.2.1, CLT 27.2.0,
+Swift 6.4.2 환경을 사용했습니다. `xcrun --sdk macosx --show-sdk-path`는
+`MacOSX27.2.sdk`를 반환했지만, SDK를 지정하지 않은 기본
+`./scripts/build-macos.sh`는 설치된 `MacOSX26.5.sdk`를 자동 선택해 성공했습니다.
+생성 앱은 arm64이며 Mach-O 최소 OS 버전은 macOS 14.0입니다. 스크립트와 별도로
+실행한 `codesign --verify --deep --strict dist/AeroDesk.app`도 통과했습니다.
+
+빌드는 `H264Encoder.swift`의 `Optional<AnyObject>` 포인터 경고와 CLT의 두 linker
+search path 경고를 출력했지만 종료 코드 0으로 완료됐습니다. 이 검증은 SDK 자동
+선택·앱 빌드·ad hoc 서명만 확인합니다. CLT 27.2 SDK 자체에서는 SwiftUI `@State`의
+`SwiftUIMacros.StateMacro` 구현을 찾지 못해 직접 빌드가 실패한 상태이며, 최신 SDK가
+지원된다고 판정하지 않습니다. 실제 캡처·TCC 권한·하드웨어 인코더·CGEvent 입력은
+별도 실기기 검증 대상입니다.
+
+SDK 선택을 재현할 때는 기본 명령을 우선 사용하고, 필요하면 다음처럼 SDK 경로를
+명시합니다. SDK와 CLT/Xcode 버전, 선택 경로를 결과에 함께 기록합니다.
 
 ```sh
 ./scripts/build-macos.sh
