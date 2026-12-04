@@ -150,7 +150,11 @@ Apple M2 (Mac14,2), macOS 27.2.1, CLT 27.2.0, Swift 6.4.2에서 SDK 26.5로
 새 빌드의 CDHash와 일치하지 않아 `CGPreflightScreenCaptureAccess()`가 거부를
 반환하고 있었습니다. 이전 항목을 제거하고 `/Users/jonadan/Applications/AeroDesk-validation.app`
 을 다시 등록한 뒤 화면 기록 사전 확인이 허용됐습니다. 손쉬운 사용 항목도 현재 검증
-앱을 다시 등록하고 재실행해 허용 상태를 확인했습니다.
+앱을 다시 등록하고 재실행해 허용 상태를 확인했습니다. Accessibility 항목도
+승인된 검증 앱 범위에서 초기화 후 재등록하고 앱을 재실행하자 새 프로세스의
+`AXIsProcessTrusted()`가 허용 상태를 인식했습니다. 공유 중 호스트의 키보드·마우스
+제어 스위치가 활성화되는 것까지 확인했습니다. 이는 권한 인식과 UI 게이팅 검증이며,
+실제 CGEvent 입력 전달 검증은 아닙니다.
 
 수정본에서 ScreenCaptureKit이 화면 1 (1470 × 956)을 열거하고 `SCStream` 캡처를
 시작했습니다. `H264Encoder`는 하드웨어 인코더를 필수로 요구하고 실제 하드웨어 사용
