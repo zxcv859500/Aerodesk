@@ -6,10 +6,38 @@ if [[ "$(uname -s)" != "Darwin" ]]; then
   echo "AeroDesk.app requires macOS 14+ and Xcode command line tools." >&2
   exit 1
 fi
-if ! command -v swift >/dev/null || ! command -v go >/dev/null; then
+if ! command -v swift >/dev/null || ! command -v go >/dev/null || ! command -v xcrun >/dev/null; then
   echo "Install Xcode command line tools (Swift 5.9+) and Go, then retry." >&2
   exit 1
 fi
+
+macos_sdk="${AERODESK_MACOS_SDK:-}"
+if [[ -z "$macos_sdk" ]]; then
+  # CLT 27.2 on the Mac used for validation lacks the SwiftUIMacros plugin,
+  # while the installed 26.5 SDK builds this package successfully. Prefer the
+  # tested SDK when it is installed, but allow newer Xcode installations to
+  # select their current SDK when no tested SDK is available.
+  tested_sdk_name="${AERODESK_MACOS_TESTED_SDK_NAME:-MacOSX26.5.sdk}"
+  while IFS= read -r candidate; do
+    if [[ -d "$candidate" ]]; then
+      macos_sdk="$candidate"
+      break
+    fi
+  done < <(find \
+    /Library/Developer/CommandLineTools/SDKs \
+    /Applications \
+    -type d -name "$tested_sdk_name" -print 2>/dev/null)
+fi
+if [[ -z "$macos_sdk" ]]; then
+  macos_sdk="$(xcrun --sdk macosx --show-sdk-path)"
+fi
+if [[ ! -d "$macos_sdk" ]]; then
+  echo "macOS SDK not found: $macos_sdk" >&2
+  echo "Set AERODESK_MACOS_SDK to an installed SDK path and retry." >&2
+  exit 1
+fi
+export SDKROOT="$macos_sdk"
+echo "Using macOS SDK: $macos_sdk"
 
 app_path="$project_root/dist/AeroDesk.app"
 mkdir -p "$app_path/Contents/MacOS" "$app_path/Contents/Helpers" "$app_path/Contents/Resources"
@@ -21,8 +49,8 @@ mkdir -p "$app_path/Contents/MacOS" "$app_path/Contents/Helpers" "$app_path/Cont
   CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -trimpath -ldflags='-s -w' \
     -o "$app_path/Contents/Helpers/aerodesk-engine" ./cmd/aerodesk-engine
 )
-swift build --package-path "$project_root/macos" --configuration release --arch arm64
-swift_bin_path="$(swift build --package-path "$project_root/macos" --configuration release --arch arm64 --show-bin-path)"
+swift build --sdk "$macos_sdk" --package-path "$project_root/macos" --configuration release --arch arm64
+swift_bin_path="$(swift build --sdk "$macos_sdk" --package-path "$project_root/macos" --configuration release --arch arm64 --show-bin-path)"
 cp "$swift_bin_path/AeroDesk" "$app_path/Contents/MacOS/AeroDesk"
 cp "$project_root/macos/Resources/Info.plist" "$app_path/Contents/Info.plist"
 

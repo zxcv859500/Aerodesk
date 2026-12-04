@@ -56,6 +56,11 @@ jobs:
       - run: npm ci
       - run: npx playwright install chromium
       - run: brew install ffmpeg
+      - name: Report macOS toolchain and SDK
+        run: |
+          xcodebuild -version || true
+          swift --version
+          xcrun --sdk macosx --show-sdk-path
       - name: Build Apple Silicon app
         run: ./scripts/build-macos.sh
       - run: go build -o build/aerodesk-engine ./cmd/aerodesk-engine
