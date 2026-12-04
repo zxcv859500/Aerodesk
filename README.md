@@ -103,9 +103,10 @@ npm --prefix web test
 `./build/aerodesk-engine relay --listen 127.0.0.1:3000`으로 실행합니다. 실제 원격
 사용은 HTTPS/WSS를 사용합니다. HTTP/WS 예외는 루프백 개발 환경용입니다.
 
-GitHub Actions는 Linux 테스트와 Apple Silicon 앱 빌드를 수행하도록 구성되어
-있습니다. 워크플로 파일이 있다는 것은 CI가 이미 실행·통과했다는 뜻은 아닙니다.
-Mac 하드웨어 및 인터넷 경유 검증 항목은 [검증 계획](docs/validation.md)에 있습니다.
+GitHub Actions와 Azure Pipelines 설정은 Linux·Windows 테스트, Apple Silicon
+macOS 앱 빌드, 각 운영체제의 합성 WebRTC 경로를 수행하도록 구성되어 있습니다.
+워크플로 파일이 있다는 것은 CI가 이미 실행·통과했다는 뜻은 아닙니다. Mac
+하드웨어 및 인터넷 경유 검증 항목은 [검증 계획](docs/validation.md)에 있습니다.
 
 ## 현재 제한
 

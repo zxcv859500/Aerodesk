@@ -23,6 +23,7 @@ let childLogs = "";
 let testPage;
 const hostEvents = [];
 const signalEvents = [];
+const binarySuffix = process.platform === "win32" ? ".exe" : "";
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 async function until(predicate, label, timeout = 15000) {
@@ -41,7 +42,7 @@ async function unusedPort() {
   return port;
 }
 function start(args, env, binary = "aerodesk-engine") {
-  const child = spawn(join(root, "build", binary), args, {
+  const child = spawn(join(root, "build", `${binary}${binarySuffix}`), args, {
     cwd: root,
     env: { ...process.env, ...env },
     stdio: ["pipe", "pipe", "pipe"],
