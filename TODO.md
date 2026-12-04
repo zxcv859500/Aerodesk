@@ -100,6 +100,9 @@ UI는 Microsoft Remote Desktop처럼 PC 목록과 원격 세션을 분리하는 
     --network=host에서도 동일했습니다.
   - 판정: TLS 검증을 끄거나 비밀 CA를 저장소에 넣는 수정은 하지 않습니다.
     일반 Docker/CI 환경 또는 승인된 CA 바인딩이 있는 환경에서 재검증해야 합니다.
+  - 원인 분리: 호스트의 승인된 CA bundle을 컨테이너에 읽기 전용으로 주입한
+    go mod download는 통과했습니다. 따라서 저장소 의존성이나 Go 모듈 자체가
+    아니라 Cloud 프록시 CA 전달이 원인입니다.
   - 가상 회귀: Go 프로토콜 퍼징 5초, 합성 WebRTC 직접 경로 3회, 강제 TURN
     경유 3회를 통과했습니다.
 
