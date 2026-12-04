@@ -167,6 +167,10 @@ UI는 Microsoft Remote Desktop처럼 PC 목록과 원격 세션을 분리하는 
     `AERODESK_MACOS_SDK=/path/to/MacOSX26.5.sdk ./scripts/build-macos.sh`.
     최신 Xcode/CLT 조합과 실제 권한·하드웨어 동작은 Mac 재검증 전까지 완료하지
     않습니다.
+  - CI: head `6ba92a7`의 GitHub Actions run `47247058292`에서
+    `engine-and-viewer`와 `macos-build`가 성공했습니다. 이 결과는 hosted runner의
+    SDK 조합만 확인하며, CLT 27.2 Mac에서 기본 실행이 자동으로 26.5 SDK를
+    선택하는지는 별도 Mac 재검증이 필요합니다.
 
 ## 선택 항목 — 우선순위·범위 미확정
 
