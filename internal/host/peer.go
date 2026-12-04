@@ -131,6 +131,10 @@ func newPeer(ctx context.Context, ice []webrtc.ICEServer, forceRelay bool, emit 
 				p.mu.Unlock()
 				emit(map[string]any{"type": "bitrate", "bps": *input.Bitrate})
 			default:
+				if input.TelemetryID != nil {
+					ack, _ := json.Marshal(map[string]any{"type": "input-ack", "telemetryId": *input.TelemetryID})
+					_ = channel.SendText(string(ack))
+				}
 				emit(input)
 			}
 		})
@@ -214,6 +218,7 @@ func (p *peer) writeFrames() {
 			p.onFailure()
 			return
 		}
+		p.emit(map[string]any{"type": "frame-sent", "frameId": frame.ID, "sentAtUnixNs": time.Now().UnixNano()})
 	}
 }
 

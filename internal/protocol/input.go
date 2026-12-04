@@ -15,17 +15,18 @@ const MaxClipboardText = 8 * 1024
 
 // Input uses pointers so missing required values cannot silently become coordinates (0,0).
 type Input struct {
-	Type    string   `json:"type"`
-	Action  string   `json:"action,omitempty"`
-	X       *float64 `json:"x,omitempty"`
-	Y       *float64 `json:"y,omitempty"`
-	Button  *int     `json:"button,omitempty"`
-	Code    string   `json:"code,omitempty"`
-	DX      *float64 `json:"dx,omitempty"`
-	DY      *float64 `json:"dy,omitempty"`
-	Bitrate *int     `json:"bitrate,omitempty"`
-	ID      *float64 `json:"id,omitempty"`
-	Text    string   `json:"text,omitempty"`
+	Type        string   `json:"type"`
+	Action      string   `json:"action,omitempty"`
+	X           *float64 `json:"x,omitempty"`
+	Y           *float64 `json:"y,omitempty"`
+	Button      *int     `json:"button,omitempty"`
+	Code        string   `json:"code,omitempty"`
+	DX          *float64 `json:"dx,omitempty"`
+	DY          *float64 `json:"dy,omitempty"`
+	Bitrate     *int     `json:"bitrate,omitempty"`
+	ID          *float64 `json:"id,omitempty"`
+	Text        string   `json:"text,omitempty"`
+	TelemetryID *uint64  `json:"telemetryId,omitempty"`
 }
 
 var keyPattern = regexp.MustCompile(`^(Key[A-Z]|Digit[0-9]|F([1-9]|1[0-9]|2[0-4])|Numpad[0-9]|Arrow(Up|Down|Left|Right)|(Shift|Control|Alt|Meta)(Left|Right)|Enter|Escape|Backspace|Tab|Space|Minus|Equal|BracketLeft|BracketRight|Backslash|Semicolon|Quote|Backquote|Comma|Period|Slash|CapsLock|Delete|Insert|Home|End|PageUp|PageDown|Numpad(Add|Subtract|Multiply|Divide|Decimal|Enter|Equal)|IntlBackslash|IntlYen|IntlRo|Lang[12])$`)
@@ -76,6 +77,10 @@ func ParseInput(data []byte) (Input, error) {
 			return Input{}, bad
 		}
 	default:
+		return Input{}, bad
+	}
+	if (in.Type == "pointer" || in.Type == "key" || in.Type == "wheel") &&
+		in.TelemetryID != nil && *in.TelemetryID == 0 {
 		return Input{}, bad
 	}
 	return in, nil

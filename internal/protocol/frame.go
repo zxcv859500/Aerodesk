@@ -36,20 +36,22 @@ func ReadPacket(r io.Reader) (Packet, error) {
 }
 
 type Frame struct {
+	ID       uint64
 	Data     []byte
 	Duration time.Duration
 	Keyframe bool
 }
 
 func ParseFrame(data []byte) (Frame, error) {
-	if len(data) < 8 {
+	if len(data) < 16 {
 		return Frame{}, errors.New("short video frame")
 	}
 	duration := binary.BigEndian.Uint32(data[:4])
+	id := binary.BigEndian.Uint64(data[4:12])
 	if duration == 0 || duration > 1_000_000 {
 		return Frame{}, errors.New("invalid video duration")
 	}
-	video := data[4:]
+	video := data[12:]
 	if !(len(video) >= 4 && video[0] == 0 && video[1] == 0 && (video[2] == 1 || (video[2] == 0 && video[3] == 1))) {
 		return Frame{}, errors.New("expected Annex-B H.264")
 	}
@@ -60,5 +62,5 @@ func ParseFrame(data []byte) (Frame, error) {
 			break
 		}
 	}
-	return Frame{Data: video, Duration: time.Duration(duration) * time.Microsecond, Keyframe: keyframe}, nil
+	return Frame{ID: id, Data: video, Duration: time.Duration(duration) * time.Microsecond, Keyframe: keyframe}, nil
 }
