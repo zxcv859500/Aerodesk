@@ -264,6 +264,9 @@ final class HostModel: ObservableObject {
         }
 
         let stoppedCapture = capture
+        if capture === stoppedCapture {
+            capture = nil
+        }
         await stoppedCapture?.stop()
         while !Task.isCancelled, generation == expectedGeneration {
             do {
@@ -279,6 +282,7 @@ final class HostModel: ObservableObject {
                     status = "캡처 가능한 화면을 기다리는 중"
                     continue
                 }
+                selectedDisplayID = display.displayID
 
                 let replacement = makeCapture(engine: engine, generation: expectedGeneration)
                 capture = replacement

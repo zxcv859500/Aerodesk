@@ -84,6 +84,17 @@ UI는 Microsoft Remote Desktop처럼 PC 목록과 원격 세션을 분리하는 
     반복했을 때 패널이 꺼진 동안 공유 프로세스와 assertion이 유지됐고, 패널을 다시 깨운 뒤
     UI가 `접속 대기 중`으로 돌아왔습니다. 뷰어를 연결하지 않아 새 영상 프레임 수신은 확인하지
     않았습니다. 재시작 중 원격 입력은 차단하고 눌린 입력을 해제합니다.
+    재시도는 기존 캡처 객체를 HostModel에서 분리한 후 비동기 중지를 기다려 늦게 온 종료 콜백이
+    복구 세션을 종료하지 않게 하며, 대체 화면을 선택하면 화면 ID와 입력 경계도 함께 갱신합니다.
+  - 최종 수정본 재시험 (2026-12-04): 수정본을 고정 경로 검증 앱에 설치하고 Screen Recording
+    항목을 새 CDHash로 재등록했습니다. M2 MacBook Air·macOS 27.2.1에서 로컬 릴레이 공유 중
+    `pmset displaysleepnow` 뒤 프로세스와 assertion이 유지됐고, `caffeinate -u -t 1`로 화면을
+    깨우자 UI가 `접속 대기 중`으로 복귀했습니다. 공유를 중지한 뒤 assertion도 사라졌습니다.
+    로컬 뷰어를 연결하거나 실제 원격 입력을 보내지는 않았습니다.
+  - 로컬 회귀: `./scripts/build-macos.sh`, `codesign --verify --deep --strict
+    dist/AeroDesk.app`, `go test -race ./...`, `go vet ./...`, `npm --prefix web test`
+    (11/11), 직접 `npm run test:e2e`, 강제 로컬 TURN `E2E_TURN=1 npm run test:e2e`,
+    `git diff --check`가 통과했습니다. E2E 영상은 합성 영상입니다.
   - 헤드리스 경로 조사: 호스트 Mac용 `CGVirtualDisplay` 생성 선언은 설치된 SDK의
     CoreGraphics 헤더에서 찾지 못했습니다. IOKit `IOHIDLib.h`에는 가상 디스플레이 등록·해제·영역
     변경 함수가 선언되어 있지만 `Used by Window Server only` 주석과 macOS 11부터의 폐기 표시가
