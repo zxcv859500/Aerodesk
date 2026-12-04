@@ -365,13 +365,15 @@ Swift 캡처 출력부터 pipe와 Go 전송 큐까지 프레임 ID를 전달하�
 차감하지 않습니다. Swift 호스트는 이 이벤트의 두 duration만 받아 최근 256개 표본의
 p50/p95를 1초마다 unified log의 `io.aerodesk.host` / `host-frame-timing`에 기록합니다.
 로컬 조회 예시는 `/usr/bin/log show --style compact --info --last 5m --predicate 'subsystem == "io.aerodesk.host" AND category == "host-frame-timing"'`입니다.
-2026-12-04 최신 앱 빌드의 실앱 smoke test에서 실제 Mac 화면을 loopback relay와 Chrome
-뷰어로 전달한 동안 연속 12개 unified log 요약을 확인했습니다. 각 요약은 256개 표본을
-포함했고, queue p50/p95 범위는 23.6–25.5 µs / 91.6–220.0 µs, Pion
+2026-12-04 최신 앱 빌드의 실앱 smoke test에서 실제 Mac 화면을 캡처하고 loopback relay를
+통해 Chrome viewer를 연결한 상태로 Pion `WriteSample` 호출을 계측했습니다. 연속 12개
+unified log 요약을 확인했고, 각 요약은 256개 표본을 포함했습니다. queue p50/p95 범위는
+23.6–25.5 µs / 91.6–220.0 µs, Pion
 `WriteSample` 호출 p50/p95 범위는 0.521–0.804 ms / 1.829–2.369 ms였습니다.
 시험 조건은 M2 Mac14,2·macOS 27.2.1·화면 1470×956·같은 Mac의 loopback 연결입니다.
 이 결과는 새 로그 경로가 실제 프레임 이벤트를 받는지 확인한 smoke test이며, 성능 기준
-통과나 외부망·RDP 결과를 뜻하지 않습니다. 원격 입력은 보내지 않았습니다.
+통과나 외부망·RDP 결과를 뜻하지 않습니다. 브라우저 디코딩·표시 프레임은 이 시험에서
+확인하지 않았고, 원격 입력도 보내지 않았습니다.
 이는 호스트 프로세스의 진단용이며 브라우저 표시 프레임과 자동으로 동일하다고 간주하지
 않습니다. 캡처 PTS·인코딩 입력/출력 세부 계측과 브라우저 표시 프레임의 ID 연결은 아직
 미구현입니다. 서로 다른 장비의 시계 값을 빼지 않습니다.
