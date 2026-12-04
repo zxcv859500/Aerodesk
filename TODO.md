@@ -154,6 +154,19 @@ UI는 Microsoft Remote Desktop처럼 PC 목록과 원격 세션을 분리하는 
     worktree에 CI가 만드는 build/aerodesk-engine·turn-fixture가 없었기 때문이며,
     두 바이너리를 먼저 빌드한 뒤 동일 시험을 재실행해 통과했습니다.
 
+- [ ] **AD-024 · macOS SDK 선택과 빌드 재현성 — 검증 대기**
+  - 발견: Mac의 기본 CLT 27.2 SDK에서 SwiftUI `@State`를 컴파일할 때
+    `SwiftUIMacros.StateMacro` 플러그인을 찾지 못해 `./scripts/build-macos.sh`가
+    실패했습니다. CLT 26.5 SDK를 명시하면 앱 빌드와
+    `codesign --verify --deep --strict`가 통과했습니다.
+  - 수정: 빌드 스크립트가 `AERODESK_MACOS_SDK`를 받아 SwiftPM의 `--sdk`와
+    `SDKROOT`에 같은 SDK를 사용하도록 했습니다. 지정하지 않으면 `xcrun`이
+    선택한 기본 SDK를 사용하고, 설치되지 않은 경로는 즉시 오류로 알립니다.
+  - 재현 방법: `AERODESK_MACOS_SDK=/path/to/MacOSX26.5.sdk
+    ./scripts/build-macos.sh`. SDK 27.2에서 SwiftUIMacros 플러그인이 제공되는
+    최신 Xcode/CLT 조합과 실제 권한·하드웨어 동작은 별도 검증 전까지 완료하지
+    않습니다.
+
 ## 선택 항목 — 우선순위·범위 미확정
 
 - [ ] **AD-020 · 텍스트 클립보드 양방향 전달 — 검증 대기**

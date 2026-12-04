@@ -29,7 +29,7 @@ CI 실행 결과와 실기기 기록은 커밋, OS, 하드웨어, 브라우저 �
 | Go | `go test -race ./...`, `go vet ./...` | 인증, 잘못된 메시지, 세션 수명, 프레임 파싱, 동시성 |
 | 브라우저 입력 계산 | `npm --prefix web test` | 영상 여백 좌표, 범위, 버튼/키 동작 등 실제 helper 테스트 |
 | 합성 영상 E2E | 자동 브라우저 + 생성한 H.264 입력 | 협상, 실제 영상 디코딩, 데이터 채널, 종료/재접속 |
-| Mac 앱 빌드 | `./scripts/build-macos.sh` on macOS | Swift/API/링크 오류, arm64 번들, helper 포함 |
+| Mac 앱 빌드 | `AERODESK_MACOS_SDK=/path/to/sdk ./scripts/build-macos.sh` on macOS | 지정 SDK의 Swift/API/링크 오류, arm64 번들, helper 포함 |
 | Mac 캡처·입력 | M2 이상 Mac의 직접 조작 | 아래 실제 하드웨어 점검 |
 | 인터넷 | 서로 다른 두 네트워크 | 직접 경로와 TURN 경유 경로 각각 |
 | 제한망 | UDP 차단/패킷 손실 주입 | TURN/TCP 동작, 복구·품질·지연 변화 |
@@ -48,6 +48,26 @@ E2E_TURN=1 npm run test:e2e
 
 이 시험은 합성 H.264와 입력 메시지의 전달을 검증합니다. 인터넷에 배포한 coturn,
 실제 Mac의 ScreenCaptureKit/VideoToolbox/CGEvent를 검증하는 시험은 아닙니다.
+
+### macOS SDK 선택
+
+`scripts/build-macos.sh`는 `AERODESK_MACOS_SDK`가 있으면 해당 SDK 경로를
+SwiftPM의 `--sdk`와 `SDKROOT`에 함께 사용합니다. 없으면 `xcrun --sdk macosx
+--show-sdk-path`의 기본 SDK를 사용합니다.
+
+Mac 검토에서 CLT 27.2 기본 SDK는 SwiftUI `@State`의
+`SwiftUIMacros.StateMacro` 플러그인을 찾지 못해 실패했고, CLT 26.5 SDK를
+명시한 빌드는 성공했습니다. 따라서 지원 SDK를 고정할 때는 다음처럼 실행하고
+SDK 버전과 CLT/Xcode 버전을 결과에 기록합니다.
+
+```sh
+AERODESK_MACOS_SDK=/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk \
+./scripts/build-macos.sh
+codesign --verify --deep --strict dist/AeroDesk.app
+```
+
+최신 SDK에서 SwiftUIMacros 플러그인이 제공되는 조합은 별도 Mac/Xcode 검증 전까지
+지원된다고 판정하지 않습니다.
 
 ## 실제 Mac 점검
 
