@@ -72,6 +72,11 @@ UI는 Microsoft Remote Desktop처럼 PC 목록과 원격 세션을 분리하는 
     만들고, 정상 중지·앱 종료 때 해제하도록 했습니다. 디스플레이가 잠드는 것을 막지는
     않습니다. CLT의 `MacOSX26.5.sdk`를 사용하는 `./scripts/build-macos.sh`는 통과했고,
     독립 IOKit probe에서 assertion 생성·해제를 확인했습니다.
+  - 헤드리스 경로 조사: 설치된 SDK의 공개 CoreGraphics 헤더와 Apple 개발자 문서에서
+    호스트 Mac용 가상 화면 생성 API를 찾지 못했습니다. `CGVirtualDisplay` 문자열은
+    CoreGraphics 바이너리 stub에 있지만 공개 헤더 선언은 없습니다. Apple의 `PGDisplay`는
+    가상 머신 게스트 화면용이고, Apple Screen Sharing의 가상 화면은 별도 High Performance
+    세션 기능입니다. 단독 AeroDesk의 지원 가능한 가상 화면 경로는 미확정입니다.
   - 미완료: 정지 화면의 첫 프레임·재연결, 외장 화면·Retina 배율, 화면이 연결되지 않은
     MacBook의 가상 화면, 공유 중 실제 assertion 적용, 덮개를 닫았을 때의 동작은 확인하지
     않았습니다. 현재 코드는 `SCShareableContent`의 디스플레이가 비어 있으면 중단하며

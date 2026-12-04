@@ -135,7 +135,20 @@ Mac 화면 프레임을 표시했습니다. 첫 로컬 뷰어 연결은 확인�
 설명하고, 자체 Screen Sharing 앱에서는 High Performance 연결에 가상 디스플레이 옵션을
 제공합니다. 이 옵션은 현재 AeroDesk의 ScreenCaptureKit 경로에서 만들거나 선택하는
 기능이 아닙니다. [SCDisplay](https://developer.apple.com/documentation/screencapturekit/scdisplay),
-[Apple Screen Sharing의 가상 디스플레이](https://support.apple.com/guide/mac-help/share-screen-mh14066/mac).
+[Apple Screen Sharing의 가상 디스플레이](https://support.apple.com/guide/mac-help/mchl1883115d/27/mac/27).
+
+2026-12-04 API 조사에서 설치된 CLT SDK의 공개 CoreGraphics 헤더와 Apple 개발자 문서에
+호스트 Mac용 `CGVirtualDisplay` 생성 선언을 찾지 못했습니다. CoreGraphics 바이너리 stub에
+같은 이름의 심볼은 있지만, 이것만으로 공개·지원 API라고 볼 수 없습니다.
+Apple의 `PGDisplay`는 가상화 앱이 가상 머신 게스트에 제공하는 화면이며, DriverKit 문서도
+USB·Serial·NIC·HID 등 드라이버 계열을 설명할 뿐 일반 Mac 호스트용 가상 디스플레이 API를
+제공하지 않습니다. [PGDisplay](https://developer.apple.com/documentation/paravirtualizedgraphics/pgdisplay),
+[DriverKit](https://developer.apple.com/documentation/driverkit).
+
+따라서 디스플레이 없는 MacBook 지원을 추가하려면 Apple Screen Sharing High Performance
+세션을 전제하거나, 별도 가상 디스플레이 구성요소/지원되지 않는 인터페이스를 검토해야
+합니다. 어느 경로도 AeroDesk의 독립 호스트 기능으로 구현·검증하지 않았습니다. 선택 전에는
+가상 화면 생성 구현을 완료 처리하지 않습니다.
 
 따라서 디스플레이가 연결되지 않은 MacBook의 가상 화면 생성, 캡처 및 원격 입력은
 미검증이며 현재 지원되지 않습니다. 로그인된 사용자 세션은 유지된다는 조건으로 실제
