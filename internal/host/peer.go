@@ -213,12 +213,20 @@ func (p *peer) writeFrames() {
 		if !ok {
 			return
 		}
+		queueWait := time.Since(frame.QueueEnqueuedAt)
+		if queueWait < 0 {
+			queueWait = 0
+		}
+		writeStarted := time.Now()
 		if err := p.track.WriteSample(media.Sample{Data: frame.Data, Duration: frame.Duration}); err != nil {
 			p.emit(map[string]string{"type": "status", "state": "error", "message": "Video send failed"})
 			p.onFailure()
 			return
 		}
-		p.emit(map[string]any{"type": "frame-sent", "frameId": frame.ID, "sentAtUnixNs": time.Now().UnixNano()})
+		p.emit(map[string]any{
+			"type": "frame-sent", "frameId": frame.ID, "sentAtUnixNs": time.Now().UnixNano(),
+			"queueWaitNs": queueWait.Nanoseconds(), "trackWriteCallNs": time.Since(writeStarted).Nanoseconds(),
+		})
 	}
 }
 

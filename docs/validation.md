@@ -201,6 +201,13 @@ AeroDesk 프로세스와 잠자기 assertion이 유지됐고, `caffeinate -u -t 
 재시작과 호스트 공유 상태 복구까지이며, 패널이 꺼진 동안 원격 뷰어가 계속 새 프레임을 받는지는
 검증하지 않았습니다.
 
+이후 새 로컬 빌드에서도 실앱 화면 전달을 확인했습니다. Apple M2 Mac14,2·macOS 27.2.1에서
+`./scripts/build-macos.sh`로 만든 `dist/AeroDesk.app`을 실행했고, 앱 설정이 화면 기록과
+손쉬운 사용을 모두 `허용됨`으로 인식했습니다. 로컬 relay `127.0.0.1:3001`에 공유를 시작하고
+Chrome 로컬 뷰어를 연결해 화면 1 (1470×956)의 실제 Mac 프레임이 표시되는 것을 확인했습니다.
+시험 뒤 뷰어 연결과 공유를 중지했습니다. 키보드·마우스 입력은 보내지 않았고, 같은 Mac의
+루프백 시험이므로 외부망 연결·외부 클라이언트·무인 접속 통과 근거가 아닙니다.
+
 Apple은 `PreventUserIdleDisplaySleep`이 유휴 시간에 따른 화면 끄기를 막는 assertion이며,
 이미 꺼진 화면이나 덮개를 닫은 휴대용 Mac을 켜는 기능은 아니라고 설명합니다. 따라서 기존
 `PreventUserIdleSystemSleep` assertion이나 화면 절전 방지 assertion을 디스플레이 없는 작동의
@@ -351,10 +358,16 @@ GPU 가속 설정을 기록합니다. 이 비교는 제품 사용 경험의 비�
 입력 수신까지이지 표시까지가 아닙니다. `expectedDisplayTime`과 콜백 시각도 물리적
 패널 광자 시각이 아니므로 전체 입력→표시는 고속 카메라 촬영으로 대조해야 합니다.
 Swift 캡처 출력부터 pipe와 Go 전송 큐까지 프레임 ID를 전달하고 Go의 `frame-sent`
-이벤트에 기록합니다. 이 이벤트는 호스트 프로세스의 진단용이며 브라우저 표시
-프레임과 자동으로 동일하다고 간주하지 않습니다. 캡처 PTS·인코딩 입출력의 세부
-타임스탬프와 브라우저 표시 프레임의 ID 연결은 아직 미구현이며, 서로 다른 장비의
-시계 값을 빼지 않습니다.
+이벤트에 기록합니다. 이벤트의 `queueWaitNs`는 Go 큐 삽입부터 dequeue까지,
+`trackWriteCallNs`는 Pion `TrackLocalStaticSample.WriteSample` 호출의 동기 실행 시간을
+나타냅니다. 이는 실제 네트워크 송신·도착 또는 브라우저 표시 시간이 아닙니다.
+`sentAtUnixNs`는 호스트 wall clock 값이며 브라우저의 `performance.now()`와 직접
+차감하지 않습니다. Swift 호스트는 이 이벤트의 두 duration만 받아 최근 256개 표본의
+p50/p95를 1초마다 unified log의 `io.aerodesk.host` / `host-frame-timing`에 기록합니다.
+로컬 조회 예시는 `log show --style compact --last 5m --predicate 'subsystem == "io.aerodesk.host" AND category == "host-frame-timing"'`입니다.
+이는 호스트 프로세스의 진단용이며 브라우저 표시 프레임과 자동으로 동일하다고 간주하지
+않습니다. 캡처 PTS·인코딩 입력/출력 세부 계측과 브라우저 표시 프레임의 ID 연결은 아직
+미구현입니다. 서로 다른 장비의 시계 값을 빼지 않습니다.
 
 계측 자체의 부하, 큐 길이와 대기 시간, 드롭 수, 재전송·손실, 실제 하드웨어
 인코더 사용을 함께 기록합니다. `queueDepth = 3`은 큐 용량이지 고정된 3프레임

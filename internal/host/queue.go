@@ -3,6 +3,7 @@ package host
 import (
 	"context"
 	"sync"
+	"time"
 
 	"github.com/zxcv859500/Aerodesk/internal/protocol"
 )
@@ -41,6 +42,7 @@ func (q *frameQueue) push(frame protocol.Frame) bool {
 		}
 		q.waitingKey = false
 	}
+	frame.QueueEnqueuedAt = time.Now()
 	q.frames = append(q.frames, frame)
 	select {
 	case q.wake <- struct{}{}:
