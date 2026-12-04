@@ -50,7 +50,14 @@ UI는 Microsoft Remote Desktop처럼 PC 목록과 원격 세션을 분리하는 
     추가했습니다. 2026-12-04 로컬 계측 보강에서 Go 큐 대기 시간과 Pion
     `WriteSample` 호출 시간을 같은 `frame-sent` 이벤트에 추가했습니다. Swift 호스트는 최근
     256개 표본의 p50/p95를 1초마다 unified log에 기록합니다. Go 테스트에서 큐 타임스탬프와
-    이벤트 필드를 확인했고 macOS 빌드로 Swift 변경을 검증합니다. 캡처 PTS·인코딩 입출력 세부 시각,
+    이벤트 필드를 확인했고 macOS 빌드로 Swift 변경을 검증합니다. 2026-12-04 최신 앱 빌드에서
+    Screen Recording·Accessibility 권한을 새 빌드에 재등록한 뒤, M2 Mac14,2·macOS 27.2.1의
+    실제 1470×956 화면을 loopback relay `127.0.0.1:3002`와 Chrome 뷰어에 전달했습니다.
+    unified log에서 연속 12개 요약을 확인했고 각각 256개 표본을 포함했습니다. 이 시험의
+    queue p50은 23.6–25.5 µs, p95는 91.6–220.0 µs였고 Pion `WriteSample` 호출 p50은
+    0.521–0.804 ms, p95는 1.829–2.369 ms였습니다. 이는 새 로그 경로의 로컬 실앱 smoke test이며
+    종단 간 지연 또는 RDP 성능 판정은 아닙니다. 실제 입력은 보내지 않았습니다.
+    캡처 PTS·인코딩 입출력 세부 시각,
     브라우저 표시 프레임 ID 연결, 외부 촬영에 의한 전체 지연 대조, RDP 실측은
     미완료입니다.
 
