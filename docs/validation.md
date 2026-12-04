@@ -202,16 +202,26 @@ UI가 `공유 중지됨`으로 바뀌었고, 같은 `pmset` 검색에서 asserti
 
 2026-12-04 API 조사에서 설치된 CLT SDK의 공개 CoreGraphics 헤더와 Apple 개발자 문서에
 호스트 Mac용 `CGVirtualDisplay` 생성 선언을 찾지 못했습니다. CoreGraphics 바이너리 stub에
-같은 이름의 심볼은 있지만, 이것만으로 공개·지원 API라고 볼 수 없습니다.
+같은 이름의 심볼은 있지만, 이것만으로 공개·지원 API라고 볼 수 없습니다. 별도로 IOKit
+SDK 헤더 `IOKit.framework/Headers/hidsystem/IOHIDLib.h`에는
+`IOHIDRegisterVirtualDisplay`, `IOHIDUnregisterVirtualDisplay`,
+`IOHIDSetVirtualDisplayBounds` 선언이 있습니다. 바로 위 주석은 `Used by Window Server only`이며
+세 함수 모두 macOS 11부터 deprecated로 표시됩니다. 따라서 이 선언은 제3자 AeroDesk 앱이
+사용할 수 있는 지원 계약을 뜻하지 않습니다. Apple 문서에서 이를 제3자 앱용으로 안내하는
+방법이나 권한을 찾지 못했고, 일반 앱에서 동작하는지도 시험하지 않았습니다. 이 API를
+헤드리스 지원 경로로 간주하지 않습니다.
+
 Apple의 `PGDisplay`는 가상화 앱이 가상 머신 게스트에 제공하는 화면이며, DriverKit 문서도
 USB·Serial·NIC·HID 등 드라이버 계열을 설명할 뿐 일반 Mac 호스트용 가상 디스플레이 API를
 제공하지 않습니다. [PGDisplay](https://developer.apple.com/documentation/paravirtualizedgraphics/pgdisplay),
 [DriverKit](https://developer.apple.com/documentation/driverkit).
 
 따라서 디스플레이 없는 MacBook 지원을 추가하려면 Apple Screen Sharing High Performance
-세션을 전제하거나, 별도 가상 디스플레이 구성요소/지원되지 않는 인터페이스를 검토해야
-합니다. 어느 경로도 AeroDesk의 독립 호스트 기능으로 구현·검증하지 않았습니다. 선택 전에는
-가상 화면 생성 구현을 완료 처리하지 않습니다.
+세션을 전제하거나, Apple이 제3자 앱에 지원하는 별도 가상 디스플레이 경로가 있는지 추가
+확인해야 합니다. `IOHIDRegisterVirtualDisplay`는 헤더에 선언되어 있어도 Window Server 전용
+주석과 macOS 11 deprecation 때문에 지원 경로로 선택하지 않았습니다. 어느 경로도 AeroDesk의
+독립 호스트 기능으로 구현·검증하지 않았습니다. 선택 전에는 가상 화면 생성 구현을 완료
+처리하지 않습니다.
 
 따라서 디스플레이가 연결되지 않은 MacBook의 가상 화면 생성, 캡처 및 원격 입력은
 미검증이며 현재 지원되지 않습니다. 로그인된 사용자 세션은 유지된다는 조건으로 실제
