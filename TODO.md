@@ -161,7 +161,8 @@ UI는 Microsoft Remote Desktop처럼 PC 목록과 원격 세션을 분리하는 
     앱 빌드를 검증합니다.
   - CI는 OS·컴파일·합성 영상·브라우저 경로를 검증하지만 ScreenCaptureKit TCC,
     실제 VideoToolbox 하드웨어 인코더, CGEvent 권한, RDP 실측과 외부망은 완료로
-    판정하지 않습니다. Actions 결과 확인 후 상태를 갱신합니다.
+    판정하지 않습니다. GitHub Actions 또는 Azure Pipelines 실행 결과 확인 후
+    상태를 갱신합니다.
 
 ## 선택 항목 — 우선순위·범위 미확정
 

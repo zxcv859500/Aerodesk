@@ -1,0 +1,129 @@
+trigger:
+  branches:
+    include:
+      - main
+
+pr:
+  branches:
+    include:
+      - main
+
+stages:
+  - stage: Linux
+    displayName: Linux validation
+    jobs:
+      - job: Linux
+        pool:
+          vmImage: ubuntu-latest
+        steps:
+          - checkout: self
+          - task: GoTool@0
+            inputs:
+              version: '1.27.4'
+          - task: NodeTool@0
+            inputs:
+              versionSpec: '22.x'
+          - script: go vet ./...
+            displayName: Go vet
+          - script: go test -race ./...
+            displayName: Go race tests
+          - script: npm --prefix web test
+            displayName: Browser unit tests
+          - script: npm ci
+            displayName: Install Node dependencies
+          - script: npx playwright install --with-deps chromium
+            displayName: Install Playwright Chromium
+          - script: sudo apt-get update && sudo apt-get install -y ffmpeg
+            displayName: Install ffmpeg
+          - script: mkdir -p build
+            displayName: Create build directory
+          - script: go build -o build/aerodesk-engine ./cmd/aerodesk-engine
+            displayName: Build engine
+          - script: go build -o build/turn-fixture ./scripts/turn-fixture
+            displayName: Build TURN fixture
+          - script: npm run test:e2e
+            displayName: Direct WebRTC E2E
+          - script: npm run test:e2e
+            displayName: Forced TURN E2E
+            env:
+              E2E_TURN: '1'
+
+  - stage: MacOS
+    displayName: macOS validation
+    jobs:
+      - job: MacOS
+        pool:
+          vmImage: macOS-14
+        steps:
+          - checkout: self
+          - task: GoTool@0
+            inputs:
+              version: '1.27.4'
+          - task: NodeTool@0
+            inputs:
+              versionSpec: '22.x'
+          - script: go vet ./...
+            displayName: Go vet
+          - script: go test ./...
+            displayName: Go tests
+          - script: npm --prefix web test
+            displayName: Browser unit tests
+          - script: npm ci
+            displayName: Install Node dependencies
+          - script: npx playwright install chromium
+            displayName: Install Playwright Chromium
+          - script: brew install ffmpeg
+            displayName: Install ffmpeg
+          - script: mkdir -p build
+            displayName: Create build directory
+          - script: ./scripts/build-macos.sh
+            displayName: Build Apple Silicon app
+          - script: go build -o build/aerodesk-engine ./cmd/aerodesk-engine
+            displayName: Build engine
+          - script: go build -o build/turn-fixture ./scripts/turn-fixture
+            displayName: Build TURN fixture
+          - script: npm run test:e2e
+            displayName: Direct WebRTC E2E
+          - script: npm run test:e2e
+            displayName: Forced TURN E2E
+            env:
+              E2E_TURN: '1'
+
+  - stage: Windows
+    displayName: Windows validation
+    jobs:
+      - job: Windows
+        pool:
+          vmImage: windows-latest
+        steps:
+          - checkout: self
+          - task: GoTool@0
+            inputs:
+              version: '1.27.4'
+          - task: NodeTool@0
+            inputs:
+              versionSpec: '22.x'
+          - script: go vet ./...
+            displayName: Go vet
+          - script: go test -race ./...
+            displayName: Go race tests
+          - script: npm --prefix web test
+            displayName: Browser unit tests
+          - script: npm ci
+            displayName: Install Node dependencies
+          - script: npx playwright install chromium
+            displayName: Install Playwright Chromium
+          - powershell: choco install ffmpeg -y --no-progress
+            displayName: Install ffmpeg
+          - powershell: New-Item -ItemType Directory -Force build | Out-Null
+            displayName: Create build directory
+          - script: go build -o build/aerodesk-engine.exe ./cmd/aerodesk-engine
+            displayName: Build engine
+          - script: go build -o build/turn-fixture.exe ./scripts/turn-fixture
+            displayName: Build TURN fixture
+          - script: npm run test:e2e
+            displayName: Direct WebRTC E2E
+          - script: npm run test:e2e
+            displayName: Forced TURN E2E
+            env:
+              E2E_TURN: '1'

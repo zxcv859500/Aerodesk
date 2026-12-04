@@ -3,6 +3,8 @@
 이 문서는 확인 방법과 미검증 범위를 구분합니다. 소스가 빌드되거나 합성 영상이
 브라우저에 표시된 사실은 실제 Mac 데스크톱의 전체 동작을 검증한 결과가 아닙니다.
 CI 실행 결과와 실기기 기록은 커밋, OS, 하드웨어, 브라우저 버전과 함께 남깁니다.
+GitHub Actions 저장공간을 사용할 수 없는 경우에는 저장소의
+[`azure-pipelines.yml`](../azure-pipelines.yml)을 Azure Pipelines에 연결합니다.
 
 ## 실행한 검증
 
@@ -35,6 +37,18 @@ CI 실행 결과와 실기기 기록은 커밋, OS, 하드웨어, 브라우저 �
 ScreenCaptureKit TCC, VideoToolbox 하드웨어 인코더, CGEvent 권한, RDP와의 지연
 비교, 서로 다른 인터넷망의 연결은 확인하지 않습니다. 각 작업 ID는 해당 Actions
 실행 결과와 별도의 실기기·외부망 기록이 있을 때만 완료로 표시합니다.
+
+## Azure Pipelines 대체 실행
+
+`azure-pipelines.yml`은 같은 Linux·macOS·Windows 검증을 Azure Pipelines hosted
+agent에서 실행합니다. Azure DevOps 프로젝트에서 GitHub 저장소를 연결하고 이
+파일을 pipeline으로 등록하면 PR과 `main` push를 기준으로 세 stage가 실행됩니다.
+이 방식은 GitHub Actions의 artifact/cache 저장공간과 분리됩니다. 파이프라인을
+연결하기 전에는 설정 파일만 존재하는 상태이므로 CI 검증 완료로 기록하지 않습니다.
+
+`act` 같은 로컬 GitHub Actions 실행기는 Linux 컨테이너 검증에는 유용하지만,
+Linux에서 Windows/macOS hosted runner를 재현하지 않으므로 이 작업의 Windows
+`.exe` 경로와 macOS Swift/Apple Silicon 빌드 판정에는 사용하지 않습니다.
 
 ## 검증 방법
 
