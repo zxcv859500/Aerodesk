@@ -49,8 +49,8 @@ final class EngineBridge {
         reader.async { [weak self] in self?.readEvents() }
     }
 
-    func sendFrame(_ annexB: Data, durationUS: UInt32, isKeyframe: Bool) {
-        guard !annexB.isEmpty, annexB.count <= 8 * 1024 * 1024 - 5 else { return }
+    func sendFrame(_ annexB: Data, durationUS: UInt32, frameID: UInt64, isKeyframe: Bool) {
+        guard !annexB.isEmpty, annexB.count <= 8 * 1024 * 1024 - 13 else { return }
         lock.lock()
         if stopped || (waitingForKeyframe && !isKeyframe) {
             lock.unlock()
@@ -69,6 +69,7 @@ final class EngineBridge {
 
         var payload = Data([1])
         payload.appendBigEndian(durationUS)
+        payload.appendBigEndian(frameID)
         payload.append(annexB)
         let packet = framed(payload)
         writer.async { [weak self] in
@@ -158,6 +159,17 @@ final class EngineBridge {
 
 private extension Data {
     mutating func appendBigEndian(_ value: UInt32) {
+        append(UInt8(truncatingIfNeeded: value >> 24))
+        append(UInt8(truncatingIfNeeded: value >> 16))
+        append(UInt8(truncatingIfNeeded: value >> 8))
+        append(UInt8(truncatingIfNeeded: value))
+    }
+
+    mutating func appendBigEndian(_ value: UInt64) {
+        append(UInt8(truncatingIfNeeded: value >> 56))
+        append(UInt8(truncatingIfNeeded: value >> 48))
+        append(UInt8(truncatingIfNeeded: value >> 40))
+        append(UInt8(truncatingIfNeeded: value >> 32))
         append(UInt8(truncatingIfNeeded: value >> 24))
         append(UInt8(truncatingIfNeeded: value >> 16))
         append(UInt8(truncatingIfNeeded: value >> 8))

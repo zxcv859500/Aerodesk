@@ -85,8 +85,8 @@ final class HostModel: ObservableObject {
             }
             let engine = EngineBridge()
             let capture = ScreenCapture()
-            capture.onFrame = { [weak engine] bytes, duration, keyframe in
-                engine?.sendFrame(bytes, durationUS: duration, isKeyframe: keyframe)
+            capture.onFrame = { [weak engine] bytes, duration, frameID, keyframe in
+                engine?.sendFrame(bytes, durationUS: duration, frameID: frameID, isKeyframe: keyframe)
             }
             capture.onFailure = { [weak self] message in
                 Task { @MainActor in
