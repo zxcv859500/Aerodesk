@@ -11,6 +11,7 @@ import (
 
 const MinBitrate = 500_000
 const MaxBitrate = 20_000_000
+const MaxClipboardText = 8 * 1024
 
 // Input uses pointers so missing required values cannot silently become coordinates (0,0).
 type Input struct {
@@ -24,6 +25,7 @@ type Input struct {
 	DY          *float64 `json:"dy,omitempty"`
 	Bitrate     *int     `json:"bitrate,omitempty"`
 	ID          *float64 `json:"id,omitempty"`
+	Text        string   `json:"text,omitempty"`
 	TelemetryID *uint64  `json:"telemetryId,omitempty"`
 }
 
@@ -36,7 +38,7 @@ func inRange(v *float64, min, max float64) bool {
 func ParseInput(data []byte) (Input, error) {
 	var in Input
 	bad := errors.New("invalid control event")
-	if len(data) == 0 || len(data) > 1024 {
+	if len(data) == 0 || len(data) > 16*1024 {
 		return in, bad
 	}
 	decoder := json.NewDecoder(bytes.NewReader(data))
@@ -67,6 +69,11 @@ func ParseInput(data []byte) (Input, error) {
 		}
 	case "ping":
 		if !inRange(in.ID, 0, 9_007_199_254_740_991) {
+			return Input{}, bad
+		}
+	case "clipboard-get":
+	case "clipboard-set":
+		if len(in.Text) == 0 || len(in.Text) > MaxClipboardText {
 			return Input{}, bad
 		}
 	default:

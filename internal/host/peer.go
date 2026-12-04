@@ -33,6 +33,7 @@ type peer struct {
 	ceiling      int
 	lastAdjust   time.Time
 	lastKeyframe time.Time
+	control      *webrtc.DataChannel
 }
 
 func newPeer(ctx context.Context, ice []webrtc.ICEServer, forceRelay bool, emit func(any), onFailure func()) (*peer, error) {
@@ -100,6 +101,9 @@ func newPeer(ctx context.Context, ice []webrtc.ICEServer, forceRelay bool, emit 
 			_ = channel.Close()
 			return
 		}
+		p.mu.Lock()
+		p.control = channel
+		p.mu.Unlock()
 		limiter := rate.NewLimiter(240, 480)
 		channel.OnMessage(func(message webrtc.DataChannelMessage) {
 			if peerCtx.Err() != nil {
@@ -139,6 +143,20 @@ func newPeer(ctx context.Context, ice []webrtc.ICEServer, forceRelay bool, emit 
 	go p.readRTCP(sender)
 	go p.writeFrames()
 	return p, nil
+}
+
+func (p *peer) sendClipboard(text string) error {
+	p.mu.Lock()
+	channel := p.control
+	p.mu.Unlock()
+	if channel == nil || channel.ReadyState() != webrtc.DataChannelStateOpen {
+		return errors.New("control channel is not open")
+	}
+	payload, err := json.Marshal(map[string]string{"type": "clipboard-text", "text": text})
+	if err != nil {
+		return err
+	}
+	return channel.SendText(string(payload))
 }
 
 func (p *peer) answer(sdp string) (string, error) {
