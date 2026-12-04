@@ -77,7 +77,7 @@ func TestWebRTCVideoAndValidatedControl(t *testing.T) {
 	// The native capture stream starts before a viewer negotiates. These frames
 	// must not hit an unbound SRTP writer and abort the pending connection.
 	for range 10 {
-		p.enqueue(protocol.Frame{Data: []byte{0, 0, 0, 1, 0x65, 0x88}, Keyframe: true, Duration: time.Second / 60})
+		p.enqueue(protocol.Frame{ID: 1, Data: []byte{0, 0, 0, 1, 0x65, 0x88}, Keyframe: true, Duration: time.Second / 60})
 	}
 	if len(p.queue.frames) != 0 {
 		t.Fatal("queued frames before DTLS connected")
