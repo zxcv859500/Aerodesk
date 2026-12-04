@@ -154,6 +154,15 @@ UI는 Microsoft Remote Desktop처럼 PC 목록과 원격 세션을 분리하는 
     worktree에 CI가 만드는 build/aerodesk-engine·turn-fixture가 없었기 때문이며,
     두 바이너리를 먼저 빌드한 뒤 동일 시험을 재실행해 통과했습니다.
 
+- [ ] **AD-023 · Windows/macOS CI 검증 — 검증 대기**
+  - Windows runner에서 Go race/vet, 브라우저 단위 테스트, Chromium 기반 직접/TURN
+    합성 WebRTC E2E와 Windows 실행 파일 경로를 검증합니다.
+  - macOS runner에서 Go·브라우저 테스트, 합성 WebRTC 직접/TURN E2E와 Apple Silicon
+    앱 빌드를 검증합니다.
+  - CI는 OS·컴파일·합성 영상·브라우저 경로를 검증하지만 ScreenCaptureKit TCC,
+    실제 VideoToolbox 하드웨어 인코더, CGEvent 권한, RDP 실측과 외부망은 완료로
+    판정하지 않습니다. Actions 결과 확인 후 상태를 갱신합니다.
+
 ## 선택 항목 — 우선순위·범위 미확정
 
 - [ ] **AD-020 · 텍스트 클립보드 양방향 전달 — 검증 대기**

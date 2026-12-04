@@ -46,8 +46,25 @@ jobs:
         with:
           go-version: '1.27.x'
           cache: true
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: go vet ./...
+      - run: go test ./...
+      - run: npm --prefix web test
+      - run: npm ci
+      - run: npx playwright install chromium
+      - run: brew install ffmpeg
       - name: Build Apple Silicon app
         run: ./scripts/build-macos.sh
+      - run: go build -o build/aerodesk-engine ./cmd/aerodesk-engine
+      - run: go build -o build/turn-fixture ./scripts/turn-fixture
+      - name: Synthetic H.264 and input through direct WebRTC
+        run: npm run test:e2e
+      - name: Synthetic H.264 and input through TURN
+        run: npm run test:e2e
+        env:
+          E2E_TURN: '1'
       - name: Archive local-development app
         run: ditto -c -k --sequesterRsrc --keepParent dist/AeroDesk.app dist/AeroDesk-macos-arm64.zip
       - uses: actions/upload-artifact@v4
@@ -70,3 +87,31 @@ jobs:
           if-no-files-found: ignore
       # Compilation does not test ScreenCaptureKit, TCC permissions, hardware
       # VideoToolbox encoding, CGEvent delivery, or end-to-end desktop latency.
+
+  windows-and-viewer:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.x'
+          cache: true
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: go vet ./...
+      - run: go test -race ./...
+      - run: npm --prefix web test
+      - run: npm ci
+      - run: npx playwright install chromium
+      - name: Install ffmpeg
+        shell: pwsh
+        run: choco install ffmpeg -y --no-progress
+      - run: go build -o build/aerodesk-engine.exe ./cmd/aerodesk-engine
+      - run: go build -o build/turn-fixture.exe ./scripts/turn-fixture
+      - name: Synthetic H.264 and input through direct WebRTC
+        run: npm run test:e2e
+      - name: Synthetic H.264 and input through TURN
+        run: npm run test:e2e
+        env:
+          E2E_TURN: '1'

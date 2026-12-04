@@ -9,7 +9,7 @@ CI 실행 결과와 실기기 기록은 커밋, OS, 하드웨어, 브라우저 �
 초기 구현 작업에서 다음 항목을 실행해 통과했습니다.
 
 - Go 1.27: `go test -race ./...`, `go vet ./...`.
-- 브라우저 입력/통계/키 호환성 단위 테스트 8개.
+- 브라우저 입력/통계/키 호환성 단위 테스트 11개.
 - Playwright Chromium에서 합성 H.264 640×360 영상의 실제 디코딩, 보기 전용
   기본값, 키보드·마우스·스크롤 전달, 포커스 이탈 시 입력 해제, 종료·재접속.
 - 같은 시험을 직접 연결(`host/host`)과 테스트용 TURN 강제 경유(`relay/relay`)
@@ -21,6 +21,20 @@ CI 실행 결과와 실기기 기록은 커밋, OS, 하드웨어, 브라우저 �
 않고 Playwright의 별도 테스트 브라우저를 사용했습니다. 이 결과는 실제 인터넷
 환경이나 M2 Mac 캡처·입력·성능 검증 결과가 아닙니다. macOS 컴파일 결과는
 [GitHub Actions](https://github.com/zxcv859500/Aerodesk/actions)에서 커밋별로 확인합니다.
+
+## GitHub Actions 운영체제 검증
+
+`.github/workflows/ci.yml`은 다음 runner에서 같은 합성 경로와 운영체제별 빌드를
+실행합니다.
+
+- `ubuntu-latest`: Go race/vet, 브라우저 단위 테스트, 직접 WebRTC와 로컬 TURN E2E.
+- `macos-15`: Go·브라우저 테스트, 직접/TURN E2E, Apple Silicon 앱 번들 빌드.
+- `windows-latest`: Go race/vet, 브라우저 단위 테스트, 직접/TURN E2E와 `.exe` 실행 파일 경로.
+
+이 CI는 운영체제별 컴파일·합성 영상·브라우저 경로를 확인하지만, 실제 Mac의
+ScreenCaptureKit TCC, VideoToolbox 하드웨어 인코더, CGEvent 권한, RDP와의 지연
+비교, 서로 다른 인터넷망의 연결은 확인하지 않습니다. 각 작업 ID는 해당 Actions
+실행 결과와 별도의 실기기·외부망 기록이 있을 때만 완료로 표시합니다.
 
 ## 검증 방법
 
