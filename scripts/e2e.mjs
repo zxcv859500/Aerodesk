@@ -190,11 +190,12 @@ try {
   frameTimer = setInterval(() => {
     if (writePending || host.stdin.destroyed) return;
     const sample = frames[frame++ % frames.length];
-    const packet = Buffer.alloc(9 + sample.length);
-    packet.writeUInt32BE(5 + sample.length, 0);
+    const packet = Buffer.alloc(17 + sample.length);
+    packet.writeUInt32BE(13 + sample.length, 0);
     packet[4] = 1;
     packet.writeUInt32BE(33333, 5);
-    sample.copy(packet, 9);
+    packet.writeBigUInt64BE(BigInt(frame), 9);
+    sample.copy(packet, 17);
     if (!host.stdin.write(packet)) {
       writePending = true;
       host.stdin.once("drain", () => {
