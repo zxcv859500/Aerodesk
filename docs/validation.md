@@ -163,6 +163,17 @@ Apple M2 (Mac14,2), macOS 27.2.1, CLT 27.2.0, Swift 6.4.2에서 SDK 26.5로
 Mac 화면 프레임을 표시했습니다. 첫 로컬 뷰어 연결은 확인했지만 정지 화면의 첫 프레임과
 재연결은 아직 시험하지 않았습니다.
 
+#### AeroDesk 세션의 잠자기 assertion
+
+2026-12-04 검증 앱에서 화면 기록 권한이 허용된 상태로 로컬 릴레이
+`127.0.0.1:3001`을 설정하고 공유를 시작했습니다. 공유 시작 후 `pmset -g assertions`에
+실행 중 AeroDesk PID가 소유한 `PreventUserIdleSystemSleep` assertion과
+`AeroDesk active remote session` 이름이 나타났습니다. 앱의 공유 중지 버튼을 누른 뒤
+UI가 `공유 중지됨`으로 바뀌었고, 같은 `pmset` 검색에서 assertion이 더는 나타나지
+않았습니다. 이 세션에는 뷰어를 연결하지 않았으며 외부 네트워크나 입력 이벤트도 사용하지
+않았습니다. 확인한 범위는 실제 앱의 assertion 생성·해제 수명주기입니다. macOS가 장시간
+잠들지 않는지, 디스플레이가 잠드는지, 덮개를 닫았을 때 동작은 별도로 검증해야 합니다.
+
 #### 디스플레이 없는 MacBook 요구사항
 
 사용자가 추가로 명확히 한 필수 요구사항은 외장 모니터와 켜진 내장 패널 없이 MacBook의
@@ -173,8 +184,9 @@ Mac 화면 프레임을 표시했습니다. 첫 로컬 뷰어 연결은 확인�
 해제하도록 했습니다. 이는 사용자 유휴로 인한 시스템 잠자기만 막으며, 디스플레이 잠자기나
 덮개 닫기 동작을 막는 것으로 간주하지 않습니다. CLT의 `MacOSX26.5.sdk`를 사용하는
 `./scripts/build-macos.sh`가 통과했고, 독립 IOKit probe에서 assertion 생성과 해제를
-확인했습니다. 실제 AeroDesk 세션에서 assertion이 유지되는지와 화면이 없는 상태의 캡처는
-아직 검증하지 않았습니다. Apple은 `SCDisplay`를 Mac에 연결된 물리 디스플레이로
+확인했습니다. 실제 AeroDesk 세션의 assertion 생성과 중지 후 해제는 위에서 확인했지만,
+실제 잠자기 억제 효과와 화면이 없는 상태의 캡처는 검증하지 않았습니다. Apple은
+`SCDisplay`를 Mac에 연결된 물리 디스플레이로
 설명하고, 자체 Screen Sharing 앱에서는 High Performance 연결에 가상 디스플레이 옵션을
 제공합니다. 이 옵션은 현재 AeroDesk의 ScreenCaptureKit 경로에서 만들거나 선택하는
 기능이 아닙니다. [SCDisplay](https://developer.apple.com/documentation/screencapturekit/scdisplay),

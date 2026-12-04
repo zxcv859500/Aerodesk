@@ -72,14 +72,20 @@ UI는 Microsoft Remote Desktop처럼 PC 목록과 원격 세션을 분리하는 
     만들고, 정상 중지·앱 종료 때 해제하도록 했습니다. 디스플레이가 잠드는 것을 막지는
     않습니다. CLT의 `MacOSX26.5.sdk`를 사용하는 `./scripts/build-macos.sh`는 통과했고,
     독립 IOKit probe에서 assertion 생성·해제를 확인했습니다.
+  - 실앱 assertion 검증 (2026-12-04): 화면 기록이 허용된 검증 앱에서 로컬 릴레이
+    `127.0.0.1:3001`로 공유를 시작했습니다. 공유 중 `pmset -g assertions`에 AeroDesk PID의
+    `PreventUserIdleSystemSleep` / `AeroDesk active remote session` 항목이 나타났고,
+    앱에서 공유 중지 후 같은 검색 결과가 사라졌습니다. 원격 뷰어 연결이나 입력은 보내지
+    않았습니다. 이는 assertion 수명주기 확인이며, Mac이 실제 장시간 동안 잠들지 않는지,
+    디스플레이 잠자기·덮개 닫기 동작까지 확인한 결과는 아닙니다.
   - 헤드리스 경로 조사: 설치된 SDK의 공개 CoreGraphics 헤더와 Apple 개발자 문서에서
     호스트 Mac용 가상 화면 생성 API를 찾지 못했습니다. `CGVirtualDisplay` 문자열은
     CoreGraphics 바이너리 stub에 있지만 공개 헤더 선언은 없습니다. Apple의 `PGDisplay`는
     가상 머신 게스트 화면용이고, Apple Screen Sharing의 가상 화면은 별도 High Performance
     세션 기능입니다. 단독 AeroDesk의 지원 가능한 가상 화면 경로는 미확정입니다.
   - 미완료: 정지 화면의 첫 프레임·재연결, 외장 화면·Retina 배율, 화면이 연결되지 않은
-    MacBook의 가상 화면, 공유 중 실제 assertion 적용, 덮개를 닫았을 때의 동작은 확인하지
-    않았습니다. 현재 코드는 `SCShareableContent`의 디스플레이가 비어 있으면 중단하며
+    MacBook의 가상 화면, 실제 시스템 잠자기·디스플레이 잠자기 및 덮개를 닫았을 때의 동작은
+    확인하지 않았습니다. 현재 코드는 `SCShareableContent`의 디스플레이가 비어 있으면 중단하며
     가상 디스플레이를 만들지 않습니다. 따라서 디스플레이 없는 MacBook은 아직 지원되지
     않습니다. CI 빌드는 이 실기기 검증을 대체하지 않습니다.
   - 상세 결과: [Mac 실기 캡처·인코더 검증](docs/validation.md).
