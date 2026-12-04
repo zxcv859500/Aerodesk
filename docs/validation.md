@@ -19,6 +19,17 @@ GitHub Actions 저장공간을 사용할 수 없는 경우에는 저장소의
 - Docker 이미지 빌드와 읽기 전용/nonroot 컨테이너의 HTTP·정적 파일 응답,
   Compose 구성 검사, Caddy 설정 검사, coturn 기동 검사.
 
+### Docker 빌드 인증서 검증 (AD-021)
+
+2026-12-04, Apple M2 Mac의 Docker Desktop 29.7.2에서 다음 명령이 성공했습니다.
+`golang:1.27-bookworm` 이미지를 새로 받아 빌드했고, `go mod download` 및 정적
+엔진 빌드가 통과했습니다. 생성한 이미지를 컨테이너로 실행한 뒤 `/healthz`에서
+`ok`, `/`에서 AeroDesk 웹 앱 HTML을 받았으며 검증 컨테이너를 종료·삭제했습니다.
+
+Cloud 가상환경에서는 네트워크 프록시의 승인 CA가 컨테이너에 전달되지 않아 같은
+인증서 검증이 실패할 수 있습니다. 이 로컬 성공은 Cloud 프록시 CA 설정을 변경하거나
+TLS 검증을 끈 결과가 아니며, 해당 Cloud 실행환경의 프록시 설정은 별도 문제입니다.
+
 클라우드 기본 Chromium에는 WebRTC UDP 차단 관리 정책이 있어, 정책을 변경하지
 않고 Playwright의 별도 테스트 브라우저를 사용했습니다. 이 결과는 실제 인터넷
 환경이나 M2 Mac 캡처·입력·성능 검증 결과가 아닙니다. macOS 컴파일 결과는

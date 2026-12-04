@@ -133,14 +133,15 @@ UI는 Microsoft Remote Desktop처럼 PC 목록과 원격 세션을 분리하는 
     확인합니다. 자격 증명은 저장소에 넣지 않습니다.
   - 현재 상태: CI에서 ad hoc 서명한 개발용 앱 ZIP 제공 완료. 정식 공증은 미실행.
 
-- [ ] **AD-021 · 컨테이너 빌드 인증서 검증 — 외부 환경 필요**
+- [x] **AD-021 · 컨테이너 빌드 인증서 검증 — 완료**
   - 발견: 가상환경에서 docker build -f deploy/Dockerfile . 실행 시 Go builder가
     proxy.golang.org 인증서를 검증하지 못해 go mod download가 실패했습니다.
   - 결과: golang:1.27-bookworm에 ca-certificates가 이미 있지만, Cloud의
     네트워크 프록시 CA가 컨테이너에 전달되지 않아 go mod download가 실패했습니다.
     --network=host에서도 동일했습니다.
-  - 판정: TLS 검증을 끄거나 비밀 CA를 저장소에 넣는 수정은 하지 않습니다.
-    일반 Docker/CI 환경 또는 승인된 CA 바인딩이 있는 환경에서 재검증해야 합니다.
+  - 판정: TLS 검증을 끄거나 비밀 CA를 저장소에 넣는 수정은 하지 않았습니다.
+    2026-12-04 M2 Mac의 Docker Desktop 29.7.2에서 일반 Docker 빌드 재검증을
+    완료했습니다. 동일 Cloud 프록시 환경의 CA 전달은 별도 환경 문제로 기록합니다.
   - 원인 분리: 호스트의 승인된 CA bundle을 컨테이너에 읽기 전용으로 주입한
     go mod download는 통과했습니다. 따라서 저장소 의존성이나 Go 모듈 자체가
     아니라 Cloud 프록시 CA 전달이 원인입니다.
@@ -153,6 +154,11 @@ UI는 Microsoft Remote Desktop처럼 PC 목록과 원격 세션을 분리하는 
   - 실행환경 분리: 통합 트리에서 첫 E2E가 릴레이 대기 시간 초과한 것은 새
     worktree에 CI가 만드는 build/aerodesk-engine·turn-fixture가 없었기 때문이며,
     두 바이너리를 먼저 빌드한 뒤 동일 시험을 재실행해 통과했습니다.
+  - 로컬 Docker 재검증: `docker build --progress=plain -f deploy/Dockerfile
+    -t aerodesk-ad021 .` 통과. `go mod download`와 정적 Go 빌드가 완료됐고,
+    이미지 컨테이너의 `/healthz`가 `ok`, `/`가 웹 앱 HTML을 반환했습니다.
+    검증 컨테이너는 종료·삭제했습니다. Cloud 프록시 CA가 제공되지 않는 원래
+    가상환경에서의 빌드 성공을 의미하지는 않습니다.
 
 - [x] **AD-023 · Windows/macOS CI 검증 — 완료**
   - PR head `f2600f7`의 GitHub Actions PR 실행
