@@ -88,7 +88,7 @@ func run(ctx context.Context, args []string) error {
 				return
 			}
 			switch r.URL.Path {
-			case "/", "/index.html", "/app.js", "/input.js", "/recovery.js", "/style.css":
+			case "/", "/index.html", "/app.js", "/input.js", "/recovery.js", "/telemetry.js", "/style.css":
 				files.ServeHTTP(w, r)
 			default:
 				http.NotFound(w, r)

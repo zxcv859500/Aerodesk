@@ -8,6 +8,7 @@ import {
   validateSession,
 } from "./input.js";
 import { recoveryDecision } from "./recovery.js";
+import { createTelemetry } from "./telemetry.js";
 
 const $ = (id) => document.getElementById(id);
 const video = $("remote-video");
@@ -378,6 +379,19 @@ async function startPeer(context, iceServers) {
     video.play().catch(() => {
       if (context.active) $("play-video").hidden = false;
     });
+    const sample = (now, metadata) => {
+      if (!context.active) return;
+      context.telemetry.record("video-frame", {
+        callbackAtMs: now,
+        mediaTime: metadata.mediaTime,
+        presentedFrames: metadata.presentedFrames,
+        expectedDisplayTime: metadata.expectedDisplayTime,
+      });
+      if ("requestVideoFrameCallback" in video)
+        video.requestVideoFrameCallback(sample);
+    };
+    if ("requestVideoFrameCallback" in video)
+      video.requestVideoFrameCallback(sample);
   };
   pc.onconnectionstatechange = () => {
     if (!context.active) return;
@@ -435,6 +449,16 @@ async function startPeer(context, iceServers) {
           "ms",
         );
         context.pings.delete(data.id);
+      } else if (data.type === "input-ack" && Number.isSafeInteger(data.telemetryId)) {
+        const sentAt = context.inputSent.get(data.telemetryId);
+        if (sentAt !== undefined) {
+          context.telemetry.record("input-ack", {
+            telemetryId: data.telemetryId,
+            valueMs: performance.now() - sentAt,
+            hostReceived: true,
+          });
+          context.inputSent.delete(data.telemetryId);
+        }
       }
     } catch {
       /* Ignore malformed telemetry without touching the video session. */
@@ -460,6 +484,14 @@ async function updateStats(context) {
     const stats = await context.pc.getStats();
     if (!context.active) return;
     for (const report of stats.values()) {
+      if (report.type === "candidate-pair" && report.state === "succeeded" && report.nominated) {
+        context.telemetry.record("ice-candidate-pair", {
+          localCandidateId: report.localCandidateId,
+          remoteCandidateId: report.remoteCandidateId,
+          currentRoundTripTime: report.currentRoundTripTime ?? null,
+          availableOutgoingBitrate: report.availableOutgoingBitrate ?? null,
+        });
+      }
       if (report.type !== "inbound-rtp" || report.kind !== "video") continue;
       const snapshot = {
         timestamp: report.timestamp,
@@ -470,6 +502,15 @@ async function updateStats(context) {
       };
       const metrics = calculateMetrics(snapshot, context.previousStats);
       context.previousStats = snapshot;
+      context.telemetry.record("inbound-rtp", {
+        timestamp: report.timestamp,
+        bytesReceived: snapshot.bytesReceived,
+        framesDecoded: snapshot.framesDecoded,
+        packetsReceived: snapshot.packetsReceived,
+        packetsLost: snapshot.packetsLost,
+        jitter: report.jitter ?? null,
+        framesDropped: report.framesDropped ?? null,
+      });
       if (metrics) {
         metric("metric-fps", metrics.fps.toFixed(0), "fps");
         metric("metric-bitrate", metrics.mbps.toFixed(2), "Mbps");
@@ -499,10 +540,18 @@ function sendControl(data) {
     channel.bufferedAmount > 16384
   )
     return false;
+  let message = data;
   try {
-    channel.send(JSON.stringify(data));
+    if (["pointer", "key", "wheel"].includes(data.type)) {
+      const telemetryId = ++current.telemetryID;
+      message = { ...data, telemetryId };
+      current.inputSent.set(telemetryId, performance.now());
+      current.telemetry.record("input-sent", { telemetryId, inputType: data.type });
+    }
+    channel.send(JSON.stringify(message));
     return true;
   } catch {
+    if (message.telemetryId) current.inputSent.delete(message.telemetryId);
     return false;
   }
 }
@@ -532,8 +581,12 @@ function connectProfile(profile, recoveryAttempts = 0) {
     wasConnected: false,
     pings: new Map(),
     pingID: 0,
+    telemetryID: 0,
+    inputSent: new Map(),
+    telemetry: createTelemetry(),
     relayOnly: profile.relayOnly,
   });
+  window.__aerodeskDiagnostics = () => context.telemetry.snapshot();
   setState("connecting");
   showMessage("");
   context.connectionTimer = setTimeout(

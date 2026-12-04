@@ -5,13 +5,15 @@ import Foundation
 import ScreenCaptureKit
 
 final class ScreenCapture: NSObject, SCStreamOutput, SCStreamDelegate {
-    var onFrame: ((Data, UInt32, Bool) -> Void)?
+    var onFrame: ((Data, UInt32, UInt64, Bool) -> Void)?
     var onFailure: ((String) -> Void)?
     private let queue = DispatchQueue(label: "io.aerodesk.capture", qos: .userInteractive)
     @MainActor private var stream: SCStream?
     @MainActor private var captureGeneration = UUID()
     private var encoder: H264Encoder?
     private var latestBuffer: CVPixelBuffer?
+    private let frameIDLock = NSLock()
+    private var nextFrameID: UInt64 = 0
 
     @MainActor
     func start(display: SCDisplay, bitrate: Int = 6_000_000) async throws {
@@ -25,7 +27,12 @@ final class ScreenCapture: NSObject, SCStreamOutput, SCStreamDelegate {
         try queue.sync {
             let encoder = try H264Encoder(width: width, height: height, bitrate: bitrate)
             encoder.onEncoded = { [weak self] bytes, duration, keyframe in
-                self?.onFrame?(bytes, duration, keyframe)
+                guard let self else { return }
+                self.frameIDLock.lock()
+                self.nextFrameID &+= 1
+                let frameID = self.nextFrameID
+                self.frameIDLock.unlock()
+                self.onFrame?(bytes, duration, frameID, keyframe)
             }
             encoder.onFailure = { [weak self] message in self?.onFailure?(message) }
             self.encoder = encoder
