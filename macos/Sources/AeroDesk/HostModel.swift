@@ -42,6 +42,8 @@ final class HostModel: ObservableObject {
     private struct FrameTimingSample {
         let queueWaitNs: Int64
         let trackWriteCallNs: Int64
+        let captureToEncodeCallbackNs: Int64?
+        let encodeCallbackLatencyNs: Int64
     }
 
     func refreshPermissions() {
@@ -232,8 +234,9 @@ final class HostModel: ObservableObject {
 
     private func makeCapture(engine: EngineBridge, generation expectedGeneration: UUID) -> ScreenCapture {
         let capture = ScreenCapture()
-        capture.onFrame = { [weak engine] bytes, duration, frameID, keyframe in
-            engine?.sendFrame(bytes, durationUS: duration, frameID: frameID, isKeyframe: keyframe)
+        capture.onFrame = { [weak engine] bytes, duration, frameID, keyframe, timing in
+            engine?.sendFrame(bytes, durationUS: duration, frameID: frameID, isKeyframe: keyframe,
+                              timing: timing)
         }
         capture.onFailure = { [weak self, weak capture] message in
             Task { @MainActor in
@@ -386,9 +389,23 @@ final class HostModel: ObservableObject {
         guard let queueWaitNs = (event["queueWaitNs"] as? NSNumber)?.int64Value,
               queueWaitNs >= 0,
               let trackWriteCallNs = (event["trackWriteCallNs"] as? NSNumber)?.int64Value,
-              trackWriteCallNs >= 0 else { return }
+              trackWriteCallNs >= 0,
+              let encodeCallbackLatencyNs = (event["encodeCallbackLatencyNs"] as? NSNumber)?.int64Value,
+              encodeCallbackLatencyNs >= 0 else { return }
+        let captureToEncodeCallbackNs: Int64?
+        if let rawCaptureTiming = event["captureToEncodeCallbackNs"] {
+            guard let value = (rawCaptureTiming as? NSNumber)?.int64Value, value >= 0 else { return }
+            captureToEncodeCallbackNs = value
+        } else {
+            captureToEncodeCallbackNs = nil
+        }
 
-        let sample = FrameTimingSample(queueWaitNs: queueWaitNs, trackWriteCallNs: trackWriteCallNs)
+        let sample = FrameTimingSample(
+            queueWaitNs: queueWaitNs,
+            trackWriteCallNs: trackWriteCallNs,
+            captureToEncodeCallbackNs: captureToEncodeCallbackNs,
+            encodeCallbackLatencyNs: encodeCallbackLatencyNs
+        )
         if frameTimingSamples.count < 256 {
             frameTimingSamples.append(sample)
         } else {
@@ -402,12 +419,19 @@ final class HostModel: ObservableObject {
 
         let queueWaits = frameTimingSamples.map(\.queueWaitNs).sorted()
         let trackWriteCalls = frameTimingSamples.map(\.trackWriteCallNs).sorted()
+        let captureToEncodeCallbacks = frameTimingSamples.compactMap(\.captureToEncodeCallbackNs).sorted()
+        let encodeCallbackLatencies = frameTimingSamples.map(\.encodeCallbackLatencyNs).sorted()
         let count = queueWaits.count
         guard count > 0 else { return }
         let medianIndex = (count - 1) / 2
         let p95Index = (count * 95 + 99) / 100 - 1
+        var captureSummary = "capture_to_encode_callback_samples=0"
+        if !captureToEncodeCallbacks.isEmpty {
+            let captureP95Index = (captureToEncodeCallbacks.count * 95 + 99) / 100 - 1
+            captureSummary = "capture_to_encode_callback_ns_p50=\(captureToEncodeCallbacks[(captureToEncodeCallbacks.count - 1) / 2]) capture_to_encode_callback_ns_p95=\(captureToEncodeCallbacks[captureP95Index])"
+        }
         frameTimingLogger.info(
-            "rolling_frames=\(count, privacy: .public) queue_wait_ns_p50=\(queueWaits[medianIndex], privacy: .public) queue_wait_ns_p95=\(queueWaits[p95Index], privacy: .public) track_write_call_ns_p50=\(trackWriteCalls[medianIndex], privacy: .public) track_write_call_ns_p95=\(trackWriteCalls[p95Index], privacy: .public)"
+            "rolling_frames=\(count, privacy: .public) \(captureSummary, privacy: .public) encode_callback_latency_ns_p50=\(encodeCallbackLatencies[medianIndex], privacy: .public) encode_callback_latency_ns_p95=\(encodeCallbackLatencies[p95Index], privacy: .public) queue_wait_ns_p50=\(queueWaits[medianIndex], privacy: .public) queue_wait_ns_p95=\(queueWaits[p95Index], privacy: .public) track_write_call_ns_p50=\(trackWriteCalls[medianIndex], privacy: .public) track_write_call_ns_p95=\(trackWriteCalls[p95Index], privacy: .public)"
         )
     }
 

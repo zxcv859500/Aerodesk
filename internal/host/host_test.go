@@ -152,7 +152,11 @@ func TestWebRTCVideoAndValidatedControl(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal("control channel did not open")
 	}
-	p.enqueue(protocol.Frame{Data: []byte{0, 0, 0, 1, 0x65, 0x88, 0x84, 0x21}, Keyframe: true, Duration: time.Second / 60})
+	p.enqueue(protocol.Frame{
+		Data: []byte{0, 0, 0, 1, 0x65, 0x88, 0x84, 0x21}, Keyframe: true, Duration: time.Second / 60,
+		HasCaptureTiming: true, CaptureToEncodeCallback: 250 * time.Microsecond,
+		EncodeCallbackLatency: 200 * time.Microsecond,
+	})
 	select {
 	case <-received:
 	case <-ctx.Done():
@@ -163,7 +167,10 @@ func TestWebRTCVideoAndValidatedControl(t *testing.T) {
 		select {
 		case event := <-emitted:
 			if strings.Contains(string(event), `"type":"frame-sent"`) {
-				if !strings.Contains(string(event), `"queueWaitNs":`) || !strings.Contains(string(event), `"trackWriteCallNs":`) {
+				if !strings.Contains(string(event), `"captureToEncodeCallbackNs":250000`) ||
+					!strings.Contains(string(event), `"encodeCallbackLatencyNs":200000`) ||
+					!strings.Contains(string(event), `"queueWaitNs":`) ||
+					!strings.Contains(string(event), `"trackWriteCallNs":`) {
 					t.Fatalf("frame telemetry is missing host timing fields: %s", event)
 				}
 				frameEventFound = true

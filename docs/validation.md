@@ -362,7 +362,7 @@ Swift 캡처 출력부터 pipe와 Go 전송 큐까지 프레임 ID를 전달하�
 `trackWriteCallNs`는 Pion `TrackLocalStaticSample.WriteSample` 호출의 동기 실행 시간을
 나타냅니다. 이는 실제 네트워크 송신·도착 또는 브라우저 표시 시간이 아닙니다.
 `sentAtUnixNs`는 호스트 wall clock 값이며 브라우저의 `performance.now()`와 직접
-차감하지 않습니다. Swift 호스트는 이 이벤트의 두 duration만 받아 최근 256개 표본의
+차감하지 않습니다. Swift 호스트는 이 이벤트의 duration을 받아 최근 256개 표본의
 p50/p95를 1초마다 unified log의 `io.aerodesk.host` / `host-frame-timing`에 기록합니다.
 로컬 조회 예시는 `/usr/bin/log show --style compact --info --last 5m --predicate 'subsystem == "io.aerodesk.host" AND category == "host-frame-timing"'`입니다.
 2026-12-04 최신 앱 빌드의 실앱 smoke test에서 실제 Mac 화면을 캡처하고 loopback relay를
@@ -374,9 +374,20 @@ unified log 요약을 확인했고, 각 요약은 256개 표본을 포함했습�
 이 결과는 새 로그 경로가 실제 프레임 이벤트를 받는지 확인한 smoke test이며, 성능 기준
 통과나 외부망·RDP 결과를 뜻하지 않습니다. 브라우저 디코딩·표시 프레임은 이 시험에서
 확인하지 않았고, 원격 입력도 보내지 않았습니다.
+후속 구현은 ScreenCaptureKit이 완성된 화면 버퍼를 전달한 시점부터 VideoToolbox 출력
+콜백까지의 `captureToEncodeCallbackNs`, 인코더 제출 직전부터 출력 콜백까지의
+`encodeCallbackLatencyNs`를 같은 호스트 단조 시계로 기록합니다. 후자는 VideoToolbox의
+순수 하드웨어 실행 시간으로 단정하지 않으며 비동기 완료와 콜백 스케줄링을 포함합니다.
+키프레임 요청으로 오래된 버퍼를 다시 인코딩할 때는 캡처 duration을 생략해 정지 화면의
+대기 시간을 캡처 구간 지연으로 섞지 않습니다.
+이 두 새 값은 로컬 Go race 테스트, 정적 검사, macOS 앱 빌드에서 확인했지만 실앱 이벤트
+로그에서는 아직 관찰하지 못했습니다. 고정 경로 검증 앱에 Screen Recording을 켠 뒤에도
+`CGPreflightScreenCaptureAccess`가 거부를 반환해 새 빌드 런타임 smoke test를 중단했습니다.
+시스템 설정 토글은 켜져 있었으며 원인은 확정하지 않았습니다.
+
 이는 호스트 프로세스의 진단용이며 브라우저 표시 프레임과 자동으로 동일하다고 간주하지
-않습니다. 캡처 PTS·인코딩 입력/출력 세부 계측과 브라우저 표시 프레임의 ID 연결은 아직
-미구현입니다. 서로 다른 장비의 시계 값을 빼지 않습니다.
+않습니다. ScreenCaptureKit 원본 PTS와 브라우저 표시 프레임의 ID 연결은 아직 미구현입니다.
+서로 다른 장비의 시계 값을 빼지 않습니다.
 
 계측 자체의 부하, 큐 길이와 대기 시간, 드롭 수, 재전송·손실, 실제 하드웨어
 인코더 사용을 함께 기록합니다. `queueDepth = 3`은 큐 용량이지 고정된 3프레임
