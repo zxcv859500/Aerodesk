@@ -390,12 +390,49 @@ async function startPeer(context, iceServers) {
     });
     const sample = (now, metadata) => {
       if (!context.active) return;
-      context.telemetry.record("video-frame", {
+      const rtpTimestamp = Number.isInteger(metadata.rtpTimestamp) &&
+        metadata.rtpTimestamp >= 0 && metadata.rtpTimestamp <= 0xffffffff
+        ? metadata.rtpTimestamp
+        : null;
+      const frameEvent = context.telemetry.record("video-frame", {
         callbackAtMs: now,
         mediaTime: metadata.mediaTime,
         presentedFrames: metadata.presentedFrames,
-        expectedDisplayTime: metadata.expectedDisplayTime,
+        expectedDisplayTimeMs: Number.isFinite(metadata.expectedDisplayTime)
+          ? metadata.expectedDisplayTime
+          : null,
+        presentationTimeMs: Number.isFinite(metadata.presentationTime)
+          ? metadata.presentationTime
+          : null,
+        receiveTimeMs: Number.isFinite(metadata.receiveTime)
+          ? metadata.receiveTime
+          : null,
+        captureTimeMs: Number.isFinite(metadata.captureTime)
+          ? metadata.captureTime
+          : null,
+        processingDurationSec: Number.isFinite(metadata.processingDuration)
+          ? metadata.processingDuration
+          : null,
+        rtpTimestamp,
       });
+      context.displayFrameSequence++;
+      if (
+        rtpTimestamp !== null &&
+        context.displayFrameSequence % 4 === 0 &&
+        context.channel?.readyState === "open" &&
+        context.channel.bufferedAmount <= 16384
+      ) {
+        context.pendingFrameReports.set(rtpTimestamp, frameEvent);
+        while (context.pendingFrameReports.size > 256)
+          context.pendingFrameReports.delete(
+            context.pendingFrameReports.keys().next().value,
+          );
+        try {
+          context.channel.send(JSON.stringify({ type: "frame-presented", rtpTimestamp }));
+        } catch {
+          context.pendingFrameReports.delete(rtpTimestamp);
+        }
+      }
       if ("requestVideoFrameCallback" in video)
         video.requestVideoFrameCallback(sample);
     };
@@ -484,6 +521,20 @@ async function startPeer(context, iceServers) {
             hostReceived: true,
           });
           context.inputSent.delete(data.telemetryId);
+        }
+      } else if (
+        data.type === "frame-presented-ack" &&
+        Number.isInteger(data.rtpTimestamp) &&
+        data.rtpTimestamp >= 0 &&
+        data.rtpTimestamp <= 0xffffffff
+      ) {
+        const frameEvent = context.pendingFrameReports.get(data.rtpTimestamp);
+        if (frameEvent) {
+          frameEvent.frameCorrelationMatched = data.matched === true;
+          if (data.matched === true && Number.isSafeInteger(data.frameId))
+            frameEvent.frameId = data.frameId;
+          frameEvent.correlationAckAtMs = performance.now();
+          context.pendingFrameReports.delete(data.rtpTimestamp);
         }
       }
     } catch {
@@ -623,6 +674,8 @@ function connectProfile(profile, recoveryAttempts = 0) {
     pingID: 0,
     telemetryID: 0,
     inputSent: new Map(),
+    pendingFrameReports: new Map(),
+    displayFrameSequence: 0,
     telemetry: createTelemetry(),
     relayOnly: profile.relayOnly,
   });

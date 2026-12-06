@@ -17,27 +17,29 @@ import (
 )
 
 type peer struct {
-	connected    atomic.Bool
-	signalID     string
-	pc           *webrtc.PeerConnection
-	track        *webrtc.TrackLocalStaticSample
-	ctx          context.Context
-	cancel       context.CancelFunc
-	queue        *frameQueue
-	emit         func(any)
-	onFailure    func()
-	closeOnce    sync.Once
-	controlOnce  sync.Once
-	mu           sync.Mutex
-	target       int
-	ceiling      int
-	lastAdjust   time.Time
-	lastKeyframe time.Time
-	control      *webrtc.DataChannel
+	connected        atomic.Bool
+	signalID         string
+	pc               *webrtc.PeerConnection
+	track            *webrtc.TrackLocalStaticSample
+	ctx              context.Context
+	cancel           context.CancelFunc
+	queue            *frameQueue
+	frameCorrelation *frameCorrelation
+	emit             func(any)
+	onFailure        func()
+	closeOnce        sync.Once
+	controlOnce      sync.Once
+	mu               sync.Mutex
+	target           int
+	ceiling          int
+	lastAdjust       time.Time
+	lastKeyframe     time.Time
+	control          *webrtc.DataChannel
 }
 
 func newPeer(ctx context.Context, ice []webrtc.ICEServer, forceRelay bool, emit func(any), onFailure func()) (*peer, error) {
 	mediaEngine := &webrtc.MediaEngine{}
+	frameCorrelation := &frameCorrelation{}
 	if err := mediaEngine.RegisterCodec(webrtc.RTPCodecParameters{
 		RTPCodecCapability: webrtc.RTPCodecCapability{MimeType: webrtc.MimeTypeH264, ClockRate: 90000,
 			SDPFmtpLine:  "level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42e02a",
@@ -49,6 +51,7 @@ func newPeer(ctx context.Context, ice []webrtc.ICEServer, forceRelay bool, emit 
 	if err := webrtc.RegisterDefaultInterceptors(mediaEngine, registry); err != nil {
 		return nil, err
 	}
+	registry.Add(&frameCorrelationFactory{correlation: frameCorrelation})
 	settings := webrtc.SettingEngine{}
 	// Include loopback for deterministic local development and integration tests.
 	settings.SetIncludeLoopbackCandidate(true)
@@ -73,7 +76,7 @@ func newPeer(ctx context.Context, ice []webrtc.ICEServer, forceRelay bool, emit 
 		return nil, err
 	}
 	peerCtx, cancel := context.WithCancel(ctx)
-	p := &peer{pc: pc, track: track, ctx: peerCtx, cancel: cancel, queue: newFrameQueue(), emit: emit, onFailure: onFailure, target: 6_000_000, ceiling: 6_000_000}
+	p := &peer{pc: pc, track: track, ctx: peerCtx, cancel: cancel, queue: newFrameQueue(), frameCorrelation: frameCorrelation, emit: emit, onFailure: onFailure, target: 6_000_000, ceiling: 6_000_000}
 	pc.OnConnectionStateChange(func(state webrtc.PeerConnectionState) {
 		switch state {
 		case webrtc.PeerConnectionStateConnected:
@@ -130,6 +133,24 @@ func newPeer(ctx context.Context, ice []webrtc.ICEServer, forceRelay bool, emit 
 				p.target = *input.Bitrate
 				p.mu.Unlock()
 				emit(map[string]any{"type": "bitrate", "bps": *input.Bitrate})
+			case "frame-presented":
+				entry, matched := p.frameCorrelation.lookup(*input.RTPTimeStamp)
+				ack := map[string]any{
+					"type": "frame-presented-ack", "rtpTimestamp": *input.RTPTimeStamp,
+					"matched": matched,
+				}
+				presentation := map[string]any{
+					"type": "frame-presented", "rtpTimestamp": *input.RTPTimeStamp,
+					"matched": matched,
+				}
+				if matched {
+					ack["frameId"] = entry.frameID
+					presentation["frameId"] = entry.frameID
+					presentation["displayAckRoundTripNs"] = time.Since(entry.firstSent).Nanoseconds()
+				}
+				response, _ := json.Marshal(ack)
+				_ = channel.SendText(string(response))
+				emit(presentation)
 			default:
 				if input.TelemetryID != nil {
 					ack, _ := json.Marshal(map[string]any{"type": "input-ack", "telemetryId": *input.TelemetryID})
@@ -218,7 +239,10 @@ func (p *peer) writeFrames() {
 			queueWait = 0
 		}
 		writeStarted := time.Now()
-		if err := p.track.WriteSample(media.Sample{Data: frame.Data, Duration: frame.Duration}); err != nil {
+		p.frameCorrelation.begin(frame.ID)
+		writeErr := p.track.WriteSample(media.Sample{Data: frame.Data, Duration: frame.Duration})
+		p.frameCorrelation.end()
+		if writeErr != nil {
 			p.emit(map[string]string{"type": "status", "state": "error", "message": "Video send failed"})
 			p.onFailure()
 			return

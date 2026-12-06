@@ -31,6 +31,8 @@ final class HostModel: ObservableObject {
     private let frameTimingLogger = Logger(subsystem: "io.aerodesk.host", category: "host-frame-timing")
     private var frameTimingSamples: [FrameTimingSample] = []
     private var nextFrameTimingSample = 0
+    private var displayAckRoundTripSamples: [Int64] = []
+    private var nextDisplayAckRoundTripSample = 0
     private var lastFrameTimingSummaryNs = DispatchTime.now().uptimeNanoseconds
     private var engine: EngineBridge?
     private var capture: ScreenCapture?
@@ -368,6 +370,7 @@ final class HostModel: ObservableObject {
             }
         case "release": input.releaseAll()
         case "frame-sent": recordFrameTiming(event)
+        case "frame-presented": recordFramePresentation(event)
         case "pointer", "key", "wheel":
             guard isSharing, isConnected else { return }
             let trusted = AXIsProcessTrusted()
@@ -382,6 +385,18 @@ final class HostModel: ObservableObject {
             guard isSharing, isConnected, allowControl, AXIsProcessTrusted() else { return }
             engine?.sendClipboard(text: NSPasteboard.general.string(forType: .string) ?? "")
         default: break
+        }
+    }
+
+    private func recordFramePresentation(_ event: [String: Any]) {
+        guard (event["matched"] as? Bool) == true,
+              let roundTripNs = (event["displayAckRoundTripNs"] as? NSNumber)?.int64Value,
+              roundTripNs >= 0 else { return }
+        if displayAckRoundTripSamples.count < 256 {
+            displayAckRoundTripSamples.append(roundTripNs)
+        } else {
+            displayAckRoundTripSamples[nextDisplayAckRoundTripSample] = roundTripNs
+            nextDisplayAckRoundTripSample = (nextDisplayAckRoundTripSample + 1) % displayAckRoundTripSamples.count
         }
     }
 
@@ -421,6 +436,7 @@ final class HostModel: ObservableObject {
         let trackWriteCalls = frameTimingSamples.map(\.trackWriteCallNs).sorted()
         let captureToEncodeCallbacks = frameTimingSamples.compactMap(\.captureToEncodeCallbackNs).sorted()
         let encodeCallbackLatencies = frameTimingSamples.map(\.encodeCallbackLatencyNs).sorted()
+        let displayAckRoundTrips = displayAckRoundTripSamples.sorted()
         let count = queueWaits.count
         guard count > 0 else { return }
         let medianIndex = (count - 1) / 2
@@ -430,8 +446,13 @@ final class HostModel: ObservableObject {
             let captureP95Index = (captureToEncodeCallbacks.count * 95 + 99) / 100 - 1
             captureSummary = "capture_to_encode_callback_ns_p50=\(captureToEncodeCallbacks[(captureToEncodeCallbacks.count - 1) / 2]) capture_to_encode_callback_ns_p95=\(captureToEncodeCallbacks[captureP95Index])"
         }
+        var displayAckSummary = "viewer_display_ack_rtt_samples=0"
+        if !displayAckRoundTrips.isEmpty {
+            let displayP95Index = (displayAckRoundTrips.count * 95 + 99) / 100 - 1
+            displayAckSummary = "viewer_display_ack_rtt_ns_p50=\(displayAckRoundTrips[(displayAckRoundTrips.count - 1) / 2]) viewer_display_ack_rtt_ns_p95=\(displayAckRoundTrips[displayP95Index])"
+        }
         frameTimingLogger.info(
-            "rolling_frames=\(count, privacy: .public) \(captureSummary, privacy: .public) encode_callback_latency_ns_p50=\(encodeCallbackLatencies[medianIndex], privacy: .public) encode_callback_latency_ns_p95=\(encodeCallbackLatencies[p95Index], privacy: .public) queue_wait_ns_p50=\(queueWaits[medianIndex], privacy: .public) queue_wait_ns_p95=\(queueWaits[p95Index], privacy: .public) track_write_call_ns_p50=\(trackWriteCalls[medianIndex], privacy: .public) track_write_call_ns_p95=\(trackWriteCalls[p95Index], privacy: .public)"
+            "rolling_frames=\(count, privacy: .public) \(captureSummary, privacy: .public) \(displayAckSummary, privacy: .public) encode_callback_latency_ns_p50=\(encodeCallbackLatencies[medianIndex], privacy: .public) encode_callback_latency_ns_p95=\(encodeCallbackLatencies[p95Index], privacy: .public) queue_wait_ns_p50=\(queueWaits[medianIndex], privacy: .public) queue_wait_ns_p95=\(queueWaits[p95Index], privacy: .public) track_write_call_ns_p50=\(trackWriteCalls[medianIndex], privacy: .public) track_write_call_ns_p95=\(trackWriteCalls[p95Index], privacy: .public)"
         )
     }
 

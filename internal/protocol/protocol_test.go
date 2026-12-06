@@ -64,6 +64,7 @@ func TestControlInputValidation(t *testing.T) {
 		`{"type":"pointer","action":"down","x":0.3,"y":1,"button":0}`,
 		`{"type":"key","action":"up","code":"MetaLeft"}`,
 		`{"type":"wheel","dx":-100,"dy":2000}`,
+		`{"type":"frame-presented","rtpTimestamp":4294967295}`,
 		`{"type":"pointer","action":"move","x":0.5,"y":0.5,"button":0,"telemetryId":42}`,
 		`{"type":"release"}`, `{"type":"quality","bitrate":500000}`, `{"type":"ping","id":0}`,
 		`{"type":"clipboard-get"}`, `{"type":"clipboard-set","text":"hello"}`,
@@ -75,6 +76,8 @@ func TestControlInputValidation(t *testing.T) {
 	}
 	invalid := []string{
 		`{"type":"pointer","action":"move","y":0,"button":0}`,
+		`{"type":"frame-presented"}`, `{"type":"frame-presented","rtpTimestamp":4294967296}`,
+		`{"type":"frame-presented","rtpTimestamp":1.5}`,
 		`{"type":"pointer","action":"down","x":-0.1,"y":0,"button":0}`,
 		`{"type":"pointer","action":"down","x":0,"y":0,"button":4}`,
 		`{"type":"pointer","action":"down","x":null,"y":0,"button":0}`,

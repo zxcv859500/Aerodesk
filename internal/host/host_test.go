@@ -3,6 +3,7 @@ package host
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -117,12 +118,12 @@ func TestWebRTCVideoAndValidatedControl(t *testing.T) {
 		default:
 		}
 	})
-	received := make(chan struct{}, 1)
+	received := make(chan uint32, 1)
 	viewer.OnTrack(func(track *webrtc.TrackRemote, _ *webrtc.RTPReceiver) {
 		packet, _, readErr := track.ReadRTP()
 		if readErr == nil && len(packet.Payload) > 0 {
 			select {
-			case received <- struct{}{}:
+			case received <- packet.Timestamp:
 			default:
 			}
 		}
@@ -153,17 +154,30 @@ func TestWebRTCVideoAndValidatedControl(t *testing.T) {
 		t.Fatal("control channel did not open")
 	}
 	p.enqueue(protocol.Frame{
-		Data: []byte{0, 0, 0, 1, 0x65, 0x88, 0x84, 0x21}, Keyframe: true, Duration: time.Second / 60,
+		ID: 42, Data: []byte{0, 0, 0, 1, 0x65, 0x88, 0x84, 0x21}, Keyframe: true, Duration: time.Second / 60,
 		HasCaptureTiming: true, CaptureToEncodeCallback: 250 * time.Microsecond,
 		EncodeCallbackLatency: 200 * time.Microsecond,
 	})
 	select {
-	case <-received:
+	case timestamp := <-received:
+		if err = control.SendText(fmt.Sprintf(`{"type":"frame-presented","rtpTimestamp":%d}`, timestamp)); err != nil {
+			t.Fatal(err)
+		}
 	case <-ctx.Done():
 		t.Fatal("H264 RTP did not arrive")
 	}
+	select {
+	case ack := <-pongs:
+		if !strings.Contains(ack, `"type":"frame-presented-ack"`) ||
+			!strings.Contains(ack, `"matched":true`) || !strings.Contains(ack, `"frameId":42`) {
+			t.Fatalf("viewer frame acknowledgement did not resolve its host frame ID: %s", ack)
+		}
+	case <-ctx.Done():
+		t.Fatal("missing frame correlation acknowledgement")
+	}
 	frameEventFound := false
-	for !frameEventFound {
+	framePresentedEventFound := false
+	for !frameEventFound || !framePresentedEventFound {
 		select {
 		case event := <-emitted:
 			if strings.Contains(string(event), `"type":"frame-sent"`) {
@@ -175,8 +189,16 @@ func TestWebRTCVideoAndValidatedControl(t *testing.T) {
 				}
 				frameEventFound = true
 			}
+			if strings.Contains(string(event), `"type":"frame-presented"`) {
+				if !strings.Contains(string(event), `"matched":true`) ||
+					!strings.Contains(string(event), `"frameId":42`) ||
+					!strings.Contains(string(event), `"displayAckRoundTripNs":`) {
+					t.Fatalf("frame presentation event is missing correlation data: %s", event)
+				}
+				framePresentedEventFound = true
+			}
 		case <-ctx.Done():
-			t.Fatal("missing frame send timing event")
+			t.Fatal("missing frame send/presentation event")
 		}
 	}
 	if err = control.SendText(`{"type":"key","action":"down","code":"KeyA"}`); err != nil {
