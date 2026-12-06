@@ -5,7 +5,7 @@ import Foundation
 import ScreenCaptureKit
 
 final class ScreenCapture: NSObject, SCStreamOutput, SCStreamDelegate {
-    var onFrame: ((Data, UInt32, UInt64, Bool) -> Void)?
+    var onFrame: ((Data, UInt32, UInt64, Bool, EncodedFrameTiming) -> Void)?
     var onFailure: ((String) -> Void)?
     var onStreamFailure: ((String) -> Void)?
     private let queue = DispatchQueue(label: "io.aerodesk.capture", qos: .userInteractive)
@@ -13,7 +13,6 @@ final class ScreenCapture: NSObject, SCStreamOutput, SCStreamDelegate {
     @MainActor private var captureGeneration = UUID()
     private var encoder: H264Encoder?
     private var latestBuffer: CVPixelBuffer?
-    private let frameIDLock = NSLock()
     private var nextFrameID: UInt64 = 0
 
     @MainActor
@@ -27,13 +26,9 @@ final class ScreenCapture: NSObject, SCStreamOutput, SCStreamDelegate {
         let height = max(2, Int(Double(sourceHeight) * scale) / 2 * 2)
         try queue.sync {
             let encoder = try H264Encoder(width: width, height: height, bitrate: bitrate)
-            encoder.onEncoded = { [weak self] bytes, duration, keyframe in
+            encoder.onEncoded = { [weak self] bytes, duration, frameID, keyframe, timing in
                 guard let self else { return }
-                self.frameIDLock.lock()
-                self.nextFrameID &+= 1
-                let frameID = self.nextFrameID
-                self.frameIDLock.unlock()
-                self.onFrame?(bytes, duration, frameID, keyframe)
+                self.onFrame?(bytes, duration, frameID, keyframe, timing)
             }
             encoder.onFailure = { [weak self] message in self?.onFailure?(message) }
             self.encoder = encoder
@@ -86,7 +81,10 @@ final class ScreenCapture: NSObject, SCStreamOutput, SCStreamDelegate {
             // ScreenCaptureKit may send only idle notifications on a stationary
             // desktop. A joining/recovering viewer still needs a fresh IDR.
             if let buffer = self.latestBuffer {
-                encoder.encode(buffer, at: CMClockGetTime(CMClockGetHostTimeClock()))
+                self.nextFrameID &+= 1
+                // This re-encodes an old buffer; do not report its age as capture latency.
+                encoder.encode(buffer, frameID: self.nextFrameID, captureCallbackUptimeNs: nil,
+                               at: CMClockGetTime(CMClockGetHostTimeClock()))
             }
         }
     }
@@ -103,8 +101,11 @@ final class ScreenCapture: NSObject, SCStreamOutput, SCStreamDelegate {
               let rawStatus = attachments.first?[.status] as? Int,
               SCFrameStatus(rawValue: rawStatus) == .complete,
               let buffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
+        let capturedAt = DispatchTime.now().uptimeNanoseconds
         latestBuffer = buffer
-        encoder?.encode(buffer, at: CMClockGetTime(CMClockGetHostTimeClock()))
+        nextFrameID &+= 1
+        encoder?.encode(buffer, frameID: nextFrameID, captureCallbackUptimeNs: capturedAt,
+                        at: CMClockGetTime(CMClockGetHostTimeClock()))
     }
 
     func stream(_ stream: SCStream, didStopWithError error: Error) {

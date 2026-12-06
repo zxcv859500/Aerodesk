@@ -223,10 +223,15 @@ func (p *peer) writeFrames() {
 			p.onFailure()
 			return
 		}
-		p.emit(map[string]any{
+		event := map[string]any{
 			"type": "frame-sent", "frameId": frame.ID, "sentAtUnixNs": time.Now().UnixNano(),
-			"queueWaitNs": queueWait.Nanoseconds(), "trackWriteCallNs": time.Since(writeStarted).Nanoseconds(),
-		})
+			"encodeCallbackLatencyNs": frame.EncodeCallbackLatency.Nanoseconds(),
+			"queueWaitNs":             queueWait.Nanoseconds(), "trackWriteCallNs": time.Since(writeStarted).Nanoseconds(),
+		}
+		if frame.HasCaptureTiming {
+			event["captureToEncodeCallbackNs"] = frame.CaptureToEncodeCallback.Nanoseconds()
+		}
+		p.emit(event)
 	}
 }
 

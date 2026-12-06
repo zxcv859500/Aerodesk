@@ -36,25 +36,36 @@ func ReadPacket(r io.Reader) (Packet, error) {
 }
 
 type Frame struct {
-	ID       uint64
-	Data     []byte
-	Duration time.Duration
-	Keyframe bool
+	ID                      uint64
+	Data                    []byte
+	Duration                time.Duration
+	Keyframe                bool
+	HasCaptureTiming        bool
+	CaptureToEncodeCallback time.Duration
+	EncodeCallbackLatency   time.Duration
 	// QueueEnqueuedAt is process-local monotonic timing metadata. It is set by
 	// the host queue and is not part of the pipe frame format.
 	QueueEnqueuedAt time.Time
 }
 
 func ParseFrame(data []byte) (Frame, error) {
-	if len(data) < 16 {
+	const headerSize = 28
+	if len(data) < headerSize+4 {
 		return Frame{}, errors.New("short video frame")
 	}
 	duration := binary.BigEndian.Uint32(data[:4])
 	id := binary.BigEndian.Uint64(data[4:12])
+	captureToEncodeNs := binary.BigEndian.Uint64(data[12:20])
+	encodeCallbackNs := binary.BigEndian.Uint64(data[20:28])
+	hasCaptureTiming := captureToEncodeNs != ^uint64(0)
 	if duration == 0 || duration > 1_000_000 {
 		return Frame{}, errors.New("invalid video duration")
 	}
-	video := data[12:]
+	const maxDurationNs = uint64(1<<63 - 1)
+	if (hasCaptureTiming && captureToEncodeNs > maxDurationNs) || encodeCallbackNs > maxDurationNs {
+		return Frame{}, errors.New("invalid frame timing duration")
+	}
+	video := data[headerSize:]
 	if !(len(video) >= 4 && video[0] == 0 && video[1] == 0 && (video[2] == 1 || (video[2] == 0 && video[3] == 1))) {
 		return Frame{}, errors.New("expected Annex-B H.264")
 	}
@@ -65,5 +76,17 @@ func ParseFrame(data []byte) (Frame, error) {
 			break
 		}
 	}
-	return Frame{ID: id, Data: video, Duration: time.Duration(duration) * time.Microsecond, Keyframe: keyframe}, nil
+	captureToEncodeDuration := time.Duration(0)
+	if hasCaptureTiming {
+		captureToEncodeDuration = time.Duration(captureToEncodeNs)
+	}
+	return Frame{
+		ID:                      id,
+		Data:                    video,
+		Duration:                time.Duration(duration) * time.Microsecond,
+		Keyframe:                keyframe,
+		HasCaptureTiming:        hasCaptureTiming,
+		CaptureToEncodeCallback: captureToEncodeDuration,
+		EncodeCallbackLatency:   time.Duration(encodeCallbackNs),
+	}, nil
 }

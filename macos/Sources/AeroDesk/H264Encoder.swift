@@ -3,10 +3,27 @@ import CoreVideo
 import Foundation
 import VideoToolbox
 
+struct EncodedFrameTiming {
+    let captureToEncodeCallbackNs: UInt64?
+    let encodeCallbackLatencyNs: UInt64
+}
+
+private final class FrameTimingContext {
+    let frameID: UInt64
+    let captureCallbackUptimeNs: UInt64?
+    let encodeSubmissionUptimeNs: UInt64
+
+    init(frameID: UInt64, captureCallbackUptimeNs: UInt64?, encodeSubmissionUptimeNs: UInt64) {
+        self.frameID = frameID
+        self.captureCallbackUptimeNs = captureCallbackUptimeNs
+        self.encodeSubmissionUptimeNs = encodeSubmissionUptimeNs
+    }
+}
+
 /// Access encode/configuration/close only on ScreenCapture's serial queue.
 /// VideoToolbox can deliver output on its own thread; callbacks must not block.
 final class H264Encoder {
-    var onEncoded: ((Data, UInt32, Bool) -> Void)?
+    var onEncoded: ((Data, UInt32, UInt64, Bool, EncodedFrameTiming) -> Void)?
     var onFailure: ((String) -> Void)?
     private var session: VTCompressionSession?
     private var forceNextFrame = true
@@ -18,9 +35,14 @@ final class H264Encoder {
         let specification: [CFString: Any] = [
             kVTVideoEncoderSpecification_RequireHardwareAcceleratedVideoEncoder: true
         ]
-        let callback: VTCompressionOutputCallback = { refcon, _, status, flags, sample in
+        let callback: VTCompressionOutputCallback = { refcon, sourceFrameRefcon, status, flags, sample in
             guard let refcon else { return }
             let encoder = Unmanaged<H264Encoder>.fromOpaque(refcon).takeUnretainedValue()
+            guard let sourceFrameRefcon else {
+                encoder.onFailure?("인코딩 프레임의 계측 정보를 찾을 수 없습니다.")
+                return
+            }
+            let timingContext = Unmanaged<FrameTimingContext>.fromOpaque(sourceFrameRefcon).takeRetainedValue()
             guard status == noErr else {
                 encoder.onFailure?("하드웨어 인코딩 중 오류가 발생했습니다 (\(status)).")
                 return
@@ -28,7 +50,8 @@ final class H264Encoder {
             // Real-time encoders may deliberately skip a frame under pressure.
             // A successful callback without an output sample is not a failure.
             guard !flags.contains(.frameDropped), let sample else { return }
-            encoder.receive(sample)
+            let callbackAt = DispatchTime.now().uptimeNanoseconds
+            encoder.receive(sample, timingContext: timingContext, callbackAtUptimeNs: callbackAt)
         }
         let result = VTCompressionSessionCreate(
             allocator: kCFAllocatorDefault, width: Int32(width), height: Int32(height),
@@ -79,7 +102,7 @@ final class H264Encoder {
         if result != noErr { onFailure?("인코딩 비트레이트를 변경하지 못했습니다 (\(result)).") }
     }
 
-    func encode(_ buffer: CVPixelBuffer, at time: CMTime) {
+    func encode(_ buffer: CVPixelBuffer, frameID: UInt64, captureCallbackUptimeNs: UInt64?, at time: CMTime) {
         guard let session else { return }
         var duration = CMTime(value: 1, timescale: 60)
         if let previousTime {
@@ -94,10 +117,17 @@ final class H264Encoder {
             properties = [kVTEncodeFrameOptionKey_ForceKeyFrame: true] as CFDictionary
             forceNextFrame = false
         }
+        let submissionAt = DispatchTime.now().uptimeNanoseconds
+        let timingContext = Unmanaged.passRetained(FrameTimingContext(
+            frameID: frameID,
+            captureCallbackUptimeNs: captureCallbackUptimeNs,
+            encodeSubmissionUptimeNs: submissionAt
+        ))
         let status = VTCompressionSessionEncodeFrame(session, imageBuffer: buffer,
             presentationTimeStamp: time, duration: duration, frameProperties: properties,
-            sourceFrameRefcon: nil, infoFlagsOut: nil)
+            sourceFrameRefcon: timingContext.toOpaque(), infoFlagsOut: nil)
         if status != noErr {
+            timingContext.release()
             forceNextFrame = true
             onFailure?("프레임 인코딩을 시작하지 못했습니다 (\(status)).")
         }
@@ -116,7 +146,8 @@ final class H264Encoder {
         guard result == noErr else { throw HostError.encoder(key as String, result) }
     }
 
-    private func receive(_ sample: CMSampleBuffer) {
+    private func receive(_ sample: CMSampleBuffer, timingContext: FrameTimingContext,
+                         callbackAtUptimeNs: UInt64) {
         guard CMSampleBufferDataIsReady(sample),
               let format = CMSampleBufferGetFormatDescription(sample),
               let block = CMSampleBufferGetDataBuffer(sample) else { return }
@@ -167,7 +198,16 @@ final class H264Encoder {
         let seconds = CMTimeGetSeconds(CMSampleBufferGetDuration(sample))
         let durationUS = seconds.isFinite && seconds > 0
             ? UInt32(min(1_000_000, max(1, seconds * 1_000_000))) : 16_667
-        onEncoded?(annexB, durationUS, isKeyframe)
+        let captureToCallback = timingContext.captureCallbackUptimeNs.map { capturedAt in
+            callbackAtUptimeNs >= capturedAt ? callbackAtUptimeNs - capturedAt : 0
+        }
+        let submissionToCallback = callbackAtUptimeNs >= timingContext.encodeSubmissionUptimeNs
+            ? callbackAtUptimeNs - timingContext.encodeSubmissionUptimeNs : 0
+        let timing = EncodedFrameTiming(
+            captureToEncodeCallbackNs: captureToCallback,
+            encodeCallbackLatencyNs: submissionToCallback
+        )
+        onEncoded?(annexB, durationUS, timingContext.frameID, isKeyframe, timing)
     }
 
     deinit { close() }

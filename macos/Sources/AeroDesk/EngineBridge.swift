@@ -49,8 +49,9 @@ final class EngineBridge {
         reader.async { [weak self] in self?.readEvents() }
     }
 
-    func sendFrame(_ annexB: Data, durationUS: UInt32, frameID: UInt64, isKeyframe: Bool) {
-        guard !annexB.isEmpty, annexB.count <= 8 * 1024 * 1024 - 13 else { return }
+    func sendFrame(_ annexB: Data, durationUS: UInt32, frameID: UInt64, isKeyframe: Bool,
+                   timing: EncodedFrameTiming) {
+        guard !annexB.isEmpty, annexB.count <= 8 * 1024 * 1024 - 29 else { return }
         lock.lock()
         if stopped || (waitingForKeyframe && !isKeyframe) {
             lock.unlock()
@@ -70,6 +71,8 @@ final class EngineBridge {
         var payload = Data([1])
         payload.appendBigEndian(durationUS)
         payload.appendBigEndian(frameID)
+        payload.appendBigEndian(timing.captureToEncodeCallbackNs ?? UInt64.max)
+        payload.appendBigEndian(timing.encodeCallbackLatencyNs)
         payload.append(annexB)
         let packet = framed(payload)
         writer.async { [weak self] in

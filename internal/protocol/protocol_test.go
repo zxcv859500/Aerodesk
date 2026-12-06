@@ -25,9 +25,15 @@ func TestPacketRejectsUnboundedAndTruncatedData(t *testing.T) {
 }
 
 func TestFrameFindsIDRAfterParameterSets(t *testing.T) {
-	data := []byte{0, 0, 0x41, 0x1a, 0, 0, 0, 0, 0, 0, 0, 7, 0, 0, 0, 1, 0x67, 0x42, 0, 0, 0, 1, 0x68, 0, 0, 1, 0x65, 0x88}
+	data := make([]byte, 28, 40)
+	binary.BigEndian.PutUint32(data[:4], 16_666)
+	binary.BigEndian.PutUint64(data[4:12], 7)
+	binary.BigEndian.PutUint64(data[12:20], 750_000)
+	binary.BigEndian.PutUint64(data[20:28], 500_000)
+	data = append(data, 0, 0, 0, 1, 0x67, 0x42, 0, 0, 0, 1, 0x68, 0, 0, 1, 0x65, 0x88)
 	frame, err := ParseFrame(data)
-	if err != nil || frame.ID != 7 || !frame.Keyframe || frame.Duration.Microseconds() != 16666 {
+	if err != nil || frame.ID != 7 || !frame.Keyframe || !frame.HasCaptureTiming || frame.Duration.Microseconds() != 16666 ||
+		frame.CaptureToEncodeCallback.Nanoseconds() != 750_000 || frame.EncodeCallbackLatency.Nanoseconds() != 500_000 {
 		t.Fatalf("frame %+v %v", frame, err)
 	}
 	data[len(data)-2] = 0x41
@@ -35,8 +41,21 @@ func TestFrameFindsIDRAfterParameterSets(t *testing.T) {
 	if err != nil || frame.Keyframe {
 		t.Fatalf("non-IDR %+v %v", frame, err)
 	}
-	if _, err = ParseFrame([]byte{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 1, 0x65}); err == nil {
+	invalidDuration := append([]byte(nil), data...)
+	binary.BigEndian.PutUint32(invalidDuration[:4], 0)
+	if _, err = ParseFrame(invalidDuration); err == nil {
 		t.Fatal("accepted zero duration")
+	}
+	invalidTiming := append([]byte(nil), data...)
+	binary.BigEndian.PutUint64(invalidTiming[12:20], ^uint64(0)-1)
+	if _, err = ParseFrame(invalidTiming); err == nil {
+		t.Fatal("accepted an overflowing frame timing duration")
+	}
+	reencodedFrame := append([]byte(nil), data...)
+	binary.BigEndian.PutUint64(reencodedFrame[12:20], ^uint64(0))
+	frame, err = ParseFrame(reencodedFrame)
+	if err != nil || frame.HasCaptureTiming || frame.EncodeCallbackLatency.Nanoseconds() != 500_000 {
+		t.Fatalf("re-encoded frame timing %+v %v", frame, err)
 	}
 }
 

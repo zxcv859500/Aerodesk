@@ -58,9 +58,18 @@ UI는 Microsoft Remote Desktop처럼 PC 목록과 원격 세션을 분리하는 
     queue p50은 23.6–25.5 µs, p95는 91.6–220.0 µs였고 Pion `WriteSample` 호출 p50은
     0.521–0.804 ms, p95는 1.829–2.369 ms였습니다. 이는 새 로그 경로의 로컬 실앱 smoke test이며
     종단 간 지연 또는 RDP 성능 판정은 아닙니다. 실제 입력은 보내지 않았습니다.
-    캡처 PTS·인코딩 입출력 세부 시각,
-    브라우저 표시 프레임 ID 연결, 외부 촬영에 의한 전체 지연 대조, RDP 실측은
-    미완료입니다.
+    2026-12-05 후속 구현은 화면 캡처 콜백에서 VideoToolbox 출력 콜백까지,
+    인코더 제출부터 출력 콜백까지의 호스트 단조 시계 duration을 내부 pipe와
+    `frame-sent` 이벤트에 추가했습니다. Go race 테스트, `go vet`, `git diff --check`,
+    `./scripts/build-macos.sh`, 직접 `npm run test:e2e` (58 decoded frames),
+    강제 로컬 TURN `E2E_TURN=1 npm run test:e2e` (60 decoded frames)는 통과했습니다.
+    CI 최초 실패 원인은 테스트 하네스가 새 28-byte 내부 frame header가 아닌 이전 12-byte
+    header를 전송한 것이었고, 하네스를 고친 뒤 두 경로를 로컬에서 통과시켰습니다.
+    새 필드의 실앱 로그 smoke test는 아직
+    확인하지 못했습니다. 고정 경로 검증 앱의 Screen Recording 설정 토글은 켜져 있지만
+    앱의 `CGPreflightScreenCaptureAccess`는 거부를 반환했고 원인은 확정하지 않았습니다.
+    ScreenCaptureKit 원본 PTS, 브라우저 표시 프레임 ID 연결, 외부 촬영에 의한 전체 지연
+    대조와 RDP 실측은 미완료입니다.
 
 - [ ] **AD-001 · Mac 실기기 화면 캡처 — 진행 중**
   - 필요한 환경: M2 이상·macOS 14 이상 Mac, 화면 기록 권한, 내장/외장 디스플레이 및
