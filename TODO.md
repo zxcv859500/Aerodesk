@@ -138,8 +138,15 @@ UI는 Microsoft Remote Desktop처럼 PC 목록과 원격 세션을 분리하는 
     변경 함수가 선언되어 있지만 `Used by Window Server only` 주석과 macOS 11부터의 폐기 표시가
     있어 제3자 AeroDesk 앱의 지원 경로로 간주하지 않았습니다. 일반 앱에서의 런타임 동작은
     검증하지 않았습니다. `PGDisplay`는 가상 머신 게스트 화면용이고 Apple Screen Sharing의
-    가상 화면은 별도 High Performance 세션 기능입니다. 단독 AeroDesk의 지원 가능한 가상 화면
-    경로는 미확정입니다.
+    가상 화면은 별도 High Performance 세션 기능입니다. 2026-12-06 Apple 가이드를 재확인한 결과,
+    Apple silicon·macOS Sonoma 14 이상에서 Mac-to-Mac High Performance 화면 공유 세션에
+    가상 디스플레이 1개 또는 2개를 선택할 수 있습니다. 이는 AeroDesk의 현재 ScreenCaptureKit
+    경로에서 호출할 수 있는 공개 생성 API가 아니며 Windows AeroDesk viewer가 해당 세션을
+    요청하지도 않습니다. [Apple 화면 공유 가이드](https://support.apple.com/en-az/guide/mac-help/mchl1883115d/27/mac/27).
+    같은 날 CoreGraphics runtime에서 `CGVirtualDisplayDescriptor`, `CGVirtualDisplay`,
+    `CGVirtualDisplayMode` 클래스 및 생성/설정 선택자의 존재만 조회했습니다. 공개 SDK 선언이나
+    실행 검증은 없고 실제 디스플레이는 만들지 않았습니다. 이 비공개 경로를 실험할지 요구사항을
+    조정할지 결정되기 전까지 단독 AeroDesk 가상 화면 경로는 미확정입니다.
   - 미완료: 정지 화면의 첫 프레임·뷰어 재연결, 외장 화면·Retina 배율, 화면이 연결되지 않은
     MacBook의 가상 화면, 실제 시스템 잠자기 및 덮개를 닫았을 때의 동작은 확인하지 않았습니다.
     현재 코드는 시작할 때 `SCShareableContent`의 디스플레이가 비어 있으면 중단하며 가상
