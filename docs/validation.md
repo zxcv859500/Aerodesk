@@ -227,11 +227,12 @@ Apple은 `PreventUserIdleDisplaySleep`이 유휴 시간에 따른 화면 끄기�
 확인했습니다. 실제 AeroDesk 세션에서는 패널 절전 때 ScreenCaptureKit이 중단되는 것을
 재현했고, 복구 처리 뒤 패널 복귀 후 앱이 캡처 대기 상태로 돌아오는 것까지 확인했습니다.
 실제 시스템 잠자기 억제 효과와 화면이 연결되지 않은 상태의 캡처는 검증하지 않았습니다. Apple은
-`SCDisplay`를 Mac에 연결된 물리 디스플레이로
-설명하고, 자체 Screen Sharing 앱에서는 High Performance 연결에 가상 디스플레이 옵션을
-제공합니다. 이 옵션은 현재 AeroDesk의 ScreenCaptureKit 경로에서 만들거나 선택하는
-기능이 아닙니다. [SCDisplay](https://developer.apple.com/documentation/screencapturekit/scdisplay),
-[Apple Screen Sharing의 가상 디스플레이](https://support.apple.com/guide/mac-help/mchl1883115d/27/mac/27).
+`SCDisplay`를 Mac에 연결된 물리 디스플레이로 설명합니다. Apple Screen Sharing의 High
+Performance 연결은 Apple silicon 및 macOS Sonoma 14 이상 Mac에서 1개 또는 2개의 가상
+디스플레이를 선택할 수 있지만, 이 동작은 Apple의 Mac-to-Mac 화면 공유 세션 기능입니다.
+AeroDesk가 그 화면을 직접 만들거나 선택하는 공개 API는 아니며, 현재 AeroDesk Windows 뷰어가
+그 세션을 요청하는 경로도 없습니다. [SCDisplay](https://developer.apple.com/documentation/screencapturekit/scdisplay),
+[Apple Screen Sharing의 가상 디스플레이](https://support.apple.com/en-az/guide/mac-help/mchl1883115d/27/mac/27).
 
 2026-12-04 API 조사에서 설치된 CLT SDK의 공개 CoreGraphics 헤더와 Apple 개발자 문서에
 호스트 Mac용 `CGVirtualDisplay` 생성 선언을 찾지 못했습니다. CoreGraphics 바이너리 stub에
@@ -249,12 +250,19 @@ USB·Serial·NIC·HID 등 드라이버 계열을 설명할 뿐 일반 Mac 호스
 제공하지 않습니다. [PGDisplay](https://developer.apple.com/documentation/paravirtualizedgraphics/pgdisplay),
 [DriverKit](https://developer.apple.com/documentation/driverkit).
 
-따라서 디스플레이 없는 MacBook 지원을 추가하려면 Apple Screen Sharing High Performance
-세션을 전제하거나, Apple이 제3자 앱에 지원하는 별도 가상 디스플레이 경로가 있는지 추가
-확인해야 합니다. `IOHIDRegisterVirtualDisplay`는 헤더에 선언되어 있어도 Window Server 전용
-주석과 macOS 11 deprecation 때문에 지원 경로로 선택하지 않았습니다. 어느 경로도 AeroDesk의
-독립 호스트 기능으로 구현·검증하지 않았습니다. 선택 전에는 가상 화면 생성 구현을 완료
-처리하지 않습니다.
+2026-12-06 런타임 조사에서는 설치된 CoreGraphics의 Objective-C 런타임에
+`CGVirtualDisplayDescriptor`, `CGVirtualDisplay`, `CGVirtualDisplayMode` 클래스와
+`initWithDescriptor:`, `applySettings:`, `initWithWidth:height:refreshRate:` 선택자가
+노출되는 것만 조회했습니다. 공개 SDK 헤더에는 선언이 없으며, 디스플레이 생성·설정 호출은
+하지 않았습니다. 런타임 심볼 발견은 공개 지원이나 배포 적합성의 근거가 아닙니다.
+
+디스플레이 없는 MacBook 지원은 현재 공개 API 근거만으로 AeroDesk 단독 기능으로 구현할 수
+없습니다. Apple Screen Sharing 세션에 의존하면 별도의 Apple 클라이언트가 만드는 세션이
+필요합니다. 비공개 `CGVirtualDisplay` 경로는 로컬 runtime introspection 외에 지원 계약이나
+호환성 검증이 없으므로, 이를 시제품으로 다룰지 또는 제품 요구사항을 조정할지 결정이
+필요합니다. `IOHIDRegisterVirtualDisplay`는 헤더에 선언되어 있어도 Window Server 전용 주석과
+macOS 11 deprecation 때문에 지원 경로로 선택하지 않았습니다. 어느 경로도 AeroDesk의 독립
+호스트 기능으로 구현·검증하지 않았으며, 결정 전에는 가상 화면 생성을 완료 처리하지 않습니다.
 
 따라서 디스플레이가 연결되지 않은 MacBook의 가상 화면 생성, 캡처 및 원격 입력은
 미검증이며 현재 지원되지 않습니다. 시작 시 `SCShareableContent`에 화면이 없으면 공유를
