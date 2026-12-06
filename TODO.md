@@ -61,7 +61,11 @@ UI는 Microsoft Remote Desktop처럼 PC 목록과 원격 세션을 분리하는 
     2026-12-05 후속 구현은 화면 캡처 콜백에서 VideoToolbox 출력 콜백까지,
     인코더 제출부터 출력 콜백까지의 호스트 단조 시계 duration을 내부 pipe와
     `frame-sent` 이벤트에 추가했습니다. Go race 테스트, `go vet`, `git diff --check`,
-    `./scripts/build-macos.sh`는 통과했습니다. 새 필드의 실앱 로그 smoke test는 아직
+    `./scripts/build-macos.sh`, 직접 `npm run test:e2e` (58 decoded frames),
+    강제 로컬 TURN `E2E_TURN=1 npm run test:e2e` (60 decoded frames)는 통과했습니다.
+    CI 최초 실패 원인은 테스트 하네스가 새 28-byte 내부 frame header가 아닌 이전 12-byte
+    header를 전송한 것이었고, 하네스를 고친 뒤 두 경로를 로컬에서 통과시켰습니다.
+    새 필드의 실앱 로그 smoke test는 아직
     확인하지 못했습니다. 고정 경로 검증 앱의 Screen Recording 설정 토글은 켜져 있지만
     앱의 `CGPreflightScreenCaptureAccess`는 거부를 반환했고 원인은 확정하지 않았습니다.
     ScreenCaptureKit 원본 PTS, 브라우저 표시 프레임 ID 연결, 외부 촬영에 의한 전체 지연
