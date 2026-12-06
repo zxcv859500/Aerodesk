@@ -329,6 +329,16 @@ try {
   }));
   assert.equal(decoded.width, 640);
   assert.ok(decoded.frames > 10);
+  const correlatedFrames = await page.evaluate(() =>
+    window.__aerodeskDiagnostics().events.filter(
+      (event) =>
+        event.type === "video-frame" &&
+        Number.isInteger(event.rtpTimestamp) &&
+        Number.isSafeInteger(event.frameId) &&
+        event.frameCorrelationMatched === true,
+    ).length,
+  );
+  assert.ok(correlatedFrames > 0, "viewer callback RTP timestamps map to host frame IDs");
   const candidate = await page.evaluate(async () => {
     const pc = window.__testPeers.at(-1);
     const stats = await pc.getStats();
@@ -389,6 +399,7 @@ try {
         decoded,
         checks: [
           "encrypted WebRTC video decode",
+          "viewer RTP timestamps correlate with host frame IDs",
           "view-only default",
           "keyboard/pointer/wheel",
           "release on blur",

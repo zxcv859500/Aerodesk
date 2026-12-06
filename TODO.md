@@ -70,6 +70,18 @@ UI는 Microsoft Remote Desktop처럼 PC 목록과 원격 세션을 분리하는 
     앱의 `CGPreflightScreenCaptureAccess`는 거부를 반환했고 원인은 확정하지 않았습니다.
     ScreenCaptureKit 원본 PTS, 브라우저 표시 프레임 ID 연결, 외부 촬영에 의한 전체 지연
     대조와 RDP 실측은 미완료입니다.
+    2026-12-06 추가 구현은 Pion RTP writer의 실제 RTP timestamp와 프레임 ID를 최근
+    1024개까지 상관시키고, Chrome `requestVideoFrameCallback`에서 RTP timestamp가
+    제공되는 경우 브라우저 표시 표본에 호스트 frame ID를 붙입니다. telemetry는 네 콜백마다
+    한 번만 보내며 영상·원격 입력 동작과 분리했습니다. 첫 통합 시험에서 Pion이
+    `StreamInfo.ID`에 화면의 고정 이름 대신 임의 SDP 트랙 ID를 전달해 상관이 실패했습니다.
+    코덱 필터로 수정한 뒤 Go race 전체, `go vet`, 브라우저 단위 11/11, 합성 H.264 직접
+    경로 59프레임과 강제 로컬 TURN 59프레임 E2E에서 host frame ID 매핑이 통과했습니다.
+    `./scripts/build-macos.sh` 및 `codesign --verify --deep --strict dist/AeroDesk.app`도
+    통과했습니다. 호스트 로그의 `displayAckRoundTripNs`는 RTP writer 호출→브라우저 표시
+    콜백→응답 telemetry까지의 왕복값으로만 기록하며 물리 화면 지연이 아닙니다. 이 새 Swift
+    로그 경로의 실앱 실행은 현재 Mac이 잠금 상태라 수행하지 않았습니다. 실제 촬영 대조,
+    원격 Mac 화면에서의 연결, RDP 실측은 미완료입니다.
 
 - [ ] **AD-001 · Mac 실기기 화면 캡처 — 진행 중**
   - 필요한 환경: M2 이상·macOS 14 이상 Mac, 화면 기록 권한, 내장/외장 디스플레이 및

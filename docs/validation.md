@@ -364,6 +364,15 @@ Swift 캡처 출력부터 pipe와 Go 전송 큐까지 프레임 ID를 전달하�
 `sentAtUnixNs`는 호스트 wall clock 값이며 브라우저의 `performance.now()`와 직접
 차감하지 않습니다. Swift 호스트는 이 이벤트의 duration을 받아 최근 256개 표본의
 p50/p95를 1초마다 unified log의 `io.aerodesk.host` / `host-frame-timing`에 기록합니다.
+브라우저가 `requestVideoFrameCallback`에서 RTP timestamp를 제공하면 각 네 번째 콜백의
+timestamp를 호스트로 보내고, Pion RTP writer에서 관측한 timestamp→frame ID 대응을
+확인한 뒤 응답을 받습니다. `window.__aerodeskDiagnostics()`의 해당 `video-frame` 표본에
+`frameId`와 `rtpTimestamp`가 함께 있어 브라우저 표시 콜백과 호스트 프레임을 대조할 수
+있습니다. 최근 timestamp 대응 표는 1024개로 제한합니다.
+호스트의 `displayAckRoundTripNs`는 첫 RTP writer 호출부터 브라우저 표시 콜백을 거쳐
+telemetry 응답이 호스트에 돌아올 때까지입니다. 이 값은 영상 방향 전송, 브라우저 처리·
+compositor callback, 역방향 데이터 채널을 포함한 왕복값이지 단방향 표시 지연이 아닙니다.
+서로 다른 장비의 시계 값을 빼지 않습니다.
 로컬 조회 예시는 `/usr/bin/log show --style compact --info --last 5m --predicate 'subsystem == "io.aerodesk.host" AND category == "host-frame-timing"'`입니다.
 2026-12-04 최신 앱 빌드의 실앱 smoke test에서 실제 Mac 화면을 캡처하고 loopback relay를
 통해 Chrome viewer를 연결한 상태로 Pion `WriteSample` 호출을 계측했습니다. 연속 12개
@@ -386,8 +395,9 @@ unified log 요약을 확인했고, 각 요약은 256개 표본을 포함했습�
 시스템 설정 토글은 켜져 있었으며 원인은 확정하지 않았습니다.
 
 이는 호스트 프로세스의 진단용이며 브라우저 표시 프레임과 자동으로 동일하다고 간주하지
-않습니다. ScreenCaptureKit 원본 PTS와 브라우저 표시 프레임의 ID 연결은 아직 미구현입니다.
-서로 다른 장비의 시계 값을 빼지 않습니다.
+않습니다. RTP timestamp 매핑은 transport frame과 compositor callback 사이의 식별 상관만
+보여줍니다. 콜백은 물리 패널의 광자 시각이 아니며, ScreenCaptureKit 원본 PTS와 외부 촬영에
+의한 전체 지연 대조는 아직 미완료입니다.
 
 계측 자체의 부하, 큐 길이와 대기 시간, 드롭 수, 재전송·손실, 실제 하드웨어
 인코더 사용을 함께 기록합니다. `queueDepth = 3`은 큐 용량이지 고정된 3프레임

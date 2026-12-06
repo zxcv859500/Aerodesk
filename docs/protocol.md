@@ -57,12 +57,25 @@ Swift starts the engine subprocess. stdin: uint32 big-endian packet length
   `{"type":"clipboard-text","text":"..." }`. Commands are bounded to 16 KiB;
   clipboard text is bounded to 8 KiB of UTF-8.
 
+On the viewer control data channel, the viewer may send sampled telemetry
+`{"type":"frame-presented","rtpTimestamp":123}`. The host resolves that RTP
+timestamp to its bounded recent frame-ID map and replies with
+`{"type":"frame-presented-ack","rtpTimestamp":123,"matched":true,"frameId":7}`.
+The viewer sends one report per four `requestVideoFrameCallback` callbacks when the
+browser exposes an RTP timestamp. This message does not perform remote input.
+
 Type 1 is an internal pipe between the bundled Mac app and engine. Timing durations
 use the host process's monotonic clock; they are diagnostics, not network or display
 timestamps. The Go `frame-sent` event forwards them as
 `captureToEncodeCallbackNs` and `encodeCallbackLatencyNs`.
 The first duration uses `UINT64_MAX` when a cached buffer is re-encoded for a keyframe
 and no fresh ScreenCaptureKit callback is associated with that encode.
+The viewer callback records `rtpTimestamp`, `receiveTime`, `processingDuration`,
+`presentationTime`, and `expectedDisplayTime` when the browser provides them. Matched
+frame IDs are attached to those local viewer records. The host's
+`displayAckRoundTripNs` measures from the first RTP packet writer call through the
+viewer presentation callback and the returning telemetry message. It is a round trip,
+not a one-way display delay or a physical panel photon measurement.
 
 Engine stdout is newline-delimited JSON only (logs to stderr):
 - `{"type":"status","state":"connecting|ready|connected|disconnected|error","message":"..."}`
