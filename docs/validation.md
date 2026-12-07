@@ -85,14 +85,25 @@ web test`의 backoff 단위 테스트 11/11, Docker `go test -race ./...` 및 `g
    자동 재등록한 뒤 viewer를 수동 연결해 다시 영상을 받는지 확인합니다.
 3. TURN 경유에서는 선택된 ICE 후보가 재연결 후에도 `relay/relay`인지, viewer가 받은 TURN
    사용자 이름의 SHA-256 fingerprint가 이전 세션과 다른지 비교합니다. 실제 자격 증명은 기록하지 않습니다.
+4. 활성 TURN 영상 연결 중 로컬 Pion TURN fixture를 종료하고 같은 UDP 포트에서 재시작합니다.
+   viewer의 자동 recovery, 새 peer의 영상 프레임, `relay/relay` 후보와 새 TURN 자격 증명 fingerprint를 확인합니다.
 
 직접 경로는 `host/host`, TURN 경유는 `relay/relay` 후보였습니다. 최초 영상은 직접 경로 60프레임,
 TURN 경로 61프레임을 디코딩했습니다. 자동 복구 뒤 새 peer의 inbound RTP 통계에서 5프레임,
 relay 재기동 뒤 수동 재접속한 새 peer에서도 5프레임 이상 디코딩되는 것을 각각 확인했습니다.
-이 시험은 클라이언트가 정상 WebSocket close를 요청한 fault injection과
-같은 Cloud 안에서의 relay 프로세스 재기동입니다. 실제 패킷 손실·인터페이스 전환·운영 서버 재시작은
-아니며, TURN 서버는 재기동하지 않고 12시간 자격 증명 만료도 기다리지 않았습니다. 따라서 AD-015의
+이 시험은 클라이언트의 정상 WebSocket close, 같은 Cloud 안의 relay 재기동, 그리고
+Pion 기반 로컬 TURN fixture 재기동 fault injection입니다. 실제 패킷 손실·인터페이스 전환·운영
+coturn 장애 복구는 아니며, TURN 자격 증명 12시간 만료도 기다리지 않았습니다. 따라서 AD-015의
 실제 네트워크 복구와 만료 전후 검증은 AD-004/AD-006 환경에서 남아 있습니다.
+
+Cloud Linux 후속 검증 (2026-12-07)에서 직접 경로는 합성 영상 72프레임을 디코딩했고,
+강제 TURN 경로는 두 번 실행해 각각 72·73프레임을 디코딩했습니다. 두 forced-TURN 실행 모두
+TURN fixture 재기동 뒤 viewer가 recovery 상태를 지나 새 peer로 연결되고, 새 TURN credential
+fingerprint와 `relay/relay` ICE 후보를 사용했으며, 새 peer에서 inbound RTP 영상 프레임 5개를
+디코딩했습니다. `npm --prefix web test` 12/12, Docker `go test -race ./...`, `go vet ./...`,
+engine·fixture 빌드도 통과했습니다. 컨테이너 안 Go 빌드는 Git VCS metadata 접근 문제 때문에
+`-buildvcs=false`를 지정했습니다. 이 fault injection은 로컬 Pion fixture를 재시작한 시험이며,
+운영 coturn, 실제 12시간 만료, 외부 네트워크 복구를 확인하지 않습니다.
 
 GitHub Actions PR run [47816603168](https://github.com/zxcv859500/Aerodesk/actions/runs/47816603168)
 은 최종 head `35a705ad4a00235adbbacc0c6210dfc0350be94e`에서 Linux, Windows, macOS job을 모두

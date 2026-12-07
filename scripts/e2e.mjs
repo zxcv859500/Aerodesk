@@ -127,6 +127,36 @@ async function writeHostCommand(hostProcess, command) {
   if (!hostProcess.stdin.write(packet))
     await new Promise((resolve) => hostProcess.stdin.once("drain", resolve));
 }
+async function startTurnFixture(secret, port = 0) {
+  let assignedPort = null;
+  let startupError;
+  let output = "";
+  const child = start(
+    ["--listen", `127.0.0.1:${port}`],
+    { AERODESK_TURN_SECRET: secret },
+    "turn-fixture",
+  );
+  child.stdout.on("data", (chunk) => {
+    output += chunk.toString();
+    const newline = output.indexOf("\n");
+    if (newline < 0 || assignedPort !== null || startupError) return;
+    try {
+      const value = JSON.parse(output.slice(0, newline));
+      if (!Number.isInteger(value.port) || value.port < 1 || value.port > 65535)
+        throw new Error("invalid local TURN fixture port");
+      assignedPort = value.port;
+    } catch (error) {
+      startupError = error;
+    }
+  });
+  await until(() => {
+    if (startupError) throw startupError;
+    if (child.exitCode !== null || child.signalCode !== null)
+      throw new Error("local TURN fixture exited before readiness");
+    return assignedPort !== null;
+  }, "local test TURN listener");
+  return { child, port: assignedPort };
+}
 async function selectedCandidate(page) {
   return page.evaluate(async () => {
     const pc = window.__testPeers.at(-1);
@@ -184,20 +214,11 @@ try {
   const room = randomBytes(16).toString("hex");
   const token = randomBytes(32).toString("hex");
   const turnSecret = randomBytes(32).toString("hex");
+  let turnFixture;
   let turnPort;
   if (forceTURN) {
-    const turn = start(
-      [],
-      { AERODESK_TURN_SECRET: turnSecret },
-      "turn-fixture",
-    );
-    let output = "";
-    turn.stdout.on("data", (chunk) => {
-      output += chunk;
-      if (output.includes("\n"))
-        turnPort = JSON.parse(output.split("\n")[0]).port;
-    });
-    await until(() => turnPort, "local test TURN listener");
+    turnFixture = await startTurnFixture(turnSecret);
+    turnPort = turnFixture.port;
   }
   const relayArgs = ["relay", "--listen", `127.0.0.1:${port}`];
   const relayEnv = {
@@ -714,6 +735,58 @@ try {
       "TURN credentials change after relay restart",
     );
   }
+  let turnRestartFrames = null;
+  if (forceTURN) {
+    const peersBeforeTurnRestart = await page.evaluate(
+      () => window.__testPeers.length,
+    );
+    const hostConnectionsBeforeTurnRestart = events.filter(
+      (event) => event.type === "status" && event.state === "connected",
+    ).length;
+    const credentialsBeforeTurnRestart = turnCredentialFingerprints.length;
+    const previousTurnCredentialBeforeTurnRestart =
+      turnCredentialFingerprints.at(-1);
+    turnFixture.child.kill("SIGTERM");
+    await until(
+      () =>
+        turnFixture.child.exitCode !== null ||
+        turnFixture.child.signalCode !== null,
+      "local TURN fixture shutdown",
+    );
+    await page.waitForFunction(
+      () => document.body.dataset.state === "recovering",
+      null,
+      { timeout: 20000 },
+    );
+    turnFixture = await startTurnFixture(turnSecret, turnPort);
+    await page.waitForFunction(
+      (previousPeers) =>
+        document.body.dataset.state === "connected" &&
+        window.__testPeers.length > previousPeers,
+      peersBeforeTurnRestart,
+      { timeout: 25000 },
+    );
+    await waitForVideo(page);
+    turnRestartFrames = await waitForDecodedFrames(page);
+    await until(
+      () =>
+        events.filter(
+          (event) => event.type === "status" && event.state === "connected",
+        ).length > hostConnectionsBeforeTurnRestart,
+      "host renegotiates after local TURN fixture restart",
+    );
+    await until(
+      () => turnCredentialFingerprints.length > credentialsBeforeTurnRestart,
+      "TURN credentials are reissued after local TURN fixture restart",
+    );
+    assert.notEqual(
+      turnCredentialFingerprints.at(-1),
+      previousTurnCredentialBeforeTurnRestart,
+      "TURN credentials change after local TURN fixture restart",
+    );
+    const turnRestartCandidate = await selectedCandidate(page);
+    assert.deepEqual(turnRestartCandidate, { local: "relay", remote: "relay" });
+  }
   await page.locator("#control-toggle").check();
   await page.locator("#session-options > summary").click();
   let hostClipboardRequests = events.filter(
@@ -771,6 +844,7 @@ try {
         turnCredentialsRefreshed,
         recoveryFrames,
         relayRestartFrames,
+        turnRestartFrames,
         decoded,
         checks: [
           "encrypted WebRTC video decode",
@@ -784,6 +858,9 @@ try {
           "disconnect/reconnect",
           "automatic recovery after viewer signaling socket closes",
           "host re-authentication after local relay process restart",
+          ...(forceTURN
+            ? ["viewer recovery after local TURN fixture restart"]
+            : []),
           "mobile layout",
           "no JS runtime errors",
         ],
