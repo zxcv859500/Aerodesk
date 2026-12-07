@@ -449,6 +449,22 @@ AD-001의 Mac 전용 동작과 AD-013의 외부 실측은 실제 기기·외부 
 
   - PR #76 병합 근거 (2026-12-07): head `1f1e7fb9f83ab8a4edd2fd69566e1284187fbefa`의 [첫 리뷰](https://github.com/zxcv859500/Aerodesk/pull/76#issuecomment-7497483298)는 일반 `release` 이벤트 개수로 viewer 메시지와 peer teardown을 구분하지 못한 점을 지적했습니다. [같은 리뷰어의 재리뷰](https://github.com/zxcv859500/Aerodesk/pull/76#issuecomment-7497713960)는 telemetry ID로 viewer release 전송·수신과 untagged teardown release를 분리한 수정을 확인해 실행 가능한 추가 지적이 없다고 했습니다. PR run [47930751159](https://github.com/zxcv859500/Aerodesk/actions/runs/47930751159)은 Linux·Windows 성공 후 macOS job을 취소했으며 검증 근거로 세지 않았습니다. 동일 최종 head의 push run [47930740898](https://github.com/zxcv859500/Aerodesk/actions/runs/47930740898)은 Linux·macOS·Windows job 모두 성공했습니다. 필수 branch checks는 설정되지 않았습니다. 로컬 웹 단위 12/12, direct `host/host` 70프레임, forced TURN `relay/relay` 72프레임 E2E가 통과했고 두 경로에서 viewer의 telemetry-tagged release는 peer teardown 전에 도착하지 않았지만 host teardown의 별도 `release`는 관찰됐습니다. PR #76은 squash merge commit `d8064043191ce91cb6929d0555c095afee4d7539`로 병합됐고 GitHub Merged 상태 및 `origin/main` ancestry에서 확인했습니다. 실제 macOS CGEvent로 OS 키 해제, 외부 네트워크 변경, 장시간 자원 누적, 12시간 TURN 만료와 잠자기 검증은 계속 미완료입니다.
 
+  - PR #77 병합 근거 (2026-12-07): 최종 head `f501f719eb391d643891f9c5a0c2e6196a67dc7f`에 대해
+    [1차 리뷰](https://github.com/zxcv859500/Aerodesk/pull/77#issuecomment-7498142324)가 viewer-first
+    재접속에서 host 미등록 오류가 종료 처리되는 P1을 발견했습니다. [2차 리뷰](https://github.com/zxcv859500/Aerodesk/pull/77#issuecomment-7498945017)는
+    재시도 수정은 확인했지만 E2E 순서 경합을 P2로 지적했습니다. 테스트용 TCP 게이트로 host
+    signaling을 viewer 오류 관찰 뒤까지 보류했고, [3차 리뷰](https://github.com/zxcv859500/Aerodesk/pull/77#issuecomment-7498967525)는
+    수정된 순서와 경계에 추가 발견 사항이 없다고 확인했습니다. 최종 PR Actions run
+    [47940380277](https://github.com/zxcv859500/Aerodesk/actions/runs/47940380277)의 Linux·macOS·Windows
+    job 모두 성공했습니다. 중복 push run [47940366446](https://github.com/zxcv859500/Aerodesk/actions/runs/47940366446)은
+    quota 절약을 위해 취소했고 그 취소 결과는 검증으로 세지 않았습니다. 필수 checks는 설정되지
+    않았습니다. Docker Go 1.27 빌드, `go test -race ./...`, `go vet ./...`, 웹 단위 13/13과 direct/
+    forced-TURN E2E(각 72개 합성 640×360 프레임, viewer-first 오류 후 host 재인증과 영상 5프레임)가
+    통과했습니다. PR #77은 squash merge commit `031fd2b39d7633a6e468533865346b615bd404a7`로
+    병합됐고 GitHub merged 상태와 `origin/main`에서 같은 SHA 및 ancestry를 확인했습니다.
+    운영 relay, 실제 외부망 전환/패킷 손실, 실기기 입력, 장시간 자원 누적, 12시간 TURN 만료와
+    Mac 잠자기는 미검증이므로 AD-006은 계속 진행 중입니다.
+
 - [ ] **AD-008 · 일반 배포용 서명·공증 — 외부 환경 필요**
   - 필요한 환경: Apple Developer 계정과 Developer ID 서명·공증용 자격 증명.
   - 완료 기준: 정식 서명·Apple 공증·배포 패키지를 만들고 새 Mac에서 설치/실행을
