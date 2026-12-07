@@ -357,6 +357,13 @@ UI는 Microsoft Remote Desktop처럼 PC 목록과 원격 세션을 분리하는 
     `go mod download`, `go test -race ./...`, `go vet ./...`를 실행했으며 모두
     통과했습니다. 이 결과는 Cloud 프록시 CA 전달 원인을 재확인한 Linux 검증이며,
     macOS/Windows 네이티브 동작·실제 서버·외부망 검증을 의미하지 않습니다.
+  - 병합 근거: PR [#34](https://github.com/zxcv859500/Aerodesk/pull/34)의 head
+    `23fb402b45fe414b80820f650821c642ef3ae59b`에서 독립 리뷰 결과 발견 사항
+    없음을 확인했고, GitHub Actions run
+    [47778291857](https://github.com/zxcv859500/Aerodesk/actions/runs/47778291857)의
+    `engine-and-viewer`, `windows-and-viewer`, `macos-build`가 모두 성공했습니다.
+    PR은 `cd9301889b67cf6eda0a24cf6c76d08644207444`로 병합되었고
+    `origin/main`에서 같은 merge commit을 확인했습니다.
 
 - [x] **AD-023 · Windows/macOS CI 검증 — 완료**
   - PR head `f2600f7`의 GitHub Actions PR 실행
