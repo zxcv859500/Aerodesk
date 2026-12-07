@@ -714,7 +714,37 @@ try {
       "TURN credentials change after relay restart",
     );
   }
-  await page.locator("#disconnect").click();
+  await page.locator("#control-toggle").check();
+  await page.locator("#session-options > summary").click();
+  let hostClipboardRequests = events.filter(
+    (event) => event.type === "clipboard-get",
+  ).length;
+  await page.locator("#copy-clipboard").click();
+  await until(
+    () =>
+      events.filter((event) => event.type === "clipboard-get").length >
+      hostClipboardRequests,
+    "browser requests host clipboard before oversized response test",
+  );
+  const clipboardSentinel = "preserve existing browser clipboard";
+  await page.evaluate((text) => {
+    window.__testClipboard.text = text;
+  }, clipboardSentinel);
+  await writeHostCommand(host, {
+    type: "clipboard-text",
+    text: "z".repeat(8 * 1024 + 1),
+  });
+  await until(
+    () => host.exitCode !== null || host.signalCode !== null,
+    "host rejects an oversized clipboard command",
+  );
+  assert.equal(host.exitCode, 1, "invalid host clipboard command fails closed");
+  await sleep(100);
+  assert.equal(
+    await page.evaluate(() => window.__testClipboard.text),
+    clipboardSentinel,
+    "oversized host clipboard command is not forwarded to the browser",
+  );
 
   const mobile = await context.newPage();
   await mobile.setViewportSize({ width: 390, height: 844 });
@@ -747,6 +777,7 @@ try {
           "viewer RTP timestamps correlate with host frame IDs",
           "view-only default",
           "clipboard text transfer and 8 KiB limits",
+          "oversized host clipboard command rejected before browser delivery",
           "clipboard actions disabled after disconnect",
           "keyboard/pointer/wheel",
           "release on blur",
