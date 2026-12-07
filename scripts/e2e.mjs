@@ -327,7 +327,7 @@ try {
       indexedDB: [],
       caches: [],
     });
-    assert.deepEqual(await context.cookies(base), []);
+    assert.deepEqual(await context.cookies(), []);
   };
   await storagePage.goto(base);
   await storagePage.locator("#add-pc").click();

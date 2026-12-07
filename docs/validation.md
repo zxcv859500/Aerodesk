@@ -130,7 +130,7 @@ native PC 목록, 장치 pairing이나 다른 기기와의 동기화를 확인�
 
 Cloud Linux에서 `npm run test:e2e`와 `E2E_TURN=1 npm run test:e2e`를 각각 실행해
 이 저장 경계 검사를 통과했습니다. 직접 경로와 강제 TURN 경로에서 합성 640×360 영상
-각각 64프레임과 60프레임을 디코딩했습니다. 실제 Mac 화면 캡처나 OS 보안 저장소는
+각각 62프레임과 60프레임을 디코딩했습니다. 실제 Mac 화면 캡처나 OS 보안 저장소는
 사용하지 않았습니다.
 
 ## GitHub Actions 운영체제 검증

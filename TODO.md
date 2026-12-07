@@ -515,7 +515,7 @@ AD-001의 Mac 전용 동작과 AD-013의 외부 실측은 실제 기기·외부 
     경로를 검사합니다. localStorage·sessionStorage·IndexedDB·Cache Storage와 cookie jar에
     데이터가 없는지 확인하고, dialog 입력란 clear, hash/브라우저 기록에서 credential 제거,
     reload 뒤 PC 목록 소실을 검사합니다. 직접 경로 `host/host`와 강제 TURN 경로 `relay/relay`
-    E2E에서 직접 경로 64프레임, 강제 TURN 경로 60프레임의 640×360 합성 영상을
+    E2E에서 직접 경로 62프레임, 강제 TURN 경로 60프레임의 640×360 합성 영상을
     디코딩하며 검사를 통과했습니다. 이 검사는
     브라우저 저장 경계이며 OS 보안 저장소나 장치 등록 완료 증거가 아닙니다.
 
