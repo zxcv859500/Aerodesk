@@ -110,6 +110,24 @@ GitHub Actions PR run [47816603168](https://github.com/zxcv859500/Aerodesk/actio
 통과했습니다. 세 플랫폼 검증은 Go·브라우저 테스트와 합성 영상의 직접/TURN 경로를 확인하며,
 실제 Mac 캡처 권한·하드웨어 인코딩·외부 네트워크 시험의 증거로 사용하지 않습니다.
 
+### AD-006 Cloud signaling 중단 시 입력 해제 (2026-12-07)
+
+Cloud Linux의 `scripts/e2e.mjs`에서 연결을 수동 복구한 뒤 제어 모드를 켜고 `KeyB` keydown을
+host가 받는 것을 확인했습니다. keyup 전 viewer의 signaling WebSocket을 닫고, 시험용 telemetry ID로
+viewer가 열린 data channel에서 보낸 명시적 `release`와 host teardown이 생성한 `release`를 구분했습니다.
+직접 `host/host` 및 강제 TURN `relay/relay` 양쪽에서 viewer의 명시적 release는 host의 peer teardown
+전에 도착하지 않았습니다. host가 peer를 닫으며 별도로 내보낸 untagged `release`는 관찰됐고,
+viewer는 자동 재인증·새 peer 영상 및 제어 해제를 마쳤습니다. 직접 `npm run test:e2e`는 70개,
+강제 TURN `E2E_TURN=1 npm run test:e2e`는 72개의 합성 640×360 프레임을 디코딩했습니다.
+두 경로 모두 재접속한 peer의 영상 복구 프레임 5개를 받았고, `npm --prefix web test` 12/12가
+통과했습니다.
+
+이는 로컬 signaling 종료 fault injection과 synthetic video입니다. host peer teardown이 프로토콜 수준
+`release`를 발생시키는 것만 확인하며, viewer의 명시적 release 메시지가 종료 경합에서 전달되지는
+않았습니다. macOS native `CGEvent`가 실제 눌린 OS 키를 해제하는지, 물리 입력 장치, 실제 네트워크
+전환, 장시간 자원 누적, 12시간 TURN 자격 증명 만료, 시스템 잠자기·화면 분리는 검증하지 않습니다.
+AD-006은 외부 환경 시험을 대기합니다.
+
 ### AD-009 로컬 TURN/TLS 구성 (2026-12-07)
 
 `./scripts/test-turn-tls.sh`와 `AERODESK_TEST_TURN_TLS_PORT=443 ./scripts/test-turn-tls.sh`가

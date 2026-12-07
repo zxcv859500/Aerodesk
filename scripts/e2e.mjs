@@ -306,6 +306,7 @@ try {
       });
       const Original = window.RTCPeerConnection;
       window.__testPeers = [];
+      window.__testChannels = [];
       window.__testStates = [];
       window.__testCandidates = [];
       window.RTCPeerConnection = new Proxy(Original, {
@@ -314,6 +315,12 @@ try {
           if (forceTURN) config.iceTransportPolicy = "relay";
           const pc = new target(config);
           window.__testPeers.push(pc);
+          const createDataChannel = pc.createDataChannel.bind(pc);
+          pc.createDataChannel = (...channelArgs) => {
+            const channel = createDataChannel(...channelArgs);
+            window.__testChannels.push(channel);
+            return channel;
+          };
           pc.addEventListener("icecandidate", (event) => {
             if (event.candidate)
               window.__testCandidates.push({
@@ -637,6 +644,49 @@ try {
   const hostReadyBeforeRecovery = events.filter(
     (event) => event.type === "status" && event.state === "ready",
   ).length;
+  const controlToggle = page.locator("#control-toggle");
+  if (!(await controlToggle.isChecked())) await controlToggle.check();
+  await video.click();
+  const inputEventsBeforeRecovery = events.length;
+  await page.keyboard.down("b");
+  await until(
+    () =>
+      events.slice(inputEventsBeforeRecovery).some(
+        (event) =>
+          event.type === "key" &&
+          event.code === "KeyB" &&
+          event.action === "down",
+      ),
+    "host receives a held key before signaling interruption",
+  );
+  const releaseProbeID = 987654321;
+  await page.evaluate((telemetryId) => {
+    const channel = window.__testChannels.at(-1);
+    if (!channel || channel.readyState !== "open")
+      throw new Error("active control data channel was not found");
+    const originalSend = channel.send;
+    const send = originalSend.bind(channel);
+    const probe = { telemetryId, patched: false, tagged: false };
+    window.__testReleaseProbe = probe;
+    let marked = false;
+    const wrappedSend = (payload) => {
+      if (!marked && typeof payload === "string") {
+        const message = JSON.parse(payload);
+        if (message.type === "release") {
+          message.telemetryId = telemetryId;
+          marked = true;
+          const result = send(JSON.stringify(message));
+          probe.tagged = true;
+          probe.readyStateAtSend = channel.readyState;
+          return result;
+        }
+      }
+      return send(payload);
+    };
+    channel.send = wrappedSend;
+    probe.patched = channel.send === wrappedSend && channel.send !== originalSend;
+  }, releaseProbeID);
+  const recoveryEventStart = events.length;
   const turnCredentialsBeforeRecovery = turnCredentialFingerprints.length;
   const previousTurnCredential = turnCredentialFingerprints.at(-1);
   await page.evaluate(() => {
@@ -650,11 +700,32 @@ try {
     null,
     { timeout: 5000 },
   );
+  await page.waitForFunction(
+    () => window.__testReleaseProbe?.tagged === true,
+    null,
+    { timeout: 5000 },
+  );
+  const releaseProbe = await page.evaluate(() => window.__testReleaseProbe);
+  assert.equal(releaseProbe.readyStateAtSend, "open");
   await until(
     () =>
       events.filter((event) => event.type === "status" && event.state === "ready")
         .length > hostReadyBeforeRecovery,
     "host releases the interrupted signaling session",
+  );
+  await until(
+    () =>
+      events.some(
+        (event, index) =>
+          index >= recoveryEventStart &&
+          event.type === "release" &&
+          event.telemetryId === undefined,
+      ),
+    "host teardown releases input after signaling interruption",
+  );
+  const viewerReleaseDelivered = events.some(
+    (event) =>
+      event.type === "release" && event.telemetryId === releaseProbeID,
   );
   await page.waitForFunction(
     (previousPeers) =>
@@ -670,6 +741,12 @@ try {
       events.filter((event) => event.type === "status" && event.state === "connected")
         .length > hostConnectionsBeforeRecovery,
     "host renegotiates after viewer signaling recovery",
+  );
+  await page.keyboard.up("b");
+  assert.equal(
+    await controlToggle.isChecked(),
+    false,
+    "remote control is disabled after signaling recovery",
   );
   let turnCredentialsRefreshed = null;
   if (forceTURN) {
@@ -841,6 +918,7 @@ try {
         path: forceTURN ? "forced local TURN relay" : "direct local connection",
         candidate,
         automaticRecovery: true,
+        viewerReleaseDelivered,
         turnCredentialsRefreshed,
         recoveryFrames,
         relayRestartFrames,
@@ -857,6 +935,7 @@ try {
           "release on blur",
           "disconnect/reconnect",
           "automatic recovery after viewer signaling socket closes",
+          "host teardown releases held input; viewer message delivery tracked separately",
           "host re-authentication after local relay process restart",
           ...(forceTURN
             ? ["viewer recovery after local TURN fixture restart"]
@@ -889,6 +968,7 @@ try {
           ice: pc?.iceConnectionState,
           transitions: window.__testStates,
           candidates: window.__testCandidates,
+          releaseProbe: window.__testReleaseProbe,
           inbound: stats
             .filter((s) => s.type === "inbound-rtp")
             .map((s) => ({
