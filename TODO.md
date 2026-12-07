@@ -380,6 +380,7 @@ AD-001의 Mac 전용 동작과 AD-013의 외부 실측은 실제 기기·외부 
     run [47816603168](https://github.com/zxcv859500/Aerodesk/actions/runs/47816603168)의
     Linux·Windows·macOS job이 모두 성공했습니다. PR은 squash merge commit
     `6d92fc3ad2a631181dc19ca650f96d3e88e9be1b`로 병합됐고 `origin/main`에서 같은 SHA를 확인했습니다.
+  - 후속 PR [#71](https://github.com/zxcv859500/Aerodesk/pull/71) merge 기록: head `4954e6d31a63cccf3b248b7eaff576552649652f`의 [독립 리뷰](https://github.com/zxcv859500/Aerodesk/pull/71#pullrequestreview-6228352456)는 두 변경 파일과 만료 거부 판정을 검토해 발견 사항 없음으로 기록했습니다. `bash -n scripts/test-turn-tls.sh`와 Docker coturn TLS/유효 할당/만료 거부/TEST-NET peer 시험이 로컬에서 통과했고, 같은 시험을 두 차례 실행했습니다. Actions run/status와 필수 체크는 보고되지 않았으며 로컬 결과만 사용했습니다. PR은 squash merge commit `501e679bf572d51f2480d5d95761cfde08e0d548`로 병합됐고 `origin/main`에서 같은 SHA를 확인했습니다. 실제 12시간 만료, 브라우저 자동 갱신, 외부망과 실기기 검증은 계속 미완료입니다.
 - [ ] **AD-016 · 동적 해상도·다중 디스플레이 — 범위 미확정**
   - RDP의 다중 모니터·동적 해상도와 현재 단일 선택 디스플레이를 비교했습니다.
     Mac 캡처·브라우저 레이아웃·프로토콜 변경 범위를 결정한 뒤 별도 작업으로 나눕니다.
