@@ -499,6 +499,33 @@ AD-001의 Mac 전용 동작과 AD-013의 외부 실측은 실제 기기·외부 
     `6399fb2711d0b1ebffde967d8a188eb048d002da`로 병합되었고 `origin/main`에서
     같은 merge commit을 확인했습니다.
 
+- [x] **AD-010 · PC 목록·연결 정보 저장 범위 결정 — 완료 (설계 결정만)**
+  - 결정: 브라우저 viewer의 PC 목록과 room/token은 탭 메모리에만 둡니다. 새로고침·탭
+    종료 뒤에는 다시 입력하며, bearer 자격 증명은 브라우저 영구 저장소에 기록하지 않습니다.
+    viewer에는 OS 보안 저장소 bridge가 없고, 같은 출처의 JavaScript가 브라우저 저장소의
+    bearer 값을 읽을 수 있기 때문입니다.
+  - 등록 흐름: 현재는 host가 만든 세션 링크를 수동 입력합니다. 앞으로 native client는
+    짧은 만료·1회 사용 pairing code와 host 승인으로 장치 키를 등록하고, 명시적 취소를
+    제공합니다. native 개인키는 macOS Keychain/Windows CNG·자격 증명 저장소에 두고 서버에는
+    공개키·장치 ID·소유 관계·presence·취소 상태만 저장합니다. 계정 소유권과 동기화는 AD-011에서 정합니다.
+  - 완료 기준과 범위: [네이티브 클라이언트 아키텍처](docs/native-client-architecture.md)의
+    AD-010 저장 결정입니다. 이는 브라우저 목록의 영구 저장, native 앱, OS 보안 저장소,
+    계정이나 pairing API가 구현되었다는 뜻이 아닙니다. 그 구현은 AD-027에 분리했습니다.
+  - 가상 확인: `scripts/e2e.mjs`가 browser에서 PC entry를 추가한 뒤 localStorage,
+    sessionStorage, IndexedDB, Cache Storage에 기록되지 않는지 확인하고, reload 후 목록이
+    비는지와 credential 입력란이 닫을 때 지워지는지 검사합니다. 직접 경로 `host/host`와
+    강제 TURN 경로 `relay/relay` E2E에서 각각 640×360 합성 영상 61프레임을 디코딩하며
+    이 검사가 통과했습니다. 이 검사는 브라우저 저장 경계이며 OS 보안 저장소나 장치 등록
+    완료 증거가 아닙니다.
+
+- [ ] **AD-027 · Native PC 디렉터리와 OS 보안 자격 증명 — 대기**
+  - 선행: AD-011의 계정/소유권 범위 결정, native client transport와 서비스 API 구현 계획.
+  - 범위: persistent PC/device list, 1회 pairing 승인·취소, OS Keychain/Windows CNG·자격 증명 저장소에
+    장치 개인키 저장, 서비스의 공개키 디렉터리와 presence를 구현합니다. browser bearer
+    session token을 장기 저장하지 않습니다.
+  - 검증: 저장·취소·오래된 pairing 거부의 단위/통합 테스트와 Windows/macOS CI를 추가합니다.
+    실제 OS credential store, 두 기기 간 pairing 및 취소는 해당 플랫폼 장비에서 별도로 검증합니다.
+
 ## 선택 항목 — 우선순위·범위 미확정
 
 - [ ] **AD-020 · 텍스트 클립보드 양방향 전달 — 외부 환경 필요**
@@ -553,8 +580,6 @@ AD-001의 Mac 전용 동작과 AD-013의 외부 실측은 실제 기기·외부 
     `d95f1e898d3a2d27ac5134edfa9b42138929e4bc`로 병합됐고 같은 SHA를 `origin/main`에서 확인했습니다.
   - 미완료: 로컬 5349 시험은 공인 인증서, 외부 TCP 443 접근성, L4 분기, 제한망 클라이언트,
     인증서 자동 갱신을 검증하지 않았습니다. 별도 공인 서버/IP 또는 L4 분기와 실제 제한망이 필요합니다.
-- [ ] **AD-010 · PC 목록·설정 저장:** 현재 탭 메모리만 사용하는 연결 정보의 저장 범위,
-  자격 증명 보관 방식과 기기 등록 흐름을 정합니다.
 - [ ] **AD-011 · 인증 기능 확장:** 공유 링크 외 장치 인증·페어링·계정 지원이 필요한지 결정합니다.
 - [ ] **AD-012 · 부가 기능:** 오디오, 클립보드, 파일 전송, 무인 접속, 다중 화면의
   필요성과 순서를 정한 뒤 각각 별도 작업으로 나눕니다.

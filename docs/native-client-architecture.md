@@ -68,6 +68,33 @@ Session
 화면과 수명주기를 가져야 합니다. 목록에 보인다는 것을 세션 연결 가능 또는
 화면 캡처 가능의 증거로 취급하지 않습니다.
 
+#### AD-010 저장 범위 결정
+
+현재 브라우저 viewer는 PC 이름, room/token, TURN 전용 설정을 탭 메모리에만
+둡니다. 새로고침이나 탭 종료 후에는 목록을 다시 만들어야 합니다. 연결 키
+입력란은 편집창을 닫을 때 비우며, localStorage·sessionStorage·IndexedDB·Cache
+Storage에는 자격 증명이나 PC 목록을 기록하지 않습니다.
+
+브라우저 viewer에서는 이 임시 저장 경계를 유지합니다. room/token은 공유 중인
+세션에 접근하는 bearer 자격 증명이고, 같은 출처의 JavaScript는 브라우저 저장소에
+있는 값을 읽을 수 있습니다. 현 viewer에는 OS Keychain 또는 Windows Credential
+Manager에 비밀을 맡기는 native bridge가 없으므로, bearer 자격 증명을 브라우저에
+영구 저장하지 않습니다. 브라우저 새로고침 후 다시 연결하려면 호스트에서 새 링크를
+받거나 현재 공유 링크를 다시 입력해야 합니다.
+
+전용 native client의 등록된 PC 목록은 OS 사용자별로 유지하는 장치 디렉터리로
+정합니다. 표시 이름·플랫폼·마지막 상태는 계정/서버 디렉터리에서 제공하되, 계정
+소유권과 동기화 범위는 AD-011에서 정합니다. 각 native client와 host의 개인키는
+각각 macOS Keychain 또는 Windows CNG/자격 증명 저장소에 저장합니다. 서버에는
+장치 ID, 공개키, 소유 관계, presence 및 취소 상태만 두고 개인키와 room/token을
+저장하지 않습니다.
+
+현재 등록은 호스트가 만든 세션 링크를 사용자가 수동으로 붙여넣는 방식입니다.
+미래 native 등록은 만료가 짧고 한 번만 쓸 수 있는 pairing code와 host의 명시적
+승인으로 장치 키를 등록하며, 등록 취소도 제공해야 합니다. 이 결정은 저장 정책과
+흐름의 범위만 확정합니다. 영구 PC 목록, OS 보안 저장소 연동, 계정, pairing UI와
+등록 API는 [AD-027](../TODO.md) 구현 작업에 남깁니다.
+
 ### 2. 인증과 페어링
 
 현재 host 인증은 relay의 단일 `AERODESK_HOST_KEY`, viewer 인증은 링크에 담긴

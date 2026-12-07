@@ -312,6 +312,37 @@ try {
     },
     { forceTURN },
   );
+  const storagePage = await context.newPage();
+  const storagePageErrors = [];
+  storagePage.on("pageerror", (error) => storagePageErrors.push(error.message));
+  await storagePage.goto(base);
+  await storagePage.locator("#add-pc").click();
+  await storagePage.locator("#pc-name").fill("Virtual Test Mac");
+  await storagePage.locator("#manual-fields summary").click();
+  await storagePage.locator("#room").fill("a".repeat(32));
+  await storagePage.locator("#token").fill("b".repeat(64));
+  await storagePage.locator("#save-pc").click();
+  assert.equal(await storagePage.locator(".pc-card").count(), 1);
+  assert.deepEqual(await storagePage.evaluate(async () => ({
+    localStorage: Object.keys(localStorage),
+    sessionStorage: Object.keys(sessionStorage),
+    indexedDB: (await indexedDB.databases()).map((database) => database.name),
+    caches: await caches.keys(),
+  })), {
+    localStorage: [],
+    sessionStorage: [],
+    indexedDB: [],
+    caches: [],
+  });
+  assert.equal(await storagePage.locator("#room").inputValue(), "");
+  assert.equal(await storagePage.locator("#token").inputValue(), "");
+  await storagePage.reload();
+  assert.equal(await storagePage.locator(".pc-card").count(), 0);
+  assert.equal(await storagePage.locator("#pc-count").textContent(), "0");
+  assert.deepEqual(storagePageErrors, []);
+  await storagePage.close();
+  console.log("Browser PC entries stay in tab memory and never enter browser storage.");
+
   const page = await context.newPage();
   testPage = page;
   page.on("websocket", (socket) => {
