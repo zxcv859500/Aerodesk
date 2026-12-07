@@ -34,12 +34,8 @@ export function setBoundedMapEntry(map, key, value, maxEntries) {
 
 export function summarizeTelemetry(events) {
   const values = events.filter((event) => Number.isFinite(event.valueMs)).map((event) => event.valueMs);
-  if (!values.length) return { samples: 0, medianMs: null, p95Ms: null };
+  if (!values.length) return { samples: 0, p50Ms: null, p95Ms: null };
   values.sort((a, b) => a - b);
-  const middle = Math.floor(values.length / 2);
-  const medianMs = values.length % 2
-    ? values[middle]
-    : (values[middle - 1] + values[middle]) / 2;
-  const p95Ms = values[Math.ceil(values.length * 0.95) - 1];
-  return { samples: values.length, medianMs, p95Ms };
+  const percentile = (ratio) => values[Math.ceil(values.length * ratio) - 1];
+  return { samples: values.length, p50Ms: percentile(0.5), p95Ms: percentile(0.95) };
 }

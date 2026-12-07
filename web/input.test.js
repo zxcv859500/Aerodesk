@@ -115,7 +115,7 @@ test('keeps viewer telemetry monotonic and summarizes measured samples', () => {
   const snapshot = telemetry.snapshot();
   assert.equal(snapshot.schema, 1);
   assert.deepEqual(snapshot.events.map((event) => event.atMs), [100, 120, 180]);
-  assert.deepEqual(summarizeTelemetry(snapshot.events), { samples: 2, medianMs: 40, p95Ms: 60 });
+  assert.deepEqual(summarizeTelemetry(snapshot.events), { samples: 2, p50Ms: 20, p95Ms: 60 });
 });
 
 test('evicts the oldest pending telemetry correlation when its map reaches the limit', () => {
@@ -152,7 +152,7 @@ test('bounds long-session telemetry and summarizes the retained window', () => {
   );
   assert.deepEqual(summarizeTelemetry(events), {
     samples: 10_000,
-    medianMs: 5_020.5,
+    p50Ms: 5_020,
     p95Ms: 9_520,
   });
 });
