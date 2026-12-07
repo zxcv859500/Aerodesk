@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { calculateMetrics, isSupportedKeyCode, keyReleaseEvent, mapPointer, normalizeWheel, parseSessionLink, validateClipboardText, validateSession } from './input.js';
 import { recoveryDecision, shouldRetryRelayError } from './recovery.js';
-import { createTelemetry, summarizeTelemetry } from './telemetry.js';
+import { createTelemetry, setBoundedMapEntry, summarizeTelemetry } from './telemetry.js';
 
 test('supports only keys understood by both host protocol and native Mac input', () => {
   const protocol = readFileSync(new URL('../internal/protocol/input.go', import.meta.url), 'utf8');
@@ -115,7 +115,19 @@ test('keeps viewer telemetry monotonic and summarizes measured samples', () => {
   const snapshot = telemetry.snapshot();
   assert.equal(snapshot.schema, 1);
   assert.deepEqual(snapshot.events.map((event) => event.atMs), [100, 120, 180]);
-  assert.deepEqual(summarizeTelemetry(snapshot.events), { samples: 2, medianMs: 20, p95Ms: 20 });
+  assert.deepEqual(summarizeTelemetry(snapshot.events), { samples: 2, medianMs: 40, p95Ms: 60 });
+});
+
+test('evicts the oldest pending telemetry correlation when its map reaches the limit', () => {
+  const pending = new Map();
+  setBoundedMapEntry(pending, 1, 10, 2);
+  setBoundedMapEntry(pending, 2, 20, 2);
+  setBoundedMapEntry(pending, 1, 11, 2);
+  assert.deepEqual([...pending], [[1, 11], [2, 20]]);
+
+  setBoundedMapEntry(pending, 3, 30, 2);
+  assert.deepEqual([...pending], [[2, 20], [3, 30]]);
+  assert.throws(() => setBoundedMapEntry(pending, 4, 40, 0), /positive integer limit/);
 });
 
 test('bounds long-session telemetry and summarizes the retained window', () => {
@@ -140,7 +152,7 @@ test('bounds long-session telemetry and summarizes the retained window', () => {
   );
   assert.deepEqual(summarizeTelemetry(events), {
     samples: 10_000,
-    medianMs: 5_020,
+    medianMs: 5_020.5,
     p95Ms: 9_520,
   });
 });
