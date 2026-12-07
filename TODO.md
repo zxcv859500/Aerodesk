@@ -541,13 +541,26 @@ AD-001의 Mac 전용 동작과 AD-013의 외부 실측은 실제 기기·외부 
     통과해 run의 최종 Linux·Windows·macOS job은 모두 성공했습니다. 첫 시도에서 드러난
     동기화 race는 AD-028에서 보완합니다.
 
-- [ ] **AD-028 · 브라우저 credential clear E2E 동기화 — 대기**
+- [x] **AD-028 · 브라우저 credential clear E2E 동기화 — 완료**
   - 발견: macOS forced-TURN E2E에서 `#save-pc` 클릭 직후 입력 clear를 즉시 읽어
     dialog의 비동기 `close` 핸들러보다 앞서 실행될 수 있습니다. 테스트가 clear 완료를 기다리도록
     동기화해 transient race를 제거합니다.
   - 완료 기준: 수동 credential과 session-link 입력 clear를 명시적으로 기다리는 검사로 바꾸고,
     Cloud Linux direct 및 forced-TURN E2E를 반복 실행합니다. PR Actions의 Linux·Windows·macOS
     합성 경로도 통과해야 합니다. 이는 실기기 입력, OS 보안 저장소 또는 외부망 검증이 아닙니다.
+  - Cloud Linux 가상 검증 (2026-12-07): Go 1.27 Docker에서 `go vet ./...`,
+    `go test -race ./...`, engine·TURN fixture 빌드가 통과했습니다. `npm --prefix web test`
+    11/11, `node --check scripts/e2e.mjs`, direct `npm run test:e2e` 2회,
+    `E2E_TURN=1 npm run test:e2e` 2회, `scripts/test-turn-tls.sh`가 모두 통과했습니다.
+    E2E는 합성 H.264와 로컬 relay를 사용하며 Mac 캡처나 외부 peer를 검증하지 않습니다.
+  - PR Actions 검증: head `b95401e1302462d36c162100be533c85bbf99c1a`의 독립 리뷰
+    ([코멘트](https://github.com/zxcv859500/Aerodesk/pull/69#issuecomment-7492842808))에서
+    실행 가능한 발견 사항이 없었습니다. PR-triggered run
+    [47895514867](https://github.com/zxcv859500/Aerodesk/actions/runs/47895514867)과
+    같은 head의 push-triggered run
+    [47895451862](https://github.com/zxcv859500/Aerodesk/actions/runs/47895451862)에서
+    Linux·Windows·macOS job이 모두 성공했습니다. 합성 경로 검증 완료이며, 실기기 입력,
+    OS 보안 저장소, Mac 화면 캡처와 외부 peer 검증은 이 작업의 완료 범위에 포함되지 않습니다.
   - 병합 근거: 문서 후속 PR [#48](https://github.com/zxcv859500/Aerodesk/pull/48)의 head
     `afdae65f326e2ec66c067194622ccc367000a14d`에서 독립 리뷰([코멘트](https://github.com/zxcv859500/Aerodesk/pull/48#issuecomment-7484740567))는
     PR #47 merge 기록과 AD-028 설명에 추가 발견 사항이 없다고 확인했습니다. GitHub Actions
