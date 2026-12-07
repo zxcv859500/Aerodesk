@@ -147,6 +147,14 @@ UI는 Microsoft Remote Desktop처럼 PC 목록과 원격 세션을 분리하는 
     남았지만, 뷰어 연결 후 `원격 사용자 연결됨`으로 바뀌었습니다. 별도 로컬 Go 호스트 클라이언트는
     같은 릴레이에서 `ready` 이벤트를 받았습니다. 대기 상태 표시가 지연되는 원인은 아직 확정하지
     않았습니다.
+  - 패널 끄기 중 영상 검증 (2026-12-07): M2 MacBook Air에서 일반 Chrome 뷰어는 macOS
+    Video Wake Lock을 요청해 패널을 바로 다시 켰으므로 그 시도는 유효한 절전 시험으로 보지
+    않았습니다. 이후 headless 로컬 뷰어로 다시 연결하고 `pmset displaysleepnow`를 실행해
+    내장 패널이 꺼진 상태를 약 63초 유지했습니다. 패널이 꺼진 동안 AeroDesk 공유 프로세스와
+    `PreventUserIdleSystemSleep` assertion, viewer 연결 상태는 유지됐지만 호스트 캡처 로그와
+    실제 viewer 프레임 수신은 멈췄습니다. 화면을 깨우자 연결을 새로 맺지 않고 캡처 로그와 프레임
+    수신이 재개됐습니다. 패널이 물리적으로 연결된 채 꺼진 시험이므로 분리·미연결 디스플레이,
+    덮개 닫기 또는 전원만 켜진 무디스플레이 요구사항을 충족하지 않습니다.
   - 로컬 회귀: `./scripts/build-macos.sh`, `codesign --verify --deep --strict
     dist/AeroDesk.app`, `go test -race ./...`, `go vet ./...`, `npm --prefix web test`
     (11/11), 직접 `npm run test:e2e`, 강제 로컬 TURN `E2E_TURN=1 npm run test:e2e`,
@@ -168,9 +176,9 @@ UI는 Microsoft Remote Desktop처럼 PC 목록과 원격 세션을 분리하는 
   - 미완료: 정지 화면의 첫 프레임·뷰어 재연결, 외장 화면·Retina 배율, 화면이 연결되지 않은
     MacBook의 가상 화면, 실제 시스템 잠자기 및 덮개를 닫았을 때의 동작은 확인하지 않았습니다.
     현재 코드는 시작할 때 `SCShareableContent`의 디스플레이가 비어 있으면 중단하며 가상
-    디스플레이를 만들지 않습니다. 공유 중 패널 절전은 재연결을 시도하지만, 패널이 꺼진 동안
-    실제 영상 전송은 시험하지 않았습니다. 따라서 디스플레이 없는 MacBook은 아직 지원되지
-    않습니다. CI 빌드는 이 실기기 검증을 대체하지 않습니다.
+    디스플레이를 만들지 않습니다. 2026-12-07 패널 끄기 시험에서 실제 영상 전송은 패널이 꺼진
+    동안 멈췄다가 화면을 깨우면 재개됐습니다. 패널이 물리적으로 연결된 상태의 결과이므로
+    디스플레이 없는 MacBook은 아직 지원되지 않습니다. CI 빌드는 이 실기기 검증을 대체하지 않습니다.
   - 상세 결과: [Mac 실기 캡처·인코더 검증](docs/validation.md).
 
 - [ ] **AD-002 · 원격 입력과 제어 해제 — 외부 환경 필요**

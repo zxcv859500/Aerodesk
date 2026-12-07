@@ -236,6 +236,26 @@ M2 Mac14,2·macOS 27.2.1에서 `dist/AeroDesk.app` (bundle ID
 내장 디스플레이가 온라인인 Mac의 로컬 루프백 시험이며, 디스플레이가 연결되지 않았거나
 패널이 꺼진 상태의 영상 수신은 검증하지 않습니다.
 
+#### 2026-12-07 패널 절전 중 스트림 동작
+
+M2 MacBook Air에서 일반 Chrome 뷰어를 열어 둔 채 `pmset displaysleepnow`를 실행한 첫 시도는
+Chrome의 macOS `NoDisplaySleepAssertion` (`Video Wake Lock`)이 약 1초 만에 패널을 다시 켜서
+유효한 패널 꺼짐 구간을 만들지 못했습니다. 이 결과를 스트림 복구 통과로 사용하지 않았습니다.
+
+이후 viewer를 headless Chrome으로 실행해 동일한 로컬 AeroDesk 공유에 연결했습니다. 2026-12-07
+09:52:16 +0900에 패널을 끄고 09:53:19에 `caffeinate -u -t 1`로 깨워 약 63초 동안 꺼진 상태를
+유지했습니다. 패널이 꺼진 동안 AeroDesk 프로세스, viewer의 연결 상태 및
+`PreventUserIdleSystemSleep` assertion은 유지됐습니다. 다만 viewer의 실제 프레임 카운터는
+3,867에서 멈췄고 Swift 호스트의 256 표본 `host-frame-timing` 로그도 패널이 꺼지기 직전부터
+중단됐습니다. 화면을 깨운 뒤 연결을 새로 맺지 않은 상태에서 호스트 로그와 영상 프레임이 다시
+증가했습니다. 이 시험은 공유 세션과 연결이 살아 있어도 디스플레이가 꺼지면 캡처·전송할 새 화면
+프레임이 나오지 않음을 보이며, 패널이 다시 켜졌을 때 자동 복구됨을 보입니다.
+
+시험 대상은 물리적으로 연결된 내장 Liquid Retina 패널을 꺼 둔 MacBook이었습니다. 내장 패널을
+분리하거나 외부 모니터 없이 디스플레이가 열거되지 않는 상태, 덮개를 닫은 상태, 실제 시스템
+잠자기를 시험하지 않았습니다. 따라서 이 결과는 전원만 켜진 무디스플레이 MacBook 지원을
+입증하지 않으며 현재 핵심 요구사항은 미완료입니다.
+
 Apple은 `PreventUserIdleDisplaySleep`이 유휴 시간에 따른 화면 끄기를 막는 assertion이며,
 이미 꺼진 화면이나 덮개를 닫은 휴대용 Mac을 켜는 기능은 아니라고 설명합니다. 따라서 기존
 `PreventUserIdleSystemSleep` assertion이나 화면 절전 방지 assertion을 디스플레이 없는 작동의
