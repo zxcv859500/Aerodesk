@@ -403,6 +403,13 @@ UI는 Microsoft Remote Desktop처럼 PC 목록과 원격 세션을 분리하는 
   - 미완료 후속: 실제 장치 identity/pairing, native signaling/client transport,
     Windows/macOS 전용 앱, 외부망·권한·입력·성능 검증은 별도 작업으로 생성해
     각각 독립 PR에서 완료해야 합니다.
+  - 병합 근거: PR [#32](https://github.com/zxcv859500/Aerodesk/pull/32)의 최신
+    head `d4d829ed33735a34c5ff0f40910a8df6084169d6`에서 독립 리뷰 재리뷰 결과
+    발견 사항 없음을 확인했고, GitHub Actions run
+    [47775720690](https://github.com/zxcv859500/Aerodesk/actions/runs/47775720690)의
+    Linux·Windows·macOS job이 모두 성공했습니다. PR은
+    `6399fb2711d0b1ebffde967d8a188eb048d002da`로 병합되었고 `origin/main`에서
+    같은 merge commit을 확인했습니다.
 
 ## 선택 항목 — 우선순위·범위 미확정
 
