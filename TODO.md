@@ -366,14 +366,23 @@ AD-001의 Mac 전용 동작과 AD-013의 외부 실측은 실제 기기·외부 
     relay 재기동 뒤 새 peer에서 inbound RTP 영상 프레임 5개 이상이 디코딩되는 것도 확인했습니다.
     `web/input.test.js` 11/11,
     Docker Go race 전체와 vet도 통과했습니다.
+  - Cloud TURN fixture 재기동 검증 (2026-12-07): `scripts/e2e.mjs`가 활성 forced-TURN 영상 연결 중
+    Pion 로컬 TURN 프로세스를 종료하고 동일 IPv4 loopback UDP 포트에서 재기동했습니다. viewer가
+    자동 recovery·새 signaling 인증·host 재협상을 마치고 새로운 TURN credential fingerprint,
+    `relay/relay` 후보와 영상을 회복했으며 새 peer의 inbound RTP 프레임 5개를 확인했습니다.
+    직접 E2E는 72프레임, 강제 TURN은 반복 실행에서 72·73프레임을 디코딩했습니다.
+    `npm --prefix web test` 12/12, Docker `go test -race ./...`, `go vet ./...`, 두 실행 파일 빌드가
+    통과했습니다. Cloud 컨테이너 빌드는 Git VCS metadata 오류 때문에 `-buildvcs=false`를 지정했습니다.
+    이는 Pion 기반 loopback fixture 재기동이며 운영 coturn 장애, 실제 12시간 만료 또는 무중단 credential
+    갱신을 검증하지 않습니다.
   - Cloud 만료 검증 (2026-12-07): `scripts/test-turn-tls.sh`에서 network-none coturn
     컨테이너에 유효 TURN REST 자격 증명으로 할당한 뒤, 만료 timestamp를 현재보다 한 시간
     이전으로 만든 자격 증명은 TLS 연결 후 coturn이 만료 오류를 기록하고 allocation을 거부하는
     것을 확인했습니다. 이는 만료 거부 경로의 가속 가상 시험이며 실제 12시간 경과, 브라우저의
     자동 갱신, 외부 relay 장애를 검증하지 않습니다.
-  - 미완료: 브라우저가 닫은 WebSocket은 실제 네트워크 단절이 아니며, relay 재기동은 로컬 시험이고
-    TURN 프로세스는 계속 실행했습니다. 실제 네트워크 전환, 운영 relay/TURN 장애·재시작, 12시간
-    자격 증명 실제 만료 전후는 확인하지 않았으며 AD-004/AD-006 환경이 필요합니다.
+  - 미완료: viewer의 WebSocket 종료와 relay 및 Pion TURN fixture 재기동은 로컬 fault injection입니다.
+    실제 네트워크 전환, 운영 relay/coturn 장애·재시작, 12시간 자격 증명 만료 전후와 무중단 갱신은
+    확인하지 않았으며 AD-004/AD-006 환경이 필요합니다.
   - 병합 근거: PR [#42](https://github.com/zxcv859500/Aerodesk/pull/42)의 최종 head
     `35a705ad4a00235adbbacc0c6210dfc0350be94e`를 같은 독립 리뷰어가 재검토해 처음 발견한
     복구 영상 프레임 확인 문제의 해결과 남은 실행 가능 지적 없음을 확인했습니다. GitHub Actions

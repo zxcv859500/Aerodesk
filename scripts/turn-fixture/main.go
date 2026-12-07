@@ -6,6 +6,7 @@ import (
 	"crypto/sha1"
 	"encoding/base64"
 	"encoding/json"
+	"flag"
 	"fmt"
 	"net"
 	"os"
@@ -19,12 +20,24 @@ import (
 )
 
 func main() {
+	listen := flag.String("listen", "127.0.0.1:0", "loopback UDP listen address")
+	flag.Parse()
 	secret := os.Getenv("AERODESK_TURN_SECRET")
 	if len(secret) < 32 {
 		fmt.Fprintln(os.Stderr, "test TURN secret must be at least 32 characters")
 		os.Exit(1)
 	}
-	listener, err := net.ListenPacket("udp4", "127.0.0.1:0")
+	host, _, err := net.SplitHostPort(*listen)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "test TURN listener must use a loopback UDP address")
+		os.Exit(1)
+	}
+	address := net.ParseIP(host)
+	if address == nil || !address.IsLoopback() || address.To4() == nil {
+		fmt.Fprintln(os.Stderr, "test TURN listener must use an IPv4 loopback address")
+		os.Exit(1)
+	}
+	listener, err := net.ListenPacket("udp4", *listen)
 	if err != nil {
 		panic(err)
 	}
