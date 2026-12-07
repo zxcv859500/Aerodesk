@@ -106,3 +106,30 @@ test('keeps viewer telemetry monotonic and summarizes measured samples', () => {
   assert.deepEqual(snapshot.events.map((event) => event.atMs), [100, 120, 180]);
   assert.deepEqual(summarizeTelemetry(snapshot.events), { samples: 2, medianMs: 20, p95Ms: 20 });
 });
+
+test('bounds long-session telemetry and summarizes the retained window', () => {
+  let now = 0;
+  const telemetry = createTelemetry(() => now++);
+  for (let valueMs = 1; valueMs <= 10_020; valueMs++)
+    telemetry.record('input-ack', { valueMs });
+
+  const events = telemetry.snapshot().events;
+  assert.equal(events.length, 10_000);
+  for (const [index, event] of events.entries()) {
+    assert.equal(event.sequence, index + 21);
+    assert.equal(event.atMs, index + 20);
+  }
+  assert.deepEqual(
+    [events[0].sequence, events[0].atMs, events[0].valueMs],
+    [21, 20, 21],
+  );
+  assert.deepEqual(
+    [events.at(-1).sequence, events.at(-1).atMs, events.at(-1).valueMs],
+    [10_020, 10_019, 10_020],
+  );
+  assert.deepEqual(summarizeTelemetry(events), {
+    samples: 10_000,
+    medianMs: 5_020,
+    p95Ms: 9_520,
+  });
+});

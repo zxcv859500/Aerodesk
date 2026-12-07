@@ -122,6 +122,9 @@ AD-001의 Mac 전용 동작과 AD-013의 외부 실측은 실제 기기·외부 
     이는 Go 엔진·릴레이·브라우저의 영상·입력 전달과 수동 재접속을 포함한 가상 소프트웨어
     경로이며 네트워크 장애 자동 복구는 확인하지 않았습니다. ScreenCaptureKit, TCC,
     하드웨어 VideoToolbox, CGEvent 및 물리 디스플레이 동작을 검증하지 않습니다.
+    Cloud Linux 추가 단위 검증에서는 telemetry 이벤트 10,020개를 기록해 10,000개 상한,
+    보존 구간의 순번·시간, p50/p95 요약값을 확인했습니다. 이는 bounded in-memory telemetry
+    계산 검증이며 12시간 실제 세션이나 물리적 입력→표시 지연을 검증하지 않습니다.
     자세한 환경과 경계는 [Cloud Docker 가상 기기 경로](docs/validation.md#cloud-docker-가상-기기-경로-2026-12-07)에
     기록했습니다. 따라서 AD-013 성능 비교와 AD-001 Mac 실기기 기준은 계속 미완료입니다.
   - 병합 근거: PR [#38](https://github.com/zxcv859500/Aerodesk/pull/38)의 최신 head
