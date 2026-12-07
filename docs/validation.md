@@ -118,6 +118,21 @@ TLS handshake, allocation, peer permission 검사를 다시 통과했습니다.
 공인 도메인 인증서, 외부 443/TCP 도달성, 실제 제한망 정책, 인증서 자동 갱신과 외부 peer의
 영상 왕복은 검증하지 않았습니다. AD-009는 미완료이며 실제 제한망·인증서 운영 확인이 남습니다.
 
+### AD-010 브라우저 PC 목록 저장 경계 (2026-12-07)
+
+`scripts/e2e.mjs`가 로컬 viewer에서 수동 room/token, session-link 입력, URL hash 세 경로로
+PC 항목을 추가합니다. localStorage, sessionStorage, IndexedDB, Cache Storage와 cookie jar에
+데이터가 없는지 확인합니다. 저장 대화상자를 닫으면 credential 입력란이 비고, hash와
+브라우저 history에 session credential이 남지 않으며, 페이지 새로고침 뒤 메모리의 PC 항목이
+사라집니다. 이 Playwright 검사는
+현재 브라우저 viewer의 탭 한정 동작을 확인하며 OS Keychain/Credential Manager, persistent
+native PC 목록, 장치 pairing이나 다른 기기와의 동기화를 확인하지 않습니다.
+
+Cloud Linux에서 `npm run test:e2e`와 `E2E_TURN=1 npm run test:e2e`를 각각 실행해
+이 저장 경계 검사를 통과했습니다. 직접 경로와 강제 TURN 경로에서 합성 640×360 영상
+각각 62프레임과 60프레임을 디코딩했습니다. 실제 Mac 화면 캡처나 OS 보안 저장소는
+사용하지 않았습니다.
+
 ## GitHub Actions 운영체제 검증
 
 `.github/workflows/ci.yml`은 다음 runner에서 같은 합성 경로와 운영체제별 빌드를
