@@ -697,6 +697,7 @@ AD-001의 Mac 전용 동작과 AD-013의 외부 실측은 실제 기기·외부 
     race 수정을 뜻하지 않으므로 AD-028은 계속 대기 상태입니다. PR #67은 squash merge commit
     `83ce53ac243fd52dd29c0b0c985f39d3064166e7`로 병합되었고 `origin/main`에서 같은 SHA를 확인했습니다.
 
+  - PR #68 merge 기록: head `e1ce2633dfcfd2742ec16d8a53c6335860ba1c64`의 [독립 리뷰](https://github.com/zxcv859500/Aerodesk/pull/68#issuecomment-7491768675)는 TODO 변경과 PR #67 근거, AD-028 대기 상태에 실행 가능한 발견 사항이 없다고 확인했습니다. PR-triggered run [47888815847](https://github.com/zxcv859500/Aerodesk/actions/runs/47888815847)은 Linux·Windows가 성공했고 macOS 첫 시도는 취소됐습니다. 취소된 macOS 재시도는 병합 시점에 대기 중이었으며, 동일 head의 push run [47888782056](https://github.com/zxcv859500/Aerodesk/actions/runs/47888782056)은 Linux·Windows·macOS 합성 검증 모두 통과했습니다. PR #68은 squash merge commit `cab37e50ff46eb02c77e0e37acd280f4cb208831`로 병합됐고 `origin/main`에서 같은 SHA를 확인했습니다.
 - [ ] **AD-027 · Native PC 디렉터리와 OS 보안 자격 증명 — 대기**
   - 선행: AD-011의 계정/소유권 범위 결정, native client transport와 서비스 API 구현 계획.
   - 범위: persistent PC/device list, 1회 pairing 승인·취소, OS Keychain/Windows CNG·자격 증명 저장소에
