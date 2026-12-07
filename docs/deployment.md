@@ -98,7 +98,15 @@ coturn의 `no-tcp-relay`는 RFC 6062 TCP 릴레이 할당을 끄는 옵션이며
 배포하거나 적절한 L4 분기를 구성하고 `AERODESK_TURN_URLS`에 `turns:` URL을
 추가하세요. 선택적 설정은 `deploy/turn-certs`를 `/etc/coturn/certs`에 마운트하고
 `AERODESK_TURN_TLS_CERT`, `AERODESK_TURN_TLS_KEY`를 설정하는 방식입니다.
-TLS 인증서/개인키의 배포·갱신과 제한망에서의 연결을 별도로 검증해야 합니다.
+기본 `coturn/coturn:4.19.2-r0` 이미지는 `nobody`(UID/GID 65534)로 실행됩니다. 마운트한
+개인키는 이 사용자만 읽을 수 있도록 소유자·그룹과 권한을 맞추고, world-readable 권한은
+사용하지 마세요.
+
+Cloud/Linux 로컬 검증은 `./scripts/test-turn-tls.sh`로 실행합니다. 임시 자체 서명 인증서를
+사용해 외부 네트워크가 없는 Docker 컨테이너 안에서 coturn TLS 인증서 검증, TURN REST HMAC
+할당, 예약된 TEST-NET-1 IPv4 peer permission까지 확인합니다. 공인 인증서·외부 TCP 443·
+인증서 갱신이나 실제 제한망 연결은 검증하지 않습니다. 운영 인증서 배포·갱신과 제한망 시험은
+별도로 남습니다.
 
 ## 운영과 중단
 

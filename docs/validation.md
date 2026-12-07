@@ -99,6 +99,25 @@ GitHub Actions PR run [47816603168](https://github.com/zxcv859500/Aerodesk/actio
 통과했습니다. 세 플랫폼 검증은 Go·브라우저 테스트와 합성 영상의 직접/TURN 경로를 확인하며,
 실제 Mac 캡처 권한·하드웨어 인코딩·외부 네트워크 시험의 증거로 사용하지 않습니다.
 
+### AD-009 로컬 TURN/TLS 구성 (2026-12-07)
+
+`./scripts/test-turn-tls.sh`가 외부 네트워크를 제거한 Docker `--network none`의
+`coturn/coturn:4.19.2-r0`에서 저장소의
+`deploy/turn-entrypoint.sh`를 실행했습니다. 컨테이너 안에서 만든 임시 인증서에 대해
+호스트 이름과 신뢰 검증이 성공했고, `turnutils_uclient`로 TURN REST HMAC 인증 할당과
+TLS를 통한 IPv4 peer permission을 확인했습니다. Peer 주소는 RFC 5737 TEST-NET-1의
+`192.0.2.1`이며 응답을 기대하지 않습니다.
+
+첫 실행은 두 구성을 고쳤습니다. 인증서 경로에 `/`가 포함될 때 기존 `sed` 치환식이 실패해
+TLS server가 시작되지 않았고, `denied-peer-ip=::`는 Coturn 4.19.2에서 IPv4 peer까지
+거부해 403을 반환했습니다. 진단 중 `1.1.1.1`에서 이를 재현했고, 자동 검증은 예약 주소인
+TEST-NET-1 `192.0.2.1`만 사용합니다. 설정 생성은 `printf`로 바꾸고 광역 deny 규칙을 제거한 뒤
+TLS handshake, allocation, peer permission 검사를 다시 통과했습니다.
+
+이것은 외부 네트워크를 차단한 컨테이너 loopback의 5349/TCP를 확인한 가상 시험입니다.
+공인 도메인 인증서, 외부 443/TCP 도달성, 실제 제한망 정책, 인증서 자동 갱신과 외부 peer의
+영상 왕복은 검증하지 않았습니다. AD-009는 미완료이며 실제 제한망·인증서 운영 확인이 남습니다.
+
 ## GitHub Actions 운영체제 검증
 
 `.github/workflows/ci.yml`은 다음 runner에서 같은 합성 경로와 운영체제별 빌드를
