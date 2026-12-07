@@ -50,7 +50,7 @@ exec /etc/coturn/turn-entrypoint.sh
 CONTAINER_SCRIPT
 chmod 755 "$test_dir/start-coturn.sh"
 
-docker_local run --rm --detach --name "$container_name" --network none \
+docker_local run --detach --name "$container_name" --network none \
   --read-only --tmpfs /tmp:size=8m,mode=1777 \
   --cap-drop ALL --cap-add NET_BIND_SERVICE \
   --security-opt no-new-privileges:true \
