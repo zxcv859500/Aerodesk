@@ -365,6 +365,12 @@ AD-001의 Mac 전용 동작과 AD-013의 외부 실측은 실제 기기·외부 
   - 미완료: 브라우저가 닫은 WebSocket은 실제 네트워크 단절이 아니며, relay 재기동은 로컬 시험이고
     TURN 프로세스는 계속 실행했습니다. 실제 네트워크 전환, 운영 relay/TURN 장애·재시작, 12시간
     자격 증명 실제 만료 전후는 확인하지 않았으며 AD-004/AD-006 환경이 필요합니다.
+  - 병합 근거: PR [#42](https://github.com/zxcv859500/Aerodesk/pull/42)의 최종 head
+    `35a705ad4a00235adbbacc0c6210dfc0350be94e`를 같은 독립 리뷰어가 재검토해 처음 발견한
+    복구 영상 프레임 확인 문제의 해결과 남은 실행 가능 지적 없음을 확인했습니다. GitHub Actions
+    run [47816603168](https://github.com/zxcv859500/Aerodesk/actions/runs/47816603168)의
+    Linux·Windows·macOS job이 모두 성공했습니다. PR은 squash merge commit
+    `6d92fc3ad2a631181dc19ca650f96d3e88e9be1b`로 병합됐고 `origin/main`에서 같은 SHA를 확인했습니다.
 - [ ] **AD-016 · 동적 해상도·다중 디스플레이 — 범위 미확정**
   - RDP의 다중 모니터·동적 해상도와 현재 단일 선택 디스플레이를 비교했습니다.
     Mac 캡처·브라우저 레이아웃·프로토콜 변경 범위를 결정한 뒤 별도 작업으로 나눕니다.
