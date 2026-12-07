@@ -94,6 +94,11 @@ relay 재기동 뒤 수동 재접속한 새 peer에서도 5프레임 이상 디�
 아니며, TURN 서버는 재기동하지 않고 12시간 자격 증명 만료도 기다리지 않았습니다. 따라서 AD-015의
 실제 네트워크 복구와 만료 전후 검증은 AD-004/AD-006 환경에서 남아 있습니다.
 
+GitHub Actions PR run [47816603168](https://github.com/zxcv859500/Aerodesk/actions/runs/47816603168)
+은 최종 head `35a705ad4a00235adbbacc0c6210dfc0350be94e`에서 Linux, Windows, macOS job을 모두
+통과했습니다. 세 플랫폼 검증은 Go·브라우저 테스트와 합성 영상의 직접/TURN 경로를 확인하며,
+실제 Mac 캡처 권한·하드웨어 인코딩·외부 네트워크 시험의 증거로 사용하지 않습니다.
+
 ## GitHub Actions 운영체제 검증
 
 `.github/workflows/ci.yml`은 다음 runner에서 같은 합성 경로와 운영체제별 빌드를
