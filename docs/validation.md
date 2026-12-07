@@ -37,7 +37,7 @@ TLS 검증을 끈 결과가 아니며, 해당 Cloud 실행환경의 프록시 �
 
 ### Cloud Docker 가상 기기 경로 (2026-12-07)
 
-Cloud Linux executor의 Docker 29.9.2 컨테이너에서 commit
+Cloud Linux executor에서 Docker 29.9.2로 실행한 격리 컨테이너에서 commit
 `93b85e89c26e9003565e92a4a49dbc9674327fef`의 격리 복사본으로 Go race 테스트,
 `go vet`, 두 Go 실행 파일 빌드와 합성 WebRTC E2E를 실행했습니다. 직접 연결
 (`npm run test:e2e`)과 테스트용 TURN 강제 경유
@@ -45,8 +45,9 @@ Cloud Linux executor의 Docker 29.9.2 컨테이너에서 commit
 H.264 영상 60프레임을 브라우저가 디코딩했습니다. 후보 경로도 직접 연결은
 `host/host`, TURN 경유는 `relay/relay`로 확인했습니다.
 
-이 가상 경로는 Go 전송 엔진·릴레이·브라우저의 영상/입력·연결 복구 흐름을
-시험합니다. Linux Docker는 macOS를 부팅하지 않으며 ScreenCaptureKit, TCC 권한,
+이 가상 경로는 Go 전송 엔진·릴레이·브라우저의 영상·입력 전달과 수동 재접속 흐름을
+시험합니다. 네트워크 장애 자동 복구 동작은 이 시험에서 확인하지 않습니다. Linux Docker는
+macOS를 부팅하지 않으며 ScreenCaptureKit, TCC 권한,
 하드웨어 VideoToolbox, CGEvent 또는 실제 디스플레이 절전·분리 동작을 실행하지
 않습니다. 그러므로 이 결과는 합성 소프트웨어 경로의 검증이고 Mac 실기기 판정을
 대체하지 않습니다. 현재 Cloud executor에는 `/dev/kvm`, QEMU, macOS runtime이
