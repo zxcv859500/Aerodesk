@@ -232,8 +232,10 @@ UI는 Microsoft Remote Desktop처럼 PC 목록과 원격 세션을 분리하는 
     추가로 `go test -race ./...`, `go vet ./...`, 브라우저 단위 테스트 11/11,
     `./scripts/build-macos.sh`, `codesign --verify --deep --strict dist/AeroDesk.app`가
     통과했습니다. CLT 26.5 SDK 빌드에서 기존 Swift 포인터·linker 경고가 나왔지만 빌드와
-    서명 검증은 성공했습니다. 실제 앱 UI의 갑작스러운 viewer 종료 시나리오와 이 새 head의
-    호스티드 CI는 아직 재확인 전입니다.
+    서명 검증은 성공했습니다. Go 수정 커밋 `ea04432`는 GitHub Actions run `47765375062`의
+    `engine-and-viewer`, `macos-build`, `windows-and-viewer` 세 job도 통과했습니다.
+    해당 호스티드 경로는 합성 입력·영상과 빌드를 확인하며, 실제 앱 UI의 갑작스러운 viewer
+    종료나 물리 Mac 입력 효과를 대체하지 않습니다. 새 빌드에서 앱 UI 복귀를 재시험하지 않았습니다.
   - 정리 (2026-12-07): 호스트 공유와 loopback relay를 중지했고, 임시 TextEdit 문서를 비웠으며
     시험용 서버 주소를 설정에서 지웠습니다. 이전 Mac 로컬 시험에서 Shift 해제는 확인했으나,
     이번 입력 시험은 연결 종료 중 마우스 버튼 해제를 검증하지 않습니다.
