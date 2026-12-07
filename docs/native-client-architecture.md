@@ -1,0 +1,165 @@
+# 전용 네이티브 클라이언트 아키텍처 조사
+
+이 문서는 Windows RDP처럼 **장치 목록에서 Mac을 선택하고 전용 앱에서 원격
+세션을 시작하는 흐름**을 AeroDesk에 추가하기 위한 AD-025의 설계 결과입니다.
+이 작업은 AD-001의 ScreenCaptureKit·TCC·실기기 캡처 검증과 분리합니다.
+
+## 결론
+
+현재 relay와 WebRTC 미디어·제어 데이터 채널은 재사용할 수 있습니다. 그러나
+현재의 브라우저 viewer를 네이티브 앱으로 포장하는 것만으로는 요구사항을
+충족하지 못합니다. 다음 경계를 유지하는 방식으로 구현합니다.
+
+1. **공유 전송 계층**: signaling, ICE/TURN, WebRTC H.264 수신, `control` 데이터
+   채널, 입력·클립보드·telemetry 계약을 공통 클라이언트 코어로 분리합니다.
+2. **플랫폼 어댑터**: Windows/macOS 앱은 장치 목록·세션 화면·키보드/포인터
+   이벤트·클립보드·권한 및 네이티브 비디오 렌더러를 담당합니다.
+3. **서비스 계층**: 일회성 링크를 장치 목록으로 대체할 등록·페어링·권한·상태
+   조회 API와 세션 수명주기를 추가합니다. 장치 비밀은 서버가 아닌 OS 보안
+   저장소에 둡니다.
+
+네이티브 클라이언트가 연결된다고 해서 Windows RDP와 기능·성능이 같아지는 것은
+아닙니다. 화면 캡처, 입력, 재접속, 외부망, RDP 비교는 각각 기존 작업 ID의
+완료 기준으로 판정합니다.
+
+## 현재 구현에서 재사용 가능한 부분
+
+| 영역 | 현재 근거 | 네이티브 클라이언트에서의 처리 |
+| --- | --- | --- |
+| 미디어 | Go host가 Pion WebRTC로 H.264 RTP를 전송하고, viewer가 recvonly 트랙을 수신 | signaling 이후 동일한 H.264/WebRTC 미디어 계약을 사용 |
+| 입력 | `docs/protocol.md`의 `pointer`, `key`, `wheel`, `release`, `quality` | UI 이벤트를 같은 제한·정규화 규칙으로 변환 |
+| 클립보드 | `clipboard-get`, `clipboard-set`, host pipe의 `clipboard-text` | 플랫폼 클립보드 UI와 같은 명시적 요청/응답을 사용 |
+| 복구 | viewer의 새 PeerConnection/offer와 host의 bounded reconnect | 코어가 세션 상태를 관리하고 플랫폼 UI가 재시도·취소를 제공 |
+| 측정 | frame ID, RTP timestamp, 표시 callback telemetry | 네이티브 렌더러의 수신·표시 시각을 별도 adapter로 기록 |
+| relay | `ready`, `peer-joined`, SDP offer/answer, `peer-left`, TURN 발급 | 기존 WebRTC 연결의 하부 전송으로 유지하되 client 인증을 확장 |
+
+반대로 `web/app.js`의 DOM, `requestVideoFrameCallback`, URL fragment에서 읽는
+`room/token`, 브라우저 Origin 검사, 브라우저의 fullscreen·clipboard 권한은
+공통 코어의 계약이 아닙니다.
+
+## 재사용할 수 없는 현재 계약
+
+### 1. 장치 목록과 등록
+
+현재 PC 목록은 `web/app.js`의 탭 메모리 배열이며, 연결 정보는 수동으로 입력한
+세션 링크입니다. Mac 앱은 공유를 시작할 때마다 새로운 room/token을 만들고
+접속 링크를 복사합니다. 이 구조에는 장치 ID, 표시 이름, 소유자, 온라인 상태,
+마지막 확인 시간, 권한 범위, 취소된 자격 증명이 없습니다.
+
+전용 앱에는 다음 논리 모델이 필요합니다.
+
+```text
+Device
+  id: stable device identifier
+  displayName: user-editable name
+  platform/capabilities: host OS, displays, input, clipboard, version
+  presence: offline | waiting | busy | error + lastSeen
+  credentialRef: OS secure-storage reference, never a bearer token in UI state
+
+Session
+  id: server-issued ephemeral session
+  deviceID/clientID
+  state: requesting | waiting | negotiating | connected | ended | failed
+  permissions: view, control, clipboard
+  expiresAt / reason
+```
+
+장치 목록은 장치의 현재 상태를 표시하는 디렉터리이고, 미디어 세션은 별도의
+화면과 수명주기를 가져야 합니다. 목록에 보인다는 것을 세션 연결 가능 또는
+화면 캡처 가능의 증거로 취급하지 않습니다.
+
+### 2. 인증과 페어링
+
+현재 host 인증은 relay의 단일 `AERODESK_HOST_KEY`, viewer 인증은 링크에 담긴
+대칭 bearer `room/token`입니다. Native client가 `Origin` 헤더를 생략하면 현재
+relay의 viewer 조건에도 거부됩니다. 이 링크를 장치 목록에 장기 저장하는 것은
+RDP형 제품의 등록·취소·권한 모델이 아닙니다.
+
+구현 시에는 다음 순서의 별도 pair 흐름이 필요합니다.
+
+1. host와 client가 짧은 수명의 pair code 또는 사용자 승인으로 서로의 공개키를
+   교환합니다.
+2. 각 장치는 OS 보안 저장소에 비밀키를 만들고, 서버에는 공개키·장치 ID·소유자
+   관계와 취소 상태만 저장합니다.
+3. 연결할 때 client가 device ID와 nonce에 서명하고, host도 challenge에 응답해
+   양쪽 장치 키를 확인합니다.
+4. 서버가 승인된 장치에만 짧은 세션 자격 증명과 TURN 자격 증명을 발급합니다.
+   세션 자격 증명은 room/token과 분리하고, 만료·취소·재발급을 지원합니다.
+
+이 작업에서는 계정 제공자, pair UI, 키 저장소 구현을 추가하지 않았습니다.
+실제 서비스 배포·계정·외부망 검증은 AD-003/AD-004/AD-008 및 후속 작업의
+외부 환경 조건으로 남깁니다.
+
+### 3. Signaling과 세션 수명주기
+
+현재 `internal/relay`는 한 room에 host 하나와 viewer 하나만 두며, viewer가
+offer를 보내면 host가 answer를 보내는 구조입니다. 이를 유지한 채 네이티브
+앱을 붙이려면 최소한 다음 변경이 필요합니다.
+
+- `role: viewer`와 브라우저 Origin을 전제로 하지 않는 명시적 native-client
+  handshake 및 protocol version/capability 필드
+- 장치 목록 조회·host presence·세션 요청/승인/거절/취소 API
+- device ID와 client ID를 세션에 바인딩하고, 이전 세션의 offer/answer가 새
+  세션에 섞이지 않도록 현재 `session` 격리를 확장
+- 한 호스트의 동시 세션 정책. 초기 제품은 현재처럼 한 세션을 유지하고,
+  두 번째 요청에는 `busy`와 현재 세션 종료/대체 정책을 명시
+- 연결 끊김·네트워크 전환·앱 종료를 `ended`로 확정하고 host의 입력 release를
+  보장하는 상태 이벤트
+- 서버에 저장되는 로그와 오류에서 room/token·세션 credential을 노출하지 않는
+  정책 및 장치 취소 반영
+
+기존 SDP, ICE 서버, H.264 RTP, `control` 데이터 채널은 위 signaling이 성공한
+뒤 재사용할 수 있습니다. 단, native viewer가 현재 relay에 바로 연결된다는
+뜻은 아닙니다. 먼저 위 인증·Origin·세션 계약을 구현하고 호환성 테스트를
+추가해야 합니다.
+
+## 플랫폼 앱 경계
+
+### 공통 코어
+
+- 장치 디렉터리 API와 credential lifecycle
+- signaling WebSocket/HTTPS client와 protocol version negotiation
+- ICE/TURN 설정, PeerConnection, SDP, reconnect/backoff, session cancellation
+- H.264 수신 프레임 및 control 메시지의 bounded parser
+- 입력 이벤트의 공통 모델과 `release` 불변식
+- 관측 이벤트: session ID, selected route, receive/decode/render timings
+
+### Windows 앱
+
+장치 목록과 세션 화면은 WinUI 3 또는 동등한 지원 UI 프레임워크로 구현하고,
+네이티브 WebRTC 렌더러·키보드/포인터 포커스·Windows 클립보드 권한을 어댑터로
+둡니다. Windows에서의 실제 설치·입력·H.264 디코드·RDP 비교는 Windows 장비나
+호환 CI/검증 환경에서 별도로 확인해야 합니다.
+
+### macOS 앱
+
+현재 SwiftUI host 앱과 별도의 client target 또는 명확히 분리된 client 화면을
+둡니다. ScreenCaptureKit과 `CGEvent`는 host 권한 경계이고, client의 수신·렌더링
+및 로컬 입력 캡처 권한은 별도 검토 대상입니다. host target의 캡처 검증을
+통과했다고 client가 검증된 것으로 간주하지 않습니다.
+
+### 브라우저 viewer
+
+브라우저 viewer는 개발용·호환성용 fallback으로 유지할 수 있지만, 전용 네이티브
+클라이언트의 완료 증거가 아닙니다. Chrome loopback·합성 H.264·브라우저 단위
+테스트는 공통 전송 계약의 일부만 확인하며, 장치 목록에서 선택하는 native UI,
+OS별 키 입력, 설치·업데이트·보안 저장소, Windows/macOS 간 실제 세션을 증명하지
+않습니다.
+
+## 구현 순서와 완료 기준
+
+AD-025 이후의 구현은 다음 순서를 지킵니다.
+
+1. 장치 identity/pairing과 디렉터리 계약을 정하고, 저장·취소·권한 모델을
+   보안 검토합니다.
+2. native client signaling/session API와 기존 browser viewer의 호환성 테스트를
+   추가합니다.
+3. 공통 client transport를 구현하고 synthetic direct/TURN, reconnect, release,
+   malformed-message 검증을 수행합니다.
+4. Windows와 macOS의 장치 목록·세션 UI 및 native renderer를 각각 구현합니다.
+5. 실제 호스트 Mac, Windows/macOS client, 외부망에서 권한·입력·영상·재접속을
+   확인하고 RDP 비교 기준을 별도 기록합니다.
+
+이 문서의 완료는 **아키텍처 조사와 경계 확정**만 의미합니다. 네이티브 앱이
+구현됐거나 RDP와 동등하다는 의미가 아니며, 그 판단은 후속 작업의 완료 기준으로
+남깁니다.
