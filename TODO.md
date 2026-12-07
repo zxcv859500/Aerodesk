@@ -383,6 +383,27 @@ UI는 Microsoft Remote Desktop처럼 PC 목록과 원격 세션을 분리하는 
   - CI: PR head `15c408f`의 GitHub Actions run `47247603713`에서
     `engine-and-viewer`와 `macos-build`가 성공했습니다.
 
+- [x] **AD-025 · 전용 네이티브 클라이언트 아키텍처 조사 — 완료**
+  - 요구사항: Windows RDP처럼 전용 앱에서 등록된 Mac 장치 목록을 보고 장치를
+    선택해 세션을 시작합니다. 브라우저 viewer·Chrome loopback은 이 요구사항의
+    완료 증거로 사용하지 않습니다.
+  - 결론: 기존 H.264 RTP, ICE/TURN, WebRTC `control` 데이터 채널, 입력·클립보드
+    메시지의 bounded 계약과 초기 제품의 host당 단일 세션 정책은 공통 transport/
+    session 정책으로 재사용할 수 있습니다. 현재 relay의 room/token bearer,
+    브라우저 Origin 전제, 탭 메모리 PC 목록, 임시 viewer 인증 구현은 native
+    client 제품 계약으로 그대로 재사용할 수 없습니다.
+  - 필요한 변경: 장치 디렉터리와 presence, OS 보안 저장소를 사용하는 공개키
+    pairing·취소, native client handshake/protocol version, 세션 요청·승인·취소·
+    재접속 수명주기, Windows/macOS별 UI·렌더러 adapter를 후속 작업으로
+    분리했습니다. 기존 세션 ID 격리와 입력 release 불변식도 유지해야 합니다.
+  - 완료 기준: 재사용 가능/불가 영역, 인증·세션·UI 변경 범위, 구현 순서, 브라우저
+    검증의 한계가 [전용 네이티브 클라이언트 아키텍처](docs/native-client-architecture.md)에
+    기록되어 있습니다. 이 항목의 완료는 설계 완료이며 native app 구현·RDP 동등성·
+    Windows/macOS 실기기·외부망 검증 완료를 의미하지 않습니다.
+  - 미완료 후속: 실제 장치 identity/pairing, native signaling/client transport,
+    Windows/macOS 전용 앱, 외부망·권한·입력·성능 검증은 별도 작업으로 생성해
+    각각 독립 PR에서 완료해야 합니다.
+
 ## 선택 항목 — 우선순위·범위 미확정
 
 - [ ] **AD-020 · 텍스트 클립보드 양방향 전달 — 외부 환경 필요**
