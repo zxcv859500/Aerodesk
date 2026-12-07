@@ -427,6 +427,22 @@ AD-001의 Mac 전용 동작과 AD-013의 외부 실측은 실제 기기·외부 
     디코딩했고 매 실행 TURN credential fingerprint가 바뀌었습니다. 이는 Cloud의 local process
     fault injection이며 실제 운영 서버·네트워크 패킷 손실·장시간 자원 누적·12시간 만료·Mac 잠자기
     검증은 아닙니다.
+  - PR #77 리뷰 발견 수정 및 가상 검증 (2026-12-07): relay 재시작 뒤 viewer가 host보다 먼저
+    재등록하면 `authentication failed`를 받아 영구 종료하던 경합을 수정했습니다. 이전 연결에서
+    재접속 중인 viewer의 `authentication failed`/`session unavailable`은 최대 3회 backoff 안에서
+    재시도하고, 초기에 연결된 WebSocket의 error/close도 복구 경로로 보냅니다. 단위 테스트가
+    초기 오류·알 수 없는 relay 오류와 재시도 예산 경계를 확인합니다. E2E는 viewer의 첫 1초
+    재시도 timer를 보류하고 relay를 재기동한 뒤 host의 첫 실패 상태를 확인해 timer를 해제합니다.
+    direct와 forced TURN 모두 viewer의 등록 오류가 host 재인증보다 먼저 오고, 재시도 후 host가
+    재인증·재협상하며 새 peer 영상 5프레임을 받는 것을 확인했습니다. 별도 synthetic WebSocket
+    error/close도 복구하고 5프레임을 디코딩했습니다. Docker Go 1.27에서 `go test -race ./...`,
+    `go vet ./...`, 최신 임베드 웹 앱 빌드가 통과했고 웹 단위 테스트는 13/13입니다. 최종 E2E는
+    direct `host/host` 합성 640×360 영상 71프레임, forced TURN `relay/relay` 69프레임을
+    디코딩했습니다. 두 경로 모두 재시작 viewer release는 host teardown 전에 전달되지 않았고,
+    TURN 자격 증명 fingerprint 변경과 local TURN fixture 재시작 뒤 5프레임도 확인했습니다.
+    이는 Cloud의 합성 영상·로컬 relay/TURN·브라우저 fault injection입니다. 실기기 입력, 실제
+    외부망 전환/패킷 손실, 운영 relay, 장시간 자원 누적, 12시간 만료와 Mac 잠자기는 확인하지 않아
+    AD-006은 미완료로 유지합니다.
   - 현재 제한: TURN 자격 증명의 무중단 갱신은 구현되지 않아 재접속이 필요합니다.
   - PR [#72](https://github.com/zxcv859500/Aerodesk/pull/72) merge 기록: 최종 head `44db892a26a16fd04c5ceb41bac2a914af465501`의 [독립 리뷰](https://github.com/zxcv859500/Aerodesk/pull/72#issuecomment-7494262967)는 50회 연결 churn 테스트와 TODO 경계를 검토해 실행 가능한 지적 없음으로 확인했습니다. Docker `go test -race ./internal/relay -run TestViewerReconnectChurnReleasesRelayResources -count=5`, `go test -race ./...`, `go vet ./...`가 통과했고, PR run [47905237182](https://github.com/zxcv859500/Aerodesk/actions/runs/47905237182)의 Linux·Windows·macOS job도 모두 성공했습니다. 중복 push run [47904795488](https://github.com/zxcv859500/Aerodesk/actions/runs/47904795488)은 Linux·Windows 성공, macOS는 PR run 완료 후 quota 절약을 위해 취소했습니다. 필수 체크는 설정되지 않았습니다. PR #72는 squash merge commit `d2602e3f8b9ed516775353f66de481c77135d58d`로 병합됐고 `origin/main`에서 확인했습니다. 12시간 장기 실행, heap/RSS 누적, TURN·외부망·영상/입력·Mac 잠자기 동작은 계속 미검증입니다.
 

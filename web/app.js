@@ -8,7 +8,7 @@ import {
   validateClipboardText,
   validateSession,
 } from "./input.js";
-import { recoveryDecision } from "./recovery.js";
+import { recoveryDecision, shouldRetryRelayError } from "./recovery.js";
 import { createTelemetry } from "./telemetry.js";
 
 const $ = (id) => document.getElementById(id);
@@ -293,7 +293,12 @@ function fail(context, message) {
 }
 
 function recover(context, message) {
-  if (!context?.active || !context.wasConnected || context.recoveryScheduled) return;
+  if (
+    !context?.active ||
+    (!context.wasConnected && context.recoveryAttempts === 0) ||
+    context.recoveryScheduled
+  )
+    return;
   const decision = recoveryDecision(context.recoveryAttempts);
   if (!decision.retry) {
     fail(context, message);
@@ -717,7 +722,12 @@ function connectProfile(profile, recoveryAttempts = 0) {
             type: "answer",
             sdp: data.sdp,
           });
-        else if (data.type === "error") fail(context, relayError(data.message));
+        else if (data.type === "error") {
+          const message = relayError(data.message);
+          if (shouldRetryRelayError(data.message, context.recoveryAttempts))
+            recover(context, message);
+          else fail(context, message);
+        }
         else if (data.type === "peer-left")
           fail(
             context,
@@ -732,14 +742,16 @@ function connectProfile(profile, recoveryAttempts = 0) {
         );
       }
     };
-    ws.onerror = () =>
-      fail(
-        context,
-        "중계 서버에 연결할 수 없습니다. 서버 주소, HTTPS 인증서, 인터넷 연결을 확인해주세요.",
-      );
+    ws.onerror = () => {
+      const message =
+        "중계 서버에 연결할 수 없습니다. 서버 주소, HTTPS 인증서, 인터넷 연결을 확인해주세요.";
+      if (context.wasConnected || context.recoveryAttempts > 0)
+        recover(context, message);
+      else fail(context, message);
+    };
     ws.onclose = () => {
       if (!context.active) return;
-      if (context.wasConnected)
+      if (context.wasConnected || context.recoveryAttempts > 0)
         recover(context, "세션 연결이 종료되었습니다. 연결을 다시 시도합니다.");
       else fail(context, "세션 연결이 종료되었습니다. Mac의 공유 상태를 확인하고 다시 연결해주세요.");
     };
