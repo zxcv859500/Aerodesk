@@ -763,15 +763,28 @@ try {
     assert.deepEqual(recoveredCandidate, { local: "relay", remote: "relay" });
     turnCredentialsRefreshed = true;
   }
-  await page.locator("#disconnect").click();
-
-  const hostEventsBeforeRestart = events.length;
+  const peersBeforeRelayRestart = await page.evaluate(
+    () => window.__testPeers.length,
+  );
+  const hostConnectionsBeforeRelayRestart = events.filter(
+    (event) => event.type === "status" && event.state === "connected",
+  ).length;
+  const hostReadyBeforeRelayRestart = events.filter(
+    (event) => event.type === "status" && event.state === "ready",
+  ).length;
+  const turnCredentialsBeforeRestart = turnCredentialFingerprints.length;
+  const previousTurnCredentialBeforeRestart = turnCredentialFingerprints.at(-1);
   const previousRelay = relay;
   previousRelay.kill("SIGTERM");
   await until(
     () => previousRelay.exitCode !== null || previousRelay.signalCode !== null,
     "local relay shutdown",
     5000,
+  );
+  await page.waitForFunction(
+    () => document.body.dataset.state === "recovering",
+    null,
+    { timeout: 10000 },
   );
   relay = start(relayArgs, relayEnv);
   await until(async () => {
@@ -781,25 +794,29 @@ try {
       return false;
     }
   }, "restarted relay HTTP listener");
-  await until(() => {
-    const afterRestart = events.slice(hostEventsBeforeRestart);
-    const disconnected = afterRestart.findIndex(
-      (event) => event.type === "status" && event.state === "disconnected",
-    );
-    return (
-      disconnected >= 0 &&
-      afterRestart
-        .slice(disconnected + 1)
-        .some((event) => event.type === "status" && event.state === "ready")
-    );
-  }, "host re-authenticates after local relay process restart");
-  const turnCredentialsBeforeRestart = turnCredentialFingerprints.length;
-  const previousTurnCredentialBeforeRestart = turnCredentialFingerprints.at(-1);
-  await page.locator("#connect").click();
+  await until(
+    () =>
+      events.filter((event) => event.type === "status" && event.state === "ready")
+        .length > hostReadyBeforeRelayRestart,
+    "host re-authenticates after active-session relay restart",
+  );
+  await page.waitForFunction(
+    (previousPeers) =>
+      document.body.dataset.state === "connected" &&
+      window.__testPeers.length > previousPeers,
+    peersBeforeRelayRestart,
+    { timeout: 25000 },
+  );
   await waitForVideo(page);
   const relayRestartFrames = await waitForDecodedFrames(page);
+  await until(
+    () =>
+      events.filter((event) => event.type === "status" && event.state === "connected")
+        .length > hostConnectionsBeforeRelayRestart,
+    "host renegotiates after active-session relay restart",
+  );
   const restartCandidate = await selectedCandidate(page);
-  assert.ok(restartCandidate, "ICE pair is selected after relay restart");
+  assert.ok(restartCandidate, "ICE pair is selected after active-session relay restart");
   if (forceTURN) {
     assert.deepEqual(restartCandidate, { local: "relay", remote: "relay" });
     await until(
@@ -811,6 +828,8 @@ try {
       previousTurnCredentialBeforeRestart,
       "TURN credentials change after relay restart",
     );
+  } else {
+    assert.deepEqual(restartCandidate, { local: "host", remote: "host" });
   }
   let turnRestartFrames = null;
   if (forceTURN) {
@@ -936,7 +955,7 @@ try {
           "disconnect/reconnect",
           "automatic recovery after viewer signaling socket closes",
           "host teardown releases held input; viewer message delivery tracked separately",
-          "host re-authentication after local relay process restart",
+          "viewer and host auto-recover after active relay process restart",
           ...(forceTURN
             ? ["viewer recovery after local TURN fixture restart"]
             : []),

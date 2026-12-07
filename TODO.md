@@ -401,7 +401,7 @@ AD-001의 Mac 전용 동작과 AD-013의 외부 실측은 실제 기기·외부 
   - H.264 4:2:0과 RDP 그래픽 코덱의 차이를 기록했습니다. AD-005의 동일 조건
     가독성·대역폭·지연 측정 후 개선안을 결정하며, 측정 전 완료 처리하지 않습니다.
 
-- [ ] **AD-006 · 장시간 사용과 장애 복구 — 대기**
+- [ ] **AD-006 · 장시간 사용과 장애 복구 — 진행 중**
   - 선행: AD-004. 장시간 켜둘 Mac과 네트워크 시험 환경이 필요합니다.
   - 완료 기준: 12시간 TURN 자격 증명 만료 전후, 서버 재시작, 네트워크 끊김/전환,
     잠자기·잠금·화면 분리와 공유 종료를 시험합니다. 자원 누적, 오래된 영상,
@@ -420,6 +420,13 @@ AD-001의 Mac 전용 동작과 AD-013의 외부 실측은 실제 기기·외부 
     `npm --prefix web test` 12/12도 통과했습니다. 이는 로컬 synthetic/browser/Go host 검증이며
     native CGEvent가 실제 눌린 OS 키를 해제하는지, 장시간 실행, 실제 네트워크 전환·12시간 TURN
     만료 또는 Mac 잠자기를 검증하지 않습니다.
+  - Cloud 활성 relay 재시작 (2026-12-07): viewer가 연결된 동안 로컬 relay 프로세스를 종료하고
+    같은 포트에서 재기동했습니다. direct `host/host`와 forced TURN `relay/relay` 모두 viewer의
+    자동 WebSocket 복구·새 peer 협상, host 자동 재인증·재협상과 재시작 뒤 새 peer 영상 5프레임을
+    확인했습니다. 두 차례 실행에서 합성 640×360 총 영상은 direct 67·70프레임, TURN 70·75프레임을
+    디코딩했고 매 실행 TURN credential fingerprint가 바뀌었습니다. 이는 Cloud의 local process
+    fault injection이며 실제 운영 서버·네트워크 패킷 손실·장시간 자원 누적·12시간 만료·Mac 잠자기
+    검증은 아닙니다.
   - 현재 제한: TURN 자격 증명의 무중단 갱신은 구현되지 않아 재접속이 필요합니다.
   - PR [#72](https://github.com/zxcv859500/Aerodesk/pull/72) merge 기록: 최종 head `44db892a26a16fd04c5ceb41bac2a914af465501`의 [독립 리뷰](https://github.com/zxcv859500/Aerodesk/pull/72#issuecomment-7494262967)는 50회 연결 churn 테스트와 TODO 경계를 검토해 실행 가능한 지적 없음으로 확인했습니다. Docker `go test -race ./internal/relay -run TestViewerReconnectChurnReleasesRelayResources -count=5`, `go test -race ./...`, `go vet ./...`가 통과했고, PR run [47905237182](https://github.com/zxcv859500/Aerodesk/actions/runs/47905237182)의 Linux·Windows·macOS job도 모두 성공했습니다. 중복 push run [47904795488](https://github.com/zxcv859500/Aerodesk/actions/runs/47904795488)은 Linux·Windows 성공, macOS는 PR run 완료 후 quota 절약을 위해 취소했습니다. 필수 체크는 설정되지 않았습니다. PR #72는 squash merge commit `d2602e3f8b9ed516775353f66de481c77135d58d`로 병합됐고 `origin/main`에서 확인했습니다. 12시간 장기 실행, heap/RSS 누적, TURN·외부망·영상/입력·Mac 잠자기 동작은 계속 미검증입니다.
 

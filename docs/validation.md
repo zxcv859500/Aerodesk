@@ -128,6 +128,20 @@ viewer는 자동 재인증·새 peer 영상 및 제어 해제를 마쳤습니다
 전환, 장시간 자원 누적, 12시간 TURN 자격 증명 만료, 시스템 잠자기·화면 분리는 검증하지 않습니다.
 AD-006은 외부 환경 시험을 대기합니다.
 
+#### 활성 viewer 연결 중 로컬 relay 재시작
+
+viewer가 연결된 상태에서 signaling relay 프로세스를 종료하고 같은 포트로 재기동했습니다.
+브라우저가 WebSocket 종료를 감지해 recovery 상태에 들어간 뒤 자동 재인증했고, Go host도
+재기동된 relay에 다시 인증했습니다. 새 PeerConnection이 연결된 후 새 peer의 합성 영상 프레임
+5개를 확인했습니다. 두 실행 모두 direct 경로는 `host/host`, forced TURN은 `relay/relay` 후보였습니다.
+총 디코딩은 첫 실행에서 direct 67·TURN 70프레임, 반복 실행에서 direct 70·TURN 75프레임이었고,
+두 TURN 실행 모두 credential fingerprint가 재시작 후 변경됐습니다. `relayRestartFrames` 및
+`turnRestartFrames`는 새 peer에서 확인한 복구 프레임 수입니다.
+
+이는 같은 Cloud 환경의 signaling relay 프로세스 fault injection입니다. 운영 서버 재시작,
+실제 네트워크 변경·패킷 손실, 장시간 자원 누적, 12시간 TURN 만료, macOS native 입력·잠자기
+동작은 검증하지 않습니다.
+
 ### AD-009 로컬 TURN/TLS 구성 (2026-12-07)
 
 `./scripts/test-turn-tls.sh`와 `AERODESK_TEST_TURN_TLS_PORT=443 ./scripts/test-turn-tls.sh`가
