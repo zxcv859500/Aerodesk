@@ -77,22 +77,7 @@ func newPeer(ctx context.Context, ice []webrtc.ICEServer, forceRelay bool, emit 
 	}
 	peerCtx, cancel := context.WithCancel(ctx)
 	p := &peer{pc: pc, track: track, ctx: peerCtx, cancel: cancel, queue: newFrameQueue(), frameCorrelation: frameCorrelation, emit: emit, onFailure: onFailure, target: 6_000_000, ceiling: 6_000_000}
-	pc.OnConnectionStateChange(func(state webrtc.PeerConnectionState) {
-		switch state {
-		case webrtc.PeerConnectionStateConnected:
-			p.connected.Store(true)
-			emit(map[string]any{"type": "status", "state": "connected", "message": "Viewer connected"})
-			p.requestKeyframe()
-		case webrtc.PeerConnectionStateDisconnected:
-			p.connected.Store(false)
-			p.queue.reset()
-			emit(map[string]any{"type": "release"})
-		case webrtc.PeerConnectionStateFailed:
-			p.connected.Store(false)
-			emit(map[string]string{"type": "status", "state": "error", "message": "WebRTC connection failed"})
-			onFailure()
-		}
-	})
+	pc.OnConnectionStateChange(p.handleConnectionState)
 	pc.OnDataChannel(func(channel *webrtc.DataChannel) {
 		if channel.Label() != "control" || !channel.Ordered() || channel.MaxRetransmits() != nil || channel.MaxPacketLifeTime() != nil {
 			_ = channel.Close()
@@ -164,6 +149,24 @@ func newPeer(ctx context.Context, ice []webrtc.ICEServer, forceRelay bool, emit 
 	go p.readRTCP(sender)
 	go p.writeFrames()
 	return p, nil
+}
+
+func (p *peer) handleConnectionState(state webrtc.PeerConnectionState) {
+	switch state {
+	case webrtc.PeerConnectionStateConnected:
+		p.connected.Store(true)
+		p.emit(map[string]any{"type": "status", "state": "connected", "message": "Viewer connected"})
+		p.requestKeyframe()
+	case webrtc.PeerConnectionStateDisconnected:
+		p.connected.Store(false)
+		p.queue.reset()
+		p.emit(map[string]any{"type": "status", "state": "disconnected", "message": "Viewer disconnected"})
+		p.emit(map[string]any{"type": "release"})
+	case webrtc.PeerConnectionStateFailed:
+		p.connected.Store(false)
+		p.emit(map[string]string{"type": "status", "state": "error", "message": "WebRTC connection failed"})
+		p.onFailure()
+	}
 }
 
 func (p *peer) sendClipboard(text string) error {
