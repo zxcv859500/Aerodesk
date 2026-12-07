@@ -633,6 +633,11 @@ GPU 가속 설정을 기록합니다. 이 비교는 제품 사용 경험의 비�
 `requestVideoFrameCallback` 표시 콜백을 같은 단조 시계로 기록합니다. `input-ack`는
 입력 수신까지이지 표시까지가 아닙니다. `expectedDisplayTime`과 콜백 시각도 물리적
 패널 광자 시각이 아니므로 전체 입력→표시는 고속 카메라 촬영으로 대조해야 합니다.
+viewer 입력 지연의 p50과 p95는 nearest-rank 방법으로 계산하며, 이는 Swift 호스트 요약과
+같은 방식입니다. 입력 ack 상관 Map은 4,096개로 제한하며, 한도를 넘으면
+가장 오래된 미응답 표본을 버려 입력→호스트 수신 표본에서 제외합니다. 프레임 표시 상관 Map은
+256개로 제한합니다. 이 경계는 계측 메모리를 제한하며 응답이 관측되지 않은 입력의 지연값을
+추정하지 않습니다.
 Swift 캡처 출력부터 pipe와 Go 전송 큐까지 프레임 ID를 전달하고 Go의 `frame-sent`
 이벤트에 기록합니다. 이벤트의 `queueWaitNs`는 Go 큐 삽입부터 dequeue까지,
 `trackWriteCallNs`는 Pion `TrackLocalStaticSample.WriteSample` 호출의 동기 실행 시간을

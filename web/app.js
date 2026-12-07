@@ -9,7 +9,7 @@ import {
   validateSession,
 } from "./input.js";
 import { recoveryDecision, shouldRetryRelayError } from "./recovery.js";
-import { createTelemetry } from "./telemetry.js";
+import { createTelemetry, setBoundedMapEntry } from "./telemetry.js";
 
 const $ = (id) => document.getElementById(id);
 const video = $("remote-video");
@@ -26,6 +26,7 @@ let pendingMove = null;
 let moveFrame = 0;
 let pendingClipboardCopy = false;
 const profiles = [];
+const MAX_PENDING_INPUT_ACKS = 4096;
 let selectedID = null;
 let activeProfile = null;
 let editingID = null;
@@ -427,11 +428,7 @@ async function startPeer(context, iceServers) {
         context.channel?.readyState === "open" &&
         context.channel.bufferedAmount <= 16384
       ) {
-        context.pendingFrameReports.set(rtpTimestamp, frameEvent);
-        while (context.pendingFrameReports.size > 256)
-          context.pendingFrameReports.delete(
-            context.pendingFrameReports.keys().next().value,
-          );
+        setBoundedMapEntry(context.pendingFrameReports, rtpTimestamp, frameEvent, 256);
         try {
           context.channel.send(JSON.stringify({ type: "frame-presented", rtpTimestamp }));
         } catch {
@@ -627,7 +624,12 @@ function sendControl(data) {
     if (["pointer", "key", "wheel"].includes(data.type)) {
       const telemetryId = ++current.telemetryID;
       message = { ...data, telemetryId };
-      current.inputSent.set(telemetryId, performance.now());
+      setBoundedMapEntry(
+        current.inputSent,
+        telemetryId,
+        performance.now(),
+        MAX_PENDING_INPUT_ACKS,
+      );
       current.telemetry.record("input-sent", { telemetryId, inputType: data.type });
     }
     channel.send(JSON.stringify(message));
