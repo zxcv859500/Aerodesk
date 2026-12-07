@@ -99,6 +99,12 @@ UI는 Microsoft Remote Desktop처럼 PC 목록과 원격 세션을 분리하는 
     하드웨어 VideoToolbox, CGEvent 및 물리 디스플레이 동작을 검증하지 않습니다.
     자세한 환경과 경계는 [Cloud Docker 가상 기기 경로](docs/validation.md#cloud-docker-가상-기기-경로-2026-12-07)에
     기록했습니다. 따라서 AD-013 성능 비교와 AD-001 Mac 실기기 기준은 계속 미완료입니다.
+  - 병합 근거: PR [#38](https://github.com/zxcv859500/Aerodesk/pull/38)의 최신 head
+    `03e64b4891c899ac76eeadab94a8a8b7ee155625`를 독립 리뷰하고, GitHub Actions run
+    [47797669975](https://github.com/zxcv859500/Aerodesk/actions/runs/47797669975)의
+    Linux·macOS·Windows job 성공을 확인했습니다. PR은 squash merge commit
+    `e093a1377abae226f94dd29f883d684b852455cd`로 병합됐고 같은 SHA가 `origin/main`에
+    반영된 것을 확인했습니다.
 
 - [ ] **AD-001 · Mac 실기기 화면 캡처 — 진행 중**
   - 필요한 환경: M2 이상·macOS 14 이상 Mac, 화면 기록 권한, 내장/외장 디스플레이 및
