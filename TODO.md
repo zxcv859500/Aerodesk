@@ -546,6 +546,11 @@ AD-001의 Mac 전용 동작과 AD-013의 외부 실측은 실제 기기·외부 
     수정했습니다. 또한 Coturn 4.19.2의 `denied-peer-ip=::`가 IPv4 peer까지 거부하는 것을
     재현해 해당 규칙을 제거했습니다. 자동 검증은 예약된 TEST-NET-1 주소만 사용합니다.
     재현 명령은 `scripts/test-turn-tls.sh`이고 Linux CI에 추가했습니다.
+  - 병합 근거: PR [#44](https://github.com/zxcv859500/Aerodesk/pull/44)의 최신 head
+    `76f26ca8a9707274cfd9568b2f56c974cfe931d3`에서 독립 재리뷰 발견 사항 없음을 확인했습니다.
+    GitHub Actions run [47825518878](https://github.com/zxcv859500/Aerodesk/actions/runs/47825518878)의
+    Linux·Windows·macOS job이 모두 성공했습니다. PR은 squash merge commit
+    `d95f1e898d3a2d27ac5134edfa9b42138929e4bc`로 병합됐고 같은 SHA를 `origin/main`에서 확인했습니다.
   - 미완료: 로컬 5349 시험은 공인 인증서, 외부 TCP 443 접근성, L4 분기, 제한망 클라이언트,
     인증서 자동 갱신을 검증하지 않았습니다. 별도 공인 서버/IP 또는 L4 분기와 실제 제한망이 필요합니다.
 - [ ] **AD-010 · PC 목록·설정 저장:** 현재 탭 메모리만 사용하는 연결 정보의 저장 범위,
