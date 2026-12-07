@@ -778,6 +778,7 @@ AD-001의 Mac 전용 동작과 AD-013의 외부 실측은 실제 기기·외부 
     host 명령은 Go 엔진을 오류 종료시키고 브라우저로 전달되지 않았습니다.
     640×360 합성 영상은 direct와 forced-TURN 경로에서 각각 72프레임 디코딩됐습니다.
     이 검증은 macOS pasteboard/TCC, Safari, 실제 클립보드 잔류, 별도 장치 간 동작을 포함하지 않습니다.
+  - PR #73 병합 근거 (2026-12-07): 최신 head `2e6eb107d4a12602b70c7514e57adaf7cf7605a7`에서 독립 리뷰어가 처음 발견한 8,193바이트 host→browser 거부 검증 누락을 수정했습니다. [수정 전 리뷰](https://github.com/zxcv859500/Aerodesk/pull/73#issuecomment-7494859414), [수정 후 재리뷰](https://github.com/zxcv859500/Aerodesk/pull/73#issuecomment-7495040807)는 내부 pipe 오류 종료 경로를 확인했고 실행 가능한 추가 발견 사항이 없다고 기록했습니다. GitHub Actions PR run [47910605421, attempt 2](https://github.com/zxcv859500/Aerodesk/actions/runs/47910605421)의 Linux·macOS·Windows job이 모두 통과했습니다. macOS arm64 용량 부족으로 첫 시도는 runner 할당 전에 취소되어 macOS job만 재실행했습니다. 같은 head의 중복 push run [47910590018](https://github.com/zxcv859500/Aerodesk/actions/runs/47910590018)은 quota 절약을 위해 취소했고, PR 검증 결과로 사용하지 않았습니다. PR #73은 squash merge commit `338827dfa8d91f78731f0efd56a96bd2ac688c5d`로 병합됐으며, GitHub의 Merged 상태와 `origin/main`의 commit ancestry에서 확인했습니다.
   - 미완료: Safari 동작, 연결 종료 후 임시 텍스트 잔류 여부, 별도 Windows/macOS 기기 사이의
     전달은 남아 있습니다. 이번 시험은 같은 Mac의 loopback 연결이므로 AD-020은 완료 처리하지
     않습니다.
