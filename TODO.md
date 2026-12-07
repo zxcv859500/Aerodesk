@@ -537,7 +537,9 @@ AD-001의 Mac 전용 동작과 AD-013의 외부 실측은 실제 기기·외부 
     macOS forced-TURN E2E가 dialog 입력 clear를 동기적으로 즉시 확인하다 실패했습니다.
     `close` 이벤트 핸들러가 비우기 전에 테스트가 값을 읽을 수 있어 생기는 assertion race로
     분리했으며, 재현·수정 항목을 AD-028에 등록했습니다. 이 실패는 브라우저 입력값 영구 저장을
-    관찰한 것이 아니며, PR-triggered run에서는 같은 검사가 통과했습니다.
+    관찰한 것이 아니며, PR-triggered run에서는 같은 검사가 통과했습니다. 실패 job 재실행도
+    통과해 run의 최종 Linux·Windows·macOS job은 모두 성공했습니다. 첫 시도에서 드러난
+    동기화 race는 AD-028에서 보완합니다.
 
 - [ ] **AD-028 · 브라우저 credential clear E2E 동기화 — 대기**
   - 발견: macOS forced-TURN E2E에서 `#save-pc` 클릭 직후 입력 clear를 즉시 읽어
