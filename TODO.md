@@ -526,6 +526,28 @@ AD-001의 Mac 전용 동작과 AD-013의 외부 실측은 실제 기기·외부 
     Linux·Windows·macOS job이 모두 성공했습니다. PR은 squash merge commit
     `3537d0298d5e0ffb42ee1bd773a80b6eb388aee5`로 병합되었고, `origin/main`에서 같은
     merge commit을 확인했습니다.
+  - PR #47 문서 근거: head `9bd5fb905f24c37037e65b7652abd503f6752cda`의 [독립 리뷰](https://github.com/zxcv859500/Aerodesk/pull/47#issuecomment-7484139770)는
+    근거 링크와 설계 한계가 일치하고 추가 발견 사항이 없다고 확인했습니다. PR-triggered
+    Actions run [47834663560](https://github.com/zxcv859500/Aerodesk/actions/runs/47834663560)의
+    Linux·Windows·macOS job은 모두 성공했습니다. PR은 squash merge commit
+    `8608c7c1dd4194c6018286e446e763d40f06ce17`로 병합되었고 같은 SHA를 `origin/main`에서
+    확인했습니다.
+  - 추가 가상 검증 발견: 동일 head의 별도 push-triggered run
+    [47834607980](https://github.com/zxcv859500/Aerodesk/actions/runs/47834607980)에서
+    macOS forced-TURN E2E가 dialog 입력 clear를 동기적으로 즉시 확인하다 실패했습니다.
+    `close` 이벤트 핸들러가 비우기 전에 테스트가 값을 읽을 수 있어 생기는 assertion race로
+    분리했으며, 재현·수정 항목을 AD-028에 등록했습니다. 이 실패는 브라우저 입력값 영구 저장을
+    관찰한 것이 아니며, PR-triggered run에서는 같은 검사가 통과했습니다. 실패 job 재실행도
+    통과해 run의 최종 Linux·Windows·macOS job은 모두 성공했습니다. 첫 시도에서 드러난
+    동기화 race는 AD-028에서 보완합니다.
+
+- [ ] **AD-028 · 브라우저 credential clear E2E 동기화 — 대기**
+  - 발견: macOS forced-TURN E2E에서 `#save-pc` 클릭 직후 입력 clear를 즉시 읽어
+    dialog의 비동기 `close` 핸들러보다 앞서 실행될 수 있습니다. 테스트가 clear 완료를 기다리도록
+    동기화해 transient race를 제거합니다.
+  - 완료 기준: 수동 credential과 session-link 입력 clear를 명시적으로 기다리는 검사로 바꾸고,
+    Cloud Linux direct 및 forced-TURN E2E를 반복 실행합니다. PR Actions의 Linux·Windows·macOS
+    합성 경로도 통과해야 합니다. 이는 실기기 입력, OS 보안 저장소 또는 외부망 검증이 아닙니다.
 
 - [ ] **AD-027 · Native PC 디렉터리와 OS 보안 자격 증명 — 대기**
   - 선행: AD-011의 계정/소유권 범위 결정, native client transport와 서비스 API 구현 계획.
