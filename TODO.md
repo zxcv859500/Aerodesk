@@ -79,9 +79,18 @@ UI는 Microsoft Remote Desktop처럼 PC 목록과 원격 세션을 분리하는 
     경로 59프레임과 강제 로컬 TURN 59프레임 E2E에서 host frame ID 매핑이 통과했습니다.
     `./scripts/build-macos.sh` 및 `codesign --verify --deep --strict dist/AeroDesk.app`도
     통과했습니다. 호스트 로그의 `displayAckRoundTripNs`는 RTP writer 호출→브라우저 표시
-    콜백→응답 telemetry까지의 왕복값으로만 기록하며 물리 화면 지연이 아닙니다. 이 새 Swift
-    로그 경로의 실앱 실행은 현재 Mac이 잠금 상태라 수행하지 않았습니다. 실제 촬영 대조,
-    원격 Mac 화면에서의 연결, RDP 실측은 미완료입니다.
+    콜백→응답 telemetry까지의 왕복값으로만 기록하며 물리 화면 지연이 아닙니다.
+    2026-12-07 M2 MacBook Air에서 최신 `AeroDesk.app`과 로컬 Chrome viewer를 연결해
+    실제 1470×956 화면을 6초간 수신했습니다(326 decoded frames, 1,099 RTP packets,
+    0 packet loss; 309개의 `requestVideoFrameCallback` 표본에 host frame ID 상관 확인).
+    unified log에서 1초 간격 요약 7개를 확인했고 각각 256개 표본을 포함했습니다.
+    이 구간의 캡처→인코더 출력 p50은 6.75–7.20 ms, p95는 10.43–10.71 ms,
+    encoder queue wait p50은 25.58–26.67 µs, p95는 80.9–175.3 µs,
+    `WriteSample` 호출 p50은 0.261–0.283 ms, p95는 0.608–1.041 ms였습니다.
+    `viewer_display_ack_rtt` p50은 27.36–28.98 ms, p95는 37.6–45.8 ms였습니다.
+    이는 RTP writer→브라우저 표시 callback→응답 telemetry의 왕복이며 물리적 화면 지연은
+    아닙니다. 같은 Mac의 loopback 시험이며 외부 네트워크·입력→표시 지연 또는 RDP 비교가
+    아닙니다. 실제 촬영 대조, 원격 Mac 화면에서의 연결, RDP 실측은 미완료입니다.
 
 - [ ] **AD-001 · Mac 실기기 화면 캡처 — 진행 중**
   - 필요한 환경: M2 이상·macOS 14 이상 Mac, 화면 기록 권한, 내장/외장 디스플레이 및
