@@ -107,6 +107,42 @@ if ! printf '%s\n' "$allocation_output" | grep -q 'total_allocations=1'; then
 fi
 echo "TURN/TLS REST authenticated allocation passed."
 
+expired_credentials=$(python3 - "$turn_secret" <<'PY'
+import base64
+import hashlib
+import hmac
+import secrets
+import sys
+import time
+
+secret = sys.argv[1].encode()
+username = f"{int(time.time()) - 3600}:{secrets.token_hex(16)}"
+password = base64.b64encode(hmac.new(secret, username.encode(), hashlib.sha1).digest()).decode()
+print(username, password)
+PY
+)
+read -r expired_username expired_password <<< "$expired_credentials"
+if expired_output=$(docker_local exec "$container_name" timeout 5s \
+  /usr/bin/turnutils_uclient -S -t -p "$tls_port" -Y alloc -n 1 \
+  -u "$expired_username" -w "$expired_password" \
+  -E /tmp/aerodesk-turn-tls-test/fullchain.pem 127.0.0.1 2>&1); then
+  expired_status=0
+else
+  expired_status=$?
+fi
+expired_log=$(docker_local logs "$container_name" 2>&1)
+if [[ "$expired_status" -eq 124 ]] || \
+  ! printf '%s\n' "$expired_output" | grep -q 'client session connected' || \
+  printf '%s\n' "$expired_output" | grep -q 'total_allocations=1' || \
+  ! printf '%s\n' "$expired_log" | grep -Fq \
+    "credentials of user <$expired_username> have expired (the time-limited username timestamp is in the past)"; then
+  echo "coturn did not confirm rejection of the expired TURN REST credential." >&2
+  printf '%s\n' "$expired_output" >&2
+  printf '%s\n' "$expired_log" | grep -F "$expired_username" >&2 || true
+  exit 1
+fi
+echo "TURN/TLS expired REST credential rejection passed."
+
 peer_output=$(docker_local exec "$container_name" \
   /usr/bin/turnutils_uclient -S -t -p "$tls_port" -n 1 \
   -W "$turn_secret" -E /tmp/aerodesk-turn-tls-test/fullchain.pem \
