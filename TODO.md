@@ -129,6 +129,24 @@ UI는 Microsoft Remote Desktop처럼 PC 목록과 원격 세션을 분리하는 
     뷰어를 연결해 화면 1 (1470×956)의 실제 프레임 표시를 확인한 뒤 공유를 중지했습니다.
     같은 Mac 루프백 시험이며 외부망·외부 클라이언트 시험은 아닙니다. 원격 입력은 보내지
     않았습니다.
+  - 새 빌드 권한 재검증 (2026-12-07): `dist/AeroDesk.app` (bundle ID
+    `io.aerodesk.host`, ad-hoc CDHash `fa87c37053912cbf898c15a1ab0eae91f80c2939`)을
+    화면 기록 목록에서 켜도 `CGPreflightScreenCaptureAccess()`가 거부를 반환했습니다.
+    해당 앱의 ScreenCapture 권한 기록만 초기화하고 같은 빌드를 다시 등록한 뒤 종료·재실행하자
+    앱이 권한을 허용으로 인식했습니다. ScreenCaptureKit이 내장 화면 1 (1470×956)을
+    열거했고, 하드웨어 H.264 필수 인코더를 사용하는 공유 시작과 로컬 릴레이 연결을 확인했습니다.
+    `pmset -g assertions`에는 앱 PID의 `PreventUserIdleSystemSleep` assertion이 나타났습니다.
+    같은 빌드의 일회용 링크를 같은 Mac의 Chrome에서 열어 보기 전용 연결을 완료했습니다.
+    화면 1의 프레임 수신
+    통계는 58 fps, 손실 0%, 왕복 1 ms, 대역폭 0.70–1.48 Mbps였고, 같은 링크로 한 차례
+    재연결한 뒤에도 58 fps·손실 0%를 확인했습니다. Chrome의 제어 모드는 보기 전용이었고
+    실제 마우스·키 입력은 보내지 않았습니다. 화면이 온라인인 이 Mac의 로컬 루프백 검증입니다.
+    시험 후 Chrome 탭을 닫고 호스트 공유를 중지했으며, 잠자기 assertion과 로컬 릴레이를
+    종료했습니다.
+  - 상태 표시 관찰 (2026-12-07): 뷰어가 연결되기 전 상단 상태는 `중계 서버 연결 중`에
+    남았지만, 뷰어 연결 후 `원격 사용자 연결됨`으로 바뀌었습니다. 별도 로컬 Go 호스트 클라이언트는
+    같은 릴레이에서 `ready` 이벤트를 받았습니다. 대기 상태 표시가 지연되는 원인은 아직 확정하지
+    않았습니다.
   - 로컬 회귀: `./scripts/build-macos.sh`, `codesign --verify --deep --strict
     dist/AeroDesk.app`, `go test -race ./...`, `go vet ./...`, `npm --prefix web test`
     (11/11), 직접 `npm run test:e2e`, 강제 로컬 TURN `E2E_TURN=1 npm run test:e2e`,
