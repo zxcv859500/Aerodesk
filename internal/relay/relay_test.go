@@ -154,6 +154,46 @@ func TestHostDisconnectRevokesViewerAndRoom(t *testing.T) {
 	}
 }
 
+func TestViewerReconnectChurnReleasesRelayResources(t *testing.T) {
+	h := setup(t, nil)
+	host := h.host(t)
+	lastSession := ""
+	// The limiter allows 60 connections per source IP; one host and these 50
+	// sequential viewers keep this churn test below that independent boundary.
+	for cycle := 0; cycle < 50; cycle++ {
+		viewer := h.viewer(t)
+		joined := read(t, host, "peer-joined")
+		if joined.Session == "" || joined.Session == lastSession {
+			t.Fatalf("cycle %d reused an invalid session ID", cycle)
+		}
+		lastSession = joined.Session
+
+		if err := viewer.Close(); err != nil {
+			t.Fatalf("cycle %d close viewer: %v", cycle, err)
+		}
+		left := read(t, host, "peer-left")
+		if left.Session != joined.Session {
+			t.Fatalf("cycle %d peer-left session = %q, want %q", cycle, left.Session, joined.Session)
+		}
+		eventually(t, func() bool {
+			h.server.mu.Lock()
+			defer h.server.mu.Unlock()
+			r := h.server.rooms[testRoom]
+			return len(h.server.peers) == 1 && len(h.server.rooms) == 1 &&
+				r != nil && r.viewer == nil && r.session == ""
+		})
+	}
+
+	if err := host.Close(); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, func() bool {
+		h.server.mu.Lock()
+		defer h.server.mu.Unlock()
+		return len(h.server.peers) == 0 && len(h.server.rooms) == 0
+	})
+}
+
 func TestHostKickKeepsHostAvailable(t *testing.T) {
 	h := setup(t, nil)
 	host := h.host(t)
