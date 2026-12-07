@@ -348,6 +348,15 @@ UI는 Microsoft Remote Desktop처럼 PC 목록과 원격 세션을 분리하는 
     이미지 컨테이너의 `/healthz`가 `ok`, `/`가 웹 앱 HTML을 반환했습니다.
     검증 컨테이너는 종료·삭제했습니다. Cloud 프록시 CA가 제공되지 않는 원래
     가상환경에서의 빌드 성공을 의미하지는 않습니다.
+  - Cloud 후속 확인 (2026-12-07): Docker 29.9.2에서 동일한
+    `docker build --progress=plain -f deploy/Dockerfile -t aerodesk-goal-local .`를
+    다시 실행해 `go mod download` 단계의 `x509: certificate signed by unknown
+    authority` 실패를 재현했습니다. 저장소나 Dockerfile에 TLS 우회·비밀 CA를
+    넣지 않고, `golang:1.27-bookworm` 컨테이너에 호스트의 승인된
+    `/etc/ssl/certs/ca-certificates.crt`를 읽기 전용으로 주입해
+    `go mod download`, `go test -race ./...`, `go vet ./...`를 실행했으며 모두
+    통과했습니다. 이 결과는 Cloud 프록시 CA 전달 원인을 재확인한 Linux 검증이며,
+    macOS/Windows 네이티브 동작·실제 서버·외부망 검증을 의미하지 않습니다.
 
 - [x] **AD-023 · Windows/macOS CI 검증 — 완료**
   - PR head `f2600f7`의 GitHub Actions PR 실행
