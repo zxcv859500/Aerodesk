@@ -78,13 +78,19 @@ RDP형 제품의 등록·취소·권한 모델이 아닙니다.
 구현 시에는 다음 순서의 별도 pair 흐름이 필요합니다.
 
 1. host와 client가 짧은 수명의 pair code 또는 사용자 승인으로 서로의 공개키를
-   교환합니다.
+   교환합니다. pair code는 특정 device ID/client ID 관계와 승인 세션에 묶고,
+   짧은 만료·일회 사용으로 제한합니다.
 2. 각 장치는 OS 보안 저장소에 비밀키를 만들고, 서버에는 공개키·장치 ID·소유자
    관계와 취소 상태만 저장합니다.
-3. 연결할 때 client가 device ID와 nonce에 서명하고, host도 challenge에 응답해
-   양쪽 장치 키를 확인합니다.
-4. 서버가 승인된 장치에만 짧은 세션 자격 증명과 TURN 자격 증명을 발급합니다.
-   세션 자격 증명은 room/token과 분리하고, 만료·취소·재발급을 지원합니다.
+3. 서버는 등록된 공개키로 client의 device ID, client ID, nonce, 만료 시각,
+   pair 승인 ID 서명을 검증합니다. host는 같은 승인 ID와 서버가 서명한
+   authorization을 검증한 뒤 challenge에 서명해 자신의 장치 키를 확인합니다.
+4. client와 host는 서로 다른 fresh nonce와 session ID를 포함해 상호 검증하며,
+   서버는 device ID/client ID/session ID를 짧은 세션 자격 증명에 바인딩합니다.
+   nonce·pair code 재사용, 만료된 승인, 취소된 키, 이미 종료된 세션은 거부합니다.
+5. 서버가 승인된 장치에만 TURN 자격 증명과 세션 자격 증명을 발급합니다. 키
+   교체는 새 공개키를 별도 승인으로 등록한 뒤 이전 키를 폐기하는 순서로 하고,
+   세션 자격 증명은 room/token과 분리해 만료·취소·재발급을 지원합니다.
 
 이 작업에서는 계정 제공자, pair UI, 키 저장소 구현을 추가하지 않았습니다.
 실제 서비스 배포·계정·외부망 검증은 AD-003/AD-004/AD-008 및 후속 작업의
@@ -101,8 +107,10 @@ offer를 보내면 host가 answer를 보내는 구조입니다. 이를 유지한
 - 장치 목록 조회·host presence·세션 요청/승인/거절/취소 API
 - device ID와 client ID를 세션에 바인딩하고, 이전 세션의 offer/answer가 새
   세션에 섞이지 않도록 현재 `session` 격리를 확장
-- 한 호스트의 동시 세션 정책. 초기 제품은 현재처럼 한 세션을 유지하고,
-  두 번째 요청에는 `busy`와 현재 세션 종료/대체 정책을 명시
+- 한 호스트의 동시 세션 정책. **한 세션만 허용한다는 정책 자체는 초기 native
+  제품에서 재사용할 수 있지만**, 현재 room/token bearer·브라우저 역할/Origin·
+  임시 viewer 인증 구현은 그대로 재사용할 수 없습니다. 두 번째 요청에는
+  `busy`와 현재 세션 종료/대체 정책을 명시
 - 연결 끊김·네트워크 전환·앱 종료를 `ended`로 확정하고 host의 입력 release를
   보장하는 상태 이벤트
 - 서버에 저장되는 로그와 오류에서 room/token·세션 credential을 노출하지 않는
@@ -127,9 +135,12 @@ offer를 보내면 host가 answer를 보내는 구조입니다. 이를 유지한
 ### Windows 앱
 
 장치 목록과 세션 화면은 WinUI 3 또는 동등한 지원 UI 프레임워크로 구현하고,
-네이티브 WebRTC 렌더러·키보드/포인터 포커스·Windows 클립보드 권한을 어댑터로
-둡니다. Windows에서의 실제 설치·입력·H.264 디코드·RDP 비교는 Windows 장비나
-호환 CI/검증 환경에서 별도로 확인해야 합니다.
+네이티브 WebRTC 렌더러·키보드/포인터 포커스·Windows 클립보드 API를 어댑터로
+둡니다. Windows 클립보드는 macOS의 TCC/Accessibility 권한과 같은 단일 사용자
+권한으로 가정하지 않습니다. Win32와 WinUI 3의 패키징 방식, 포그라운드/백그라운드
+접근 제약, 클립보드 변경 감시·보안 정책을 각각 확인해야 합니다. Windows에서의
+실제 설치·입력·H.264 디코드·RDP 비교는 Windows 장비나 호환 CI/검증 환경에서
+별도로 확인해야 합니다.
 
 ### macOS 앱
 

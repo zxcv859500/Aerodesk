@@ -388,9 +388,10 @@ UI는 Microsoft Remote Desktop처럼 PC 목록과 원격 세션을 분리하는 
     선택해 세션을 시작합니다. 브라우저 viewer·Chrome loopback은 이 요구사항의
     완료 증거로 사용하지 않습니다.
   - 결론: 기존 H.264 RTP, ICE/TURN, WebRTC `control` 데이터 채널, 입력·클립보드
-    메시지의 bounded 계약은 공통 transport로 재사용할 수 있습니다. 현재 relay의
-    room/token bearer, 브라우저 Origin 전제, 탭 메모리 PC 목록, host당 단일
-    임시 viewer 세션은 native client 제품 계약으로 재사용할 수 없습니다.
+    메시지의 bounded 계약과 초기 제품의 host당 단일 세션 정책은 공통 transport/
+    session 정책으로 재사용할 수 있습니다. 현재 relay의 room/token bearer,
+    브라우저 Origin 전제, 탭 메모리 PC 목록, 임시 viewer 인증 구현은 native
+    client 제품 계약으로 그대로 재사용할 수 없습니다.
   - 필요한 변경: 장치 디렉터리와 presence, OS 보안 저장소를 사용하는 공개키
     pairing·취소, native client handshake/protocol version, 세션 요청·승인·취소·
     재접속 수명주기, Windows/macOS별 UI·렌더러 adapter를 후속 작업으로
