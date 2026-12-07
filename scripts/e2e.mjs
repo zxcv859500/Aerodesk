@@ -118,6 +118,15 @@ async function waitForDecodedFrames(page, minimum = 5) {
       .reduce((total, stat) => total + (stat.framesDecoded ?? 0), 0);
   });
 }
+async function writeHostCommand(hostProcess, command) {
+  const payload = Buffer.from(JSON.stringify(command));
+  const packet = Buffer.alloc(5 + payload.length);
+  packet.writeUInt32BE(1 + payload.length, 0);
+  packet[4] = 2;
+  payload.copy(packet, 5);
+  if (!hostProcess.stdin.write(packet))
+    await new Promise((resolve) => hostProcess.stdin.once("drain", resolve));
+}
 async function selectedCandidate(page) {
   return page.evaluate(async () => {
     const pc = window.__testPeers.at(-1);
@@ -312,6 +321,18 @@ try {
     },
     { forceTURN },
   );
+  await context.addInitScript(() => {
+    window.__testClipboard = { text: "" };
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: {
+        readText: async () => window.__testClipboard.text,
+        writeText: async (text) => {
+          window.__testClipboard.text = text;
+        },
+      },
+    });
+  });
   const storagePage = await context.newPage();
   const storagePageErrors = [];
   storagePage.on("pageerror", (error) => storagePageErrors.push(error.message));
@@ -446,6 +467,89 @@ try {
     "viewer must start view-only",
   );
   await page.locator("#control-toggle").check();
+  await page.locator("#session-options > summary").click();
+  const clipboardText = "virtual clipboard 가\nline two";
+  await page.evaluate((text) => {
+    window.__testClipboard.text = text;
+  }, clipboardText);
+  await page.locator("#paste-clipboard").click();
+  await until(
+    () =>
+      events.some(
+        (event) => event.type === "clipboard-set" && event.text === clipboardText,
+      ),
+    "browser clipboard text reaches the host data channel",
+  );
+  const clipboardBoundary = "x".repeat(8 * 1024);
+  await page.evaluate((text) => {
+    window.__testClipboard.text = text;
+  }, clipboardBoundary);
+  await page.locator("#paste-clipboard").click();
+  await until(
+    () =>
+      events.some(
+        (event) => event.type === "clipboard-set" && event.text === clipboardBoundary,
+      ),
+    "8 KiB browser clipboard reaches the host data channel",
+  );
+  const clipboardEventsBeforeOversize = events.filter(
+    (event) => event.type === "clipboard-set",
+  ).length;
+  await page.evaluate((text) => {
+    window.__testClipboard.text = text;
+  }, "x".repeat(8 * 1024 + 1));
+  await page.locator("#paste-clipboard").click();
+  await until(
+    () =>
+      page
+        .locator("#message")
+        .textContent()
+        .then((text) => text.includes("너무 깁니다")),
+    "oversized clipboard rejection message",
+  );
+  assert.equal(
+    events.filter((event) => event.type === "clipboard-set").length,
+    clipboardEventsBeforeOversize,
+    "oversized browser clipboard is not sent to the host",
+  );
+  let clipboardGetEvents = events.filter(
+    (event) => event.type === "clipboard-get",
+  ).length;
+  await page.locator("#copy-clipboard").click();
+  await until(
+    () =>
+      events.filter((event) => event.type === "clipboard-get").length >
+      clipboardGetEvents,
+    "browser requests the host clipboard",
+  );
+  const hostClipboardText = "host clipboard 가\nline two";
+  await writeHostCommand(host, {
+    type: "clipboard-text",
+    text: hostClipboardText,
+  });
+  await until(
+    () => page.evaluate(() => window.__testClipboard.text === "host clipboard 가\nline two"),
+    "host clipboard text reaches the browser clipboard adapter",
+  );
+  clipboardGetEvents = events.filter(
+    (event) => event.type === "clipboard-get",
+  ).length;
+  await page.locator("#copy-clipboard").click();
+  await until(
+    () =>
+      events.filter((event) => event.type === "clipboard-get").length >
+      clipboardGetEvents,
+    "browser requests the host clipboard for the boundary case",
+  );
+  const hostClipboardBoundary = "y".repeat(8 * 1024);
+  await writeHostCommand(host, {
+    type: "clipboard-text",
+    text: hostClipboardBoundary,
+  });
+  await until(
+    () => page.evaluate((text) => window.__testClipboard.text === text, hostClipboardBoundary),
+    "8 KiB host clipboard reaches the browser clipboard adapter",
+  );
   await video.click();
   await page.keyboard.press("a");
   await page.mouse.wheel(0, 80);
@@ -500,6 +604,8 @@ try {
         .some((e) => e.type === "status" && e.state === "ready"),
     "disconnect",
   );
+  assert.equal(await page.locator("#paste-clipboard").isDisabled(), true);
+  assert.equal(await page.locator("#copy-clipboard").isDisabled(), true);
   await page.locator("#connect").click();
   await waitForVideo(page);
 
@@ -640,6 +746,8 @@ try {
           "encrypted WebRTC video decode",
           "viewer RTP timestamps correlate with host frame IDs",
           "view-only default",
+          "clipboard text transfer and 8 KiB limits",
+          "clipboard actions disabled after disconnect",
           "keyboard/pointer/wheel",
           "release on blur",
           "disconnect/reconnect",
