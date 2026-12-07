@@ -141,6 +141,7 @@ AD-001의 Mac 전용 동작과 AD-013의 외부 실측은 실제 기기·외부 
     반영된 것을 확인했습니다.
 
   - PR #70 merge 기록: 최종 head `72cb93912aac4e3c8e4d02888b0bbc05e0f9c3af`의 [독립 재리뷰](https://github.com/zxcv859500/Aerodesk/pull/70#issuecomment-7493600958)는 첫 P2 지적이 수정됐고 남은 실행 가능한 발견 사항이 없다고 확인했습니다. `npm --prefix web test` 12/12가 통과했습니다. 이 head에는 GitHub Actions run/status가 생성되지 않았고 branch에 필수 체크도 설정되지 않아, 로컬 결과만 검증으로 기록합니다. PR #70은 squash merge commit `e184740d302943dfec836cf6781c820e92f06040`로 병합됐고 `origin/main`에서 같은 SHA를 확인했습니다. AD-013의 실제 12시간 세션, 입력→표시 지연과 RDP 비교는 계속 미완료입니다.
+  - PR #78 병합 근거 (2026-12-07): 최종 head `71f61193b0a8ccf5beaf03278d1d28ebf6fc700c`의 [독립 리뷰](https://github.com/zxcv859500/Aerodesk/pull/78#issuecomment-7499624329)는 p50/p95 nearest-rank 일치, 상관 Map 상한 및 문서 범위를 확인해 실행 가능한 발견 사항이 없다고 기록했습니다. GitHub Actions PR run [47945497921](https://github.com/zxcv859500/Aerodesk/actions/runs/47945497921)의 Linux·macOS·Windows job이 모두 성공했습니다. 동일 head의 중복 push run `47945486437`은 quota 절약을 위해 취소했고 검증으로 사용하지 않았습니다. PR #78은 squash merge commit `20d347162537d33b33ff91dee98a4a137f57c365`로 병합됐고 GitHub의 Merged 상태 및 `origin/main`에서 확인했습니다. 물리 입력→표시 측정, 외부망과 RDP 성능 비교는 계속 미완료입니다.
 - [ ] **AD-001 · Mac 실기기 화면 캡처 — 외부 환경 필요**
   - 필요한 환경: M2 이상·macOS 14 이상 Mac, 화면 기록 권한, 내장/외장 디스플레이 및
     디스플레이를 연결하지 않은 MacBook 검증 환경.
