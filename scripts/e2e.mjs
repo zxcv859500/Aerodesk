@@ -338,8 +338,10 @@ try {
   await storagePage.locator("#save-pc").click();
   assert.equal(await storagePage.locator(".pc-card").count(), 1);
   await assertNoPersistentBrowserStorage(storagePage);
-  assert.equal(await storagePage.locator("#room").inputValue(), "");
-  assert.equal(await storagePage.locator("#token").inputValue(), "");
+  await until(async () =>
+    (await storagePage.locator("#room").inputValue()) === "" &&
+    (await storagePage.locator("#token").inputValue()) === "",
+  "manual credential inputs cleared after dialog close");
   await storagePage.reload();
   assert.equal(await storagePage.locator(".pc-card").count(), 0);
   assert.equal(await storagePage.locator("#pc-count").textContent(), "0");
@@ -350,7 +352,9 @@ try {
   await storagePage.locator("#save-pc").click();
   assert.equal(await storagePage.locator(".pc-card").count(), 1);
   await assertNoPersistentBrowserStorage(storagePage);
-  assert.equal(await storagePage.locator("#session-link").inputValue(), "");
+  await until(async () =>
+    (await storagePage.locator("#session-link").inputValue()) === "",
+  "session-link input cleared after dialog close");
   assert(!storagePage.url().includes("d".repeat(64)));
   await storagePage.reload();
   assert.equal(await storagePage.locator(".pc-card").count(), 0);
