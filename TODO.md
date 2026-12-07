@@ -134,6 +134,7 @@ AD-001의 Mac 전용 동작과 AD-013의 외부 실측은 실제 기기·외부 
     `e093a1377abae226f94dd29f883d684b852455cd`로 병합됐고 같은 SHA가 `origin/main`에
     반영된 것을 확인했습니다.
 
+  - PR #70 merge 기록: 최종 head `72cb93912aac4e3c8e4d02888b0bbc05e0f9c3af`의 [독립 재리뷰](https://github.com/zxcv859500/Aerodesk/pull/70#issuecomment-7493600958)는 첫 P2 지적이 수정됐고 남은 실행 가능한 발견 사항이 없다고 확인했습니다. `npm --prefix web test` 12/12가 통과했습니다. 이 head에는 GitHub Actions run/status가 생성되지 않았고 branch에 필수 체크도 설정되지 않아, 로컬 결과만 검증으로 기록합니다. PR #70은 squash merge commit `e184740d302943dfec836cf6781c820e92f06040`로 병합됐고 `origin/main`에서 같은 SHA를 확인했습니다. AD-013의 실제 12시간 세션, 입력→표시 지연과 RDP 비교는 계속 미완료입니다.
 - [ ] **AD-001 · Mac 실기기 화면 캡처 — 외부 환경 필요**
   - 필요한 환경: M2 이상·macOS 14 이상 Mac, 화면 기록 권한, 내장/외장 디스플레이 및
     디스플레이를 연결하지 않은 MacBook 검증 환경.
