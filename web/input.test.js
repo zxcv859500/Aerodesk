@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { calculateMetrics, isSupportedKeyCode, keyReleaseEvent, mapPointer, normalizeWheel, parseSessionLink, validateClipboardText, validateSession } from './input.js';
-import { recoveryDecision } from './recovery.js';
+import { recoveryDecision, shouldRetryRelayError } from './recovery.js';
 import { createTelemetry, summarizeTelemetry } from './telemetry.js';
 
 test('supports only keys understood by both host protocol and native Mac input', () => {
@@ -91,6 +91,17 @@ test('limits automatic recovery and uses bounded backoff', () => {
   assert.deepEqual(recoveryDecision(2), { retry: true, delayMs: 4000 });
   assert.deepEqual(recoveryDecision(3), { retry: false, delayMs: 0 });
   assert.deepEqual(recoveryDecision(-1), { retry: false, delayMs: 0 });
+});
+
+test('retries transient relay registration errors only within the recovery budget', () => {
+  for (const message of ['authentication failed', 'session unavailable']) {
+    assert.equal(shouldRetryRelayError(message, 0), false, message);
+    assert.equal(shouldRetryRelayError(message, 1), true, message);
+    assert.equal(shouldRetryRelayError(message, 2), true, message);
+    assert.equal(shouldRetryRelayError(message, 3), false, message);
+  }
+  assert.equal(shouldRetryRelayError('relay unavailable', 1), false);
+  assert.equal(shouldRetryRelayError('authentication failed', -1), false);
 });
 
 test('keeps viewer telemetry monotonic and summarizes measured samples', () => {

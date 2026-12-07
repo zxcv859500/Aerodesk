@@ -21,6 +21,7 @@ let browser;
 let frameTimer;
 let childLogs = "";
 let testPage;
+let hostGateProxy;
 const hostEvents = [];
 const signalEvents = [];
 const turnCredentialFingerprints = [];
@@ -41,6 +42,81 @@ async function unusedPort() {
   const port = socket.address().port;
   await new Promise((resolve) => socket.close(resolve));
   return port;
+}
+async function startHostGateProxy(targetPort) {
+  let paused = false;
+  const connections = new Set();
+  const server = net.createServer((client) => {
+    const state = { client, upstream: null, connecting: false, pending: [] };
+    connections.add(state);
+    state.connect = () => {
+      if (paused || state.connecting || state.upstream || client.destroyed)
+        return;
+      state.connecting = true;
+      const upstream = net.connect(targetPort, "127.0.0.1");
+      state.upstream = upstream;
+      upstream.on("connect", () => {
+        state.connecting = false;
+        for (const chunk of state.pending) upstream.write(chunk);
+        state.pending = [];
+      });
+      upstream.on("data", (chunk) => {
+        if (!client.destroyed) client.write(chunk);
+      });
+      upstream.on("end", () => client.end());
+      upstream.on("error", () => {
+        state.connecting = false;
+        if (state.upstream === upstream) state.upstream = null;
+        client.destroy();
+      });
+      upstream.on("close", () => {
+        state.connecting = false;
+        if (state.upstream === upstream) state.upstream = null;
+        if (!client.destroyed) client.destroy();
+      });
+    };
+    client.on("data", (chunk) => {
+      if (state.upstream && !state.connecting) state.upstream.write(chunk);
+      else {
+        state.pending.push(Buffer.from(chunk));
+        if (state.pending.reduce((size, part) => size + part.length, 0) > 65536)
+          client.destroy();
+      }
+    });
+    client.on("end", () => state.upstream?.end());
+    client.on("error", () => state.upstream?.destroy());
+    client.on("close", () => {
+      connections.delete(state);
+      state.upstream?.destroy();
+    });
+    state.connect();
+  });
+  await new Promise((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", resolve);
+  });
+  return {
+    port: server.address().port,
+    pause() {
+      paused = true;
+      for (const state of connections) {
+        state.upstream?.destroy();
+        state.upstream = null;
+        state.connecting = false;
+      }
+    },
+    resume() {
+      paused = false;
+      for (const state of connections) state.connect();
+    },
+    close() {
+      for (const state of connections) {
+        state.client.destroy();
+        state.upstream?.destroy();
+      }
+      return new Promise((resolve) => server.close(resolve));
+    },
+  };
 }
 function start(args, env, binary = "aerodesk-engine") {
   const child = spawn(join(root, "build", `${binary}${binarySuffix}`), args, {
@@ -238,8 +314,9 @@ try {
     }
   }, "relay HTTP listener");
   assert.equal(relay.exitCode, null);
+  hostGateProxy = await startHostGateProxy(port);
   const host = start(["host"], {
-    AERODESK_RELAY_URL: `ws://127.0.0.1:${port}/ws`,
+    AERODESK_RELAY_URL: `ws://127.0.0.1:${hostGateProxy.port}/ws`,
     AERODESK_HOST_KEY: hostKey,
     AERODESK_ROOM: room,
     AERODESK_TOKEN: token,
@@ -253,7 +330,7 @@ try {
     partial = lines.pop();
     for (const line of lines) {
       try {
-        events.push(JSON.parse(line));
+        events.push({ ...JSON.parse(line), observedAt: Date.now() });
       } catch {
         throw new Error("Non-JSON engine stdout");
       }
@@ -309,6 +386,29 @@ try {
       window.__testChannels = [];
       window.__testStates = [];
       window.__testCandidates = [];
+      const originalSetTimeout = window.setTimeout.bind(window);
+      const originalClearTimeout = window.clearTimeout.bind(window);
+      window.__testHoldNextRecoveryTimer = false;
+      window.__testHeldRecoveryTimer = null;
+      window.setTimeout = (callback, delay, ...args) => {
+        if (window.__testHoldNextRecoveryTimer && delay === 1000) {
+          window.__testHoldNextRecoveryTimer = false;
+          const id = originalSetTimeout(() => {}, 60000);
+          window.__testHeldRecoveryTimer = {
+            id,
+            callback: () => callback(...args),
+          };
+          return id;
+        }
+        return originalSetTimeout(callback, delay, ...args);
+      };
+      window.__testReleaseHeldRecoveryTimer = () => {
+        const held = window.__testHeldRecoveryTimer;
+        if (!held) throw new Error("held recovery timer was not found");
+        originalClearTimeout(held.id);
+        window.__testHeldRecoveryTimer = null;
+        held.callback();
+      };
       window.RTCPeerConnection = new Proxy(Original, {
         construct(target, args) {
           const config = { ...args[0] };
@@ -459,6 +559,11 @@ try {
           signalEvents.push({
             direction,
             type: message.type,
+            observedAt: Date.now(),
+            viewerMissingHost:
+              direction === "framereceived" &&
+              message.type === "error" &&
+              message.message === "authentication failed",
             sdpBytes: message.sdp?.length,
             candidateCount: sdpLines?.filter((line) =>
               line.startsWith("a=candidate:"),
@@ -763,16 +868,93 @@ try {
     assert.deepEqual(recoveredCandidate, { local: "relay", remote: "relay" });
     turnCredentialsRefreshed = true;
   }
-  await page.locator("#disconnect").click();
-
-  const hostEventsBeforeRestart = events.length;
+  const peersBeforeWebSocketError = await page.evaluate(
+    () => window.__testPeers.length,
+  );
+  const hostConnectionsBeforeWebSocketError = events.filter(
+    (event) => event.type === "status" && event.state === "connected",
+  ).length;
+  await page.evaluate(() => {
+    const socket = window.__testSockets.at(-1);
+    if (!socket || socket.readyState !== WebSocket.OPEN)
+      throw new Error("active signaling socket was not found");
+    if (typeof socket.onerror !== "function")
+      throw new Error("signaling error handler was not installed");
+    socket.onerror(new Event("error"));
+    socket.close(1000, "virtual signaling error");
+  });
+  await page.waitForFunction(
+    () => document.body.dataset.state === "recovering",
+    null,
+    { timeout: 5000 },
+  );
+  await page.waitForFunction(
+    (previousPeers) =>
+      document.body.dataset.state === "connected" &&
+      window.__testPeers.length > previousPeers,
+    peersBeforeWebSocketError,
+    { timeout: 25000 },
+  );
+  await waitForVideo(page);
+  const webSocketErrorRecoveryFrames = await waitForDecodedFrames(page);
+  await until(
+    () =>
+      events.filter((event) => event.type === "status" && event.state === "connected")
+        .length > hostConnectionsBeforeWebSocketError,
+    "host renegotiates after an established signaling WebSocket error",
+  );
+  if (forceTURN)
+    assert.deepEqual(await selectedCandidate(page), {
+      local: "relay",
+      remote: "relay",
+    });
+  assert.equal(
+    await controlToggle.isChecked(),
+    false,
+    "remote control remains disabled after signaling error recovery",
+  );
+  const peersBeforeRelayRestart = await page.evaluate(
+    () => window.__testPeers.length,
+  );
+  const hostConnectionsBeforeRelayRestart = events.filter(
+    (event) => event.type === "status" && event.state === "connected",
+  ).length;
+  const hostReadyBeforeRelayRestart = events.filter(
+    (event) => event.type === "status" && event.state === "ready",
+  ).length;
+  const hostDisconnectsBeforeRelayRestart = events.filter(
+    (event) => event.type === "status" && event.state === "disconnected",
+  ).length;
+  const turnCredentialsBeforeRestart = turnCredentialFingerprints.length;
+  const previousTurnCredentialBeforeRestart = turnCredentialFingerprints.at(-1);
   const previousRelay = relay;
+  await page.evaluate(() => {
+    window.__testHoldNextRecoveryTimer = true;
+  });
   previousRelay.kill("SIGTERM");
   await until(
     () => previousRelay.exitCode !== null || previousRelay.signalCode !== null,
     "local relay shutdown",
     5000,
   );
+  await page.waitForFunction(
+    () =>
+      document.body.dataset.state === "recovering" &&
+      window.__testHeldRecoveryTimer !== null,
+    null,
+    { timeout: 10000 },
+  );
+  await until(
+    () =>
+      events.filter(
+        (event) => event.type === "status" && event.state === "disconnected",
+      ).length > hostDisconnectsBeforeRelayRestart,
+    "host observes the relay outage before viewer retry",
+  );
+  const relayOutageEvent = events
+    .filter((event) => event.type === "status" && event.state === "disconnected")
+    .at(-1);
+  hostGateProxy.pause();
   relay = start(relayArgs, relayEnv);
   await until(async () => {
     try {
@@ -781,25 +963,65 @@ try {
       return false;
     }
   }, "restarted relay HTTP listener");
-  await until(() => {
-    const afterRestart = events.slice(hostEventsBeforeRestart);
-    const disconnected = afterRestart.findIndex(
-      (event) => event.type === "status" && event.state === "disconnected",
-    );
-    return (
-      disconnected >= 0 &&
-      afterRestart
-        .slice(disconnected + 1)
-        .some((event) => event.type === "status" && event.state === "ready")
-    );
-  }, "host re-authenticates after local relay process restart");
-  const turnCredentialsBeforeRestart = turnCredentialFingerprints.length;
-  const previousTurnCredentialBeforeRestart = turnCredentialFingerprints.at(-1);
-  await page.locator("#connect").click();
+  await page.evaluate(() => window.__testReleaseHeldRecoveryTimer());
+  await until(
+    () =>
+      signalEvents.filter(
+        (event) =>
+          event.viewerMissingHost && event.observedAt > relayOutageEvent.observedAt,
+      ).length > 0,
+    "viewer registers first and receives a transient missing-host error",
+  );
+  const viewerFirstRelayError = signalEvents.find(
+    (event) =>
+      event.viewerMissingHost && event.observedAt > relayOutageEvent.observedAt,
+  );
+  assert.equal(viewerFirstRelayError.direction, "framereceived");
+  hostGateProxy.resume();
+  assert.equal(
+    events.some(
+      (event) =>
+        event.type === "status" &&
+        event.state === "ready" &&
+        event.observedAt > relayOutageEvent.observedAt &&
+        event.observedAt <= viewerFirstRelayError.observedAt,
+    ),
+    false,
+    "viewer retry reaches the relay before host re-authentication",
+  );
+  await until(
+    () =>
+      events.filter((event) => event.type === "status" && event.state === "ready")
+        .length > hostReadyBeforeRelayRestart,
+    "host re-authenticates after active-session relay restart",
+  );
+  const hostReauthenticatedAfterViewerError = events.find(
+    (event) =>
+      event.type === "status" &&
+      event.state === "ready" &&
+      event.observedAt > viewerFirstRelayError.observedAt,
+  );
+  assert.ok(
+    hostReauthenticatedAfterViewerError,
+    "host re-authenticates after the viewer's transient registration error",
+  );
+  await page.waitForFunction(
+    (previousPeers) =>
+      document.body.dataset.state === "connected" &&
+      window.__testPeers.length > previousPeers,
+    peersBeforeRelayRestart,
+    { timeout: 25000 },
+  );
   await waitForVideo(page);
   const relayRestartFrames = await waitForDecodedFrames(page);
+  await until(
+    () =>
+      events.filter((event) => event.type === "status" && event.state === "connected")
+        .length > hostConnectionsBeforeRelayRestart,
+    "host renegotiates after active-session relay restart",
+  );
   const restartCandidate = await selectedCandidate(page);
-  assert.ok(restartCandidate, "ICE pair is selected after relay restart");
+  assert.ok(restartCandidate, "ICE pair is selected after active-session relay restart");
   if (forceTURN) {
     assert.deepEqual(restartCandidate, { local: "relay", remote: "relay" });
     await until(
@@ -811,6 +1033,8 @@ try {
       previousTurnCredentialBeforeRestart,
       "TURN credentials change after relay restart",
     );
+  } else {
+    assert.deepEqual(restartCandidate, { local: "host", remote: "host" });
   }
   let turnRestartFrames = null;
   if (forceTURN) {
@@ -921,7 +1145,11 @@ try {
         viewerReleaseDelivered,
         turnCredentialsRefreshed,
         recoveryFrames,
+        webSocketErrorRecoveryFrames,
         relayRestartFrames,
+        viewerFirstRecovery:
+          viewerFirstRelayError.observedAt <
+          hostReauthenticatedAfterViewerError.observedAt,
         turnRestartFrames,
         decoded,
         checks: [
@@ -935,8 +1163,10 @@ try {
           "release on blur",
           "disconnect/reconnect",
           "automatic recovery after viewer signaling socket closes",
+          "automatic recovery after an established signaling WebSocket error",
           "host teardown releases held input; viewer message delivery tracked separately",
-          "host re-authentication after local relay process restart",
+          "viewer retries before host re-authentication after active relay restart",
+          "host re-registration gated until viewer retry is observed",
           ...(forceTURN
             ? ["viewer recovery after local TURN fixture restart"]
             : []),
@@ -994,6 +1224,7 @@ try {
 } finally {
   clearInterval(frameTimer);
   await browser?.close();
+  await hostGateProxy?.close();
   for (const child of processes.reverse()) {
     child.stdin?.end();
     child.kill("SIGTERM");
