@@ -432,12 +432,13 @@ AD-001의 Mac 전용 동작과 AD-013의 외부 실측은 실제 기기·외부 
     재접속 중인 viewer의 `authentication failed`/`session unavailable`은 최대 3회 backoff 안에서
     재시도하고, 초기에 연결된 WebSocket의 error/close도 복구 경로로 보냅니다. 단위 테스트가
     초기 오류·알 수 없는 relay 오류와 재시도 예산 경계를 확인합니다. E2E는 viewer의 첫 1초
-    재시도 timer를 보류하고 relay를 재기동한 뒤 host의 첫 실패 상태를 확인해 timer를 해제합니다.
-    direct와 forced TURN 모두 viewer의 등록 오류가 host 재인증보다 먼저 오고, 재시도 후 host가
-    재인증·재협상하며 새 peer 영상 5프레임을 받는 것을 확인했습니다. 별도 synthetic WebSocket
-    error/close도 복구하고 5프레임을 디코딩했습니다. Docker Go 1.27에서 `go test -race ./...`,
+    재시도 timer를 보류하고 relay를 재기동합니다. viewer의 `authentication failed` 응답을
+    관찰할 때까지 테스트용 TCP 게이트가 host signaling handshake를 막아 등록 순서를 고정합니다.
+    게이트를 연 뒤 host 재인증·재협상과 viewer 새 peer 영상 5프레임을 확인했습니다. direct와
+    forced TURN 모두 이 순서가 통과했습니다. 별도 synthetic WebSocket error/close도 복구하고
+    각 경로에서 5프레임을 디코딩했습니다. Docker Go 1.27에서 `go test -race ./...`,
     `go vet ./...`, 최신 임베드 웹 앱 빌드가 통과했고 웹 단위 테스트는 13/13입니다. 최종 E2E는
-    direct `host/host` 합성 640×360 영상 71프레임, forced TURN `relay/relay` 69프레임을
+    direct `host/host`와 forced TURN `relay/relay` 각각 합성 640×360 영상 72프레임을
     디코딩했습니다. 두 경로 모두 재시작 viewer release는 host teardown 전에 전달되지 않았고,
     TURN 자격 증명 fingerprint 변경과 local TURN fixture 재시작 뒤 5프레임도 확인했습니다.
     이는 Cloud의 합성 영상·로컬 relay/TURN·브라우저 fault injection입니다. 실기기 입력, 실제

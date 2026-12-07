@@ -21,6 +21,7 @@ let browser;
 let frameTimer;
 let childLogs = "";
 let testPage;
+let hostGateProxy;
 const hostEvents = [];
 const signalEvents = [];
 const turnCredentialFingerprints = [];
@@ -41,6 +42,81 @@ async function unusedPort() {
   const port = socket.address().port;
   await new Promise((resolve) => socket.close(resolve));
   return port;
+}
+async function startHostGateProxy(targetPort) {
+  let paused = false;
+  const connections = new Set();
+  const server = net.createServer((client) => {
+    const state = { client, upstream: null, connecting: false, pending: [] };
+    connections.add(state);
+    state.connect = () => {
+      if (paused || state.connecting || state.upstream || client.destroyed)
+        return;
+      state.connecting = true;
+      const upstream = net.connect(targetPort, "127.0.0.1");
+      state.upstream = upstream;
+      upstream.on("connect", () => {
+        state.connecting = false;
+        for (const chunk of state.pending) upstream.write(chunk);
+        state.pending = [];
+      });
+      upstream.on("data", (chunk) => {
+        if (!client.destroyed) client.write(chunk);
+      });
+      upstream.on("end", () => client.end());
+      upstream.on("error", () => {
+        state.connecting = false;
+        if (state.upstream === upstream) state.upstream = null;
+        client.destroy();
+      });
+      upstream.on("close", () => {
+        state.connecting = false;
+        if (state.upstream === upstream) state.upstream = null;
+        if (!client.destroyed) client.destroy();
+      });
+    };
+    client.on("data", (chunk) => {
+      if (state.upstream && !state.connecting) state.upstream.write(chunk);
+      else {
+        state.pending.push(Buffer.from(chunk));
+        if (state.pending.reduce((size, part) => size + part.length, 0) > 65536)
+          client.destroy();
+      }
+    });
+    client.on("end", () => state.upstream?.end());
+    client.on("error", () => state.upstream?.destroy());
+    client.on("close", () => {
+      connections.delete(state);
+      state.upstream?.destroy();
+    });
+    state.connect();
+  });
+  await new Promise((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", resolve);
+  });
+  return {
+    port: server.address().port,
+    pause() {
+      paused = true;
+      for (const state of connections) {
+        state.upstream?.destroy();
+        state.upstream = null;
+        state.connecting = false;
+      }
+    },
+    resume() {
+      paused = false;
+      for (const state of connections) state.connect();
+    },
+    close() {
+      for (const state of connections) {
+        state.client.destroy();
+        state.upstream?.destroy();
+      }
+      return new Promise((resolve) => server.close(resolve));
+    },
+  };
 }
 function start(args, env, binary = "aerodesk-engine") {
   const child = spawn(join(root, "build", `${binary}${binarySuffix}`), args, {
@@ -238,8 +314,9 @@ try {
     }
   }, "relay HTTP listener");
   assert.equal(relay.exitCode, null);
+  hostGateProxy = await startHostGateProxy(port);
   const host = start(["host"], {
-    AERODESK_RELAY_URL: `ws://127.0.0.1:${port}/ws`,
+    AERODESK_RELAY_URL: `ws://127.0.0.1:${hostGateProxy.port}/ws`,
     AERODESK_HOST_KEY: hostKey,
     AERODESK_ROOM: room,
     AERODESK_TOKEN: token,
@@ -877,6 +954,7 @@ try {
   const relayOutageEvent = events
     .filter((event) => event.type === "status" && event.state === "disconnected")
     .at(-1);
+  hostGateProxy.pause();
   relay = start(relayArgs, relayEnv);
   await until(async () => {
     try {
@@ -899,6 +977,7 @@ try {
       event.viewerMissingHost && event.observedAt > relayOutageEvent.observedAt,
   );
   assert.equal(viewerFirstRelayError.direction, "framereceived");
+  hostGateProxy.resume();
   assert.equal(
     events.some(
       (event) =>
@@ -1087,6 +1166,7 @@ try {
           "automatic recovery after an established signaling WebSocket error",
           "host teardown releases held input; viewer message delivery tracked separately",
           "viewer retries before host re-authentication after active relay restart",
+          "host re-registration gated until viewer retry is observed",
           ...(forceTURN
             ? ["viewer recovery after local TURN fixture restart"]
             : []),
@@ -1144,6 +1224,7 @@ try {
 } finally {
   clearInterval(frameTimer);
   await browser?.close();
+  await hostGateProxy?.close();
   for (const child of processes.reverse()) {
     child.stdin?.end();
     child.kill("SIGTERM");
