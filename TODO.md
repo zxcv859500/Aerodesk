@@ -611,6 +611,15 @@ AD-001의 Mac 전용 동작과 AD-013의 외부 실측은 실제 기기·외부 
     Linux·Windows·macOS 모두 성공해 세 플랫폼 검증을 완료했습니다. PR #55는 squash merge commit
     `e8519497667be27f7cf14f6fbb99a97443270609`로 병합되었고 `origin/main`에서 같은 SHA를
     확인했습니다.
+  - PR #56 merge 기록: head `7424c3a9396511b4bf8841edd4e65b1f456a60df`의 [독립 리뷰](https://github.com/zxcv859500/Aerodesk/pull/56#issuecomment-7487592154)는
+    PR #55 merge 근거에 실행 가능한 발견 사항이 없다고 확인했습니다. 검증 중 PR run
+    [47858634829](https://github.com/zxcv859500/Aerodesk/actions/runs/47858634829)의 첫 macOS 시도는
+    `scripts/e2e.mjs:341`에서 dialog의 `close` 이벤트가 credential 입력란을 비우기 전에 검사해
+    실패했습니다. AD-028에 이미 기록한 race와 일치했으며, [실패·재실행 기록](https://github.com/zxcv859500/Aerodesk/pull/56#issuecomment-7487674229)과
+    [최종 결과](https://github.com/zxcv859500/Aerodesk/pull/56#issuecomment-7487934603)를 남겼습니다.
+    macOS job 재실행 `146769398578` 및 Linux·Windows job을 포함해 PR run의 세 플랫폼이 모두
+    성공했습니다. PR #56은 squash merge commit `1af7e42982153482c30a1a61915ee3513083b6d1`로
+    병합되었고 `origin/main`에서 같은 SHA를 확인했습니다.
 
 - [ ] **AD-027 · Native PC 디렉터리와 OS 보안 자격 증명 — 대기**
   - 선행: AD-011의 계정/소유권 범위 결정, native client transport와 서비스 API 구현 계획.
