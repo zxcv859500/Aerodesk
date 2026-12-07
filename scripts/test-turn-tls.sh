@@ -2,11 +2,11 @@
 set -euo pipefail
 
 if [[ "$(uname -s)" != Linux ]]; then
-  echo "This local coturn test requires Linux host networking." >&2
+  echo "This local coturn test requires Docker on Linux." >&2
   exit 2
 fi
 
-for tool in docker openssl ip ss timeout grep python3; do
+for tool in docker openssl timeout grep python3; do
   command -v "$tool" >/dev/null || {
     echo "Required command not found: $tool" >&2
     exit 2
@@ -21,15 +21,6 @@ docker_local() {
 
 image=${AERODESK_COTURN_IMAGE:-coturn/coturn:4.19.2-r0}
 tls_port=${AERODESK_TEST_TURN_TLS_PORT:-5349}
-test_ipv4=$(ip -4 route get 192.0.2.1 | awk '{for (i=1; i<=NF; i++) if ($i == "src") {print $(i+1); exit}}')
-if [[ -z "$test_ipv4" ]]; then
-  echo "Could not determine the local IPv4 address for coturn." >&2
-  exit 2
-fi
-if ss -H -ltn "sport = :$tls_port" | grep -q .; then
-  echo "TCP port $tls_port is already in use; set AERODESK_TEST_TURN_TLS_PORT." >&2
-  exit 2
-fi
 
 test_dir=$(mktemp -d)
 chmod 755 "$test_dir"
@@ -40,7 +31,9 @@ cleanup() {
   docker_local rm "$container_name" >/dev/null 2>&1 || true
   python3 -c 'import shutil,sys; shutil.rmtree(sys.argv[1], ignore_errors=True)' "$test_dir"
 }
-trap cleanup EXIT INT TERM
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 install -m 755 deploy/turn-entrypoint.sh "$test_dir/turn-entrypoint.sh"
 cat > "$test_dir/start-coturn.sh" <<'CONTAINER_SCRIPT'
@@ -57,15 +50,15 @@ exec /etc/coturn/turn-entrypoint.sh
 CONTAINER_SCRIPT
 chmod 755 "$test_dir/start-coturn.sh"
 
-docker_local run --rm --detach --name "$container_name" --network host \
+docker_local run --rm --detach --name "$container_name" --network none \
   --read-only --tmpfs /tmp:size=8m,mode=1777 \
   --cap-drop ALL --cap-add NET_BIND_SERVICE \
   --security-opt no-new-privileges:true \
   --mount "type=bind,src=$test_dir/turn-entrypoint.sh,dst=/etc/coturn/turn-entrypoint.sh,readonly" \
   --mount "type=bind,src=$test_dir/start-coturn.sh,dst=/etc/coturn/start-coturn.sh,readonly" \
   -e AERODESK_DOMAIN=localhost \
-  -e "AERODESK_PUBLIC_IP=$test_ipv4" \
-  -e "AERODESK_TURN_RELAY_IP=$test_ipv4" \
+  -e AERODESK_PUBLIC_IP=127.0.0.1 \
+  -e AERODESK_TURN_RELAY_IP=127.0.0.1 \
   -e "AERODESK_TURN_SECRET=$turn_secret" \
   -e "AERODESK_TURN_TLS_PORT=$tls_port" \
   -e AERODESK_TURN_TLS_CERT=/tmp/aerodesk-turn-tls-test/fullchain.pem \
@@ -83,14 +76,13 @@ for attempt in {1..30}; do
   fi
   sleep 0.25
 done
-docker_local exec "$container_name" cat /tmp/aerodesk-turn-tls-test/fullchain.pem > "$test_dir/fullchain.pem"
-
 verified=0
 for attempt in {1..30}; do
-  if tls_output=$(timeout 3s openssl s_client \
+  if tls_output=$(docker_local exec "$container_name" timeout 3s openssl s_client \
     -connect "127.0.0.1:$tls_port" \
     -servername localhost -verify_hostname localhost \
-    -CAfile "$test_dir/fullchain.pem" -verify_return_error -brief </dev/null 2>&1); then
+    -CAfile /tmp/aerodesk-turn-tls-test/fullchain.pem \
+    -verify_return_error -brief </dev/null 2>&1); then
     if printf '%s\n' "$tls_output" | grep -q '^Verification: OK$'; then
       verified=1
       break
@@ -128,4 +120,4 @@ if printf '%s\n' "$peer_output" | grep -q 'error 403'; then
   printf '%s\n' "$peer_output" >&2
   exit 1
 fi
-echo "TURN/TLS IPv4 peer permission passed (RFC 5737 test address; no peer response expected)."
+echo "TURN/TLS IPv4 peer permission passed (RFC 5737 TEST-NET-1 address; no peer response expected)."

@@ -540,10 +540,12 @@ AD-001의 Mac 전용 동작과 AD-013의 외부 실측은 실제 기기·외부 
 - [ ] **AD-009 · 443 제한망 지원 — 외부 환경 필요**
   - 구현: TURN/TLS 인증서와 TLS 포트 설정을 지원합니다.
   - Cloud 가상 검증 (2026-12-07): Docker `coturn/coturn:4.19.2-r0`와 임시 인증서로 TLS
-    listener, 인증서 이름 검증, TURN REST HMAC allocation, IPv4 peer permission을 확인했습니다.
+    `--network none`으로 외부 인터페이스를 제거한 컨테이너에서 TLS listener, 인증서 이름 검증,
+    TURN REST HMAC allocation, RFC 5737 TEST-NET-1 IPv4 peer permission을 확인했습니다.
     시험에서 인증서 경로의 `/`로 설정 생성 `sed`가 실패하는 문제를 찾아 `printf` 기반 생성으로
-    수정했습니다. 또한 Coturn 4.19.2의 `denied-peer-ip=::`가 일반 IPv4 peer까지 거부하는 것을
-    재현해 해당 규칙을 제거했습니다. 재현 명령은 `scripts/test-turn-tls.sh`이고 Linux CI에 추가했습니다.
+    수정했습니다. 또한 Coturn 4.19.2의 `denied-peer-ip=::`가 IPv4 peer까지 거부하는 것을
+    재현해 해당 규칙을 제거했습니다. 자동 검증은 예약된 TEST-NET-1 주소만 사용합니다.
+    재현 명령은 `scripts/test-turn-tls.sh`이고 Linux CI에 추가했습니다.
   - 미완료: 로컬 5349 시험은 공인 인증서, 외부 TCP 443 접근성, L4 분기, 제한망 클라이언트,
     인증서 자동 갱신을 검증하지 않았습니다. 별도 공인 서버/IP 또는 L4 분기와 실제 제한망이 필요합니다.
 - [ ] **AD-010 · PC 목록·설정 저장:** 현재 탭 메모리만 사용하는 연결 정보의 저장 범위,
