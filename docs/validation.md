@@ -53,6 +53,25 @@ macOS를 부팅하지 않으며 ScreenCaptureKit, TCC 권한,
 대체하지 않습니다. 현재 Cloud executor에는 `/dev/kvm`, QEMU, macOS runtime이
 없어 이 환경 안에서 Mac VM을 띄우는 방식도 사용할 수 없습니다.
 
+#### 임시 가상 게이트 최신 재검증 (AD-026, 2026-12-07)
+
+최신 `main` commit `406dddb7c5bf7e3766a355ad76c2b812dc9158af`에서 임시 개발 회귀
+게이트를 다시 실행했습니다. Docker `golang:1.27-bookworm` 컨테이너에 승인된 CA bundle을
+읽기 전용으로 연결해 `go mod download`, `go test -race ./...`, `go vet ./...`와
+`aerodesk-engine`, `turn-fixture` 빌드를 실행했고 모두 통과했습니다. Cloud Linux executor에서
+Playwright Chromium과 Docker로 만든 두 바이너리를 사용한 E2E도 두 경로 모두 통과했습니다.
+
+- 직접 연결 `npm run test:e2e`: ICE 후보 `host/host`, 합성 640×360 영상 60프레임 디코딩.
+- 테스트용 TURN 강제 경유 `E2E_TURN=1 npm run test:e2e`: ICE 후보 `relay/relay`, 61프레임 디코딩.
+- 양쪽 경로에서 WebRTC 프레임 ID 상관, 보기 전용 기본값, 키보드·포인터·휠, 포커스 이탈 시
+  입력 해제, 수동 연결 해제·재접속, 모바일 레이아웃과 JS 런타임 오류 부재를 확인했습니다.
+
+이 결과는 현재 개발 변경의 가상 소프트웨어 회귀 게이트로 사용합니다. 합성 프레임은 Mac 화면이
+아니며, 이 검증은 ScreenCaptureKit/TCC 권한, 실제 VideoToolbox 하드웨어 인코딩, CGEvent,
+물리 디스플레이·잠자기, 자동 네트워크 장애 복구, 외부 네트워크 또는 RDP 성능을 확인하지
+않습니다. 따라서 AD-026 게이트만 완료 처리하고 AD-001·AD-002·AD-004·AD-013·AD-005의
+하드웨어·외부 검증 기준은 계속 미완료로 둡니다.
+
 ## GitHub Actions 운영체제 검증
 
 `.github/workflows/ci.yml`은 다음 runner에서 같은 합성 경로와 운영체제별 빌드를
