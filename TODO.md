@@ -194,6 +194,13 @@ UI는 Microsoft Remote Desktop처럼 PC 목록과 원격 세션을 분리하는 
     다른 사용자 경로를 추측하거나 삭제하는 명령은 실행하지 않았습니다. 따라서 이 기록은
     인계된 Mac worktree의 산출물 정리를 완료했다는 뜻이 아니며, Mac 환경이 연결될 때
     정확한 경로를 먼저 확인한 뒤 안전하게 정리해야 합니다.
+  - 병합 근거: PR [#36](https://github.com/zxcv859500/Aerodesk/pull/36)의 head
+    `dd6c524b8c5772f0a787a05fb1a89cdc48c811f4`에서 독립 리뷰 결과 발견 사항 없음을
+    확인했고, GitHub Actions run
+    [47780506222](https://github.com/zxcv859500/Aerodesk/actions/runs/47780506222)의
+    Linux·Windows·macOS job이 모두 성공했습니다. PR은
+    `2978cae52e3c037e2511cf93bac5a28cb55665a1`로 병합되었고 `origin/main`에서
+    같은 merge commit을 확인했습니다.
   - 상세 결과: [Mac 실기 캡처·인코더 검증](docs/validation.md).
 
 - [ ] **AD-002 · 원격 입력과 제어 해제 — 외부 환경 필요**
