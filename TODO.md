@@ -367,9 +367,17 @@ UI는 Microsoft Remote Desktop처럼 PC 목록과 원격 세션을 분리하는 
     요청 알림까지만 확인했으며, 호스트와 viewer가 같은 시스템 pasteboard를 쓰므로 별도
     응답 내용을 대조하지 못했습니다. 사용자 PNG 클립보드는 1개 항목·1개 표현·1,951,960
     바이트가 정확히 복구됐습니다.
-  - 미완료: Safari 동작, 연결 종료 후 임시 텍스트 잔류 여부, 서로 다른 기기 사이의
-    호스트→브라우저 실제 내용 대조는 남아 있습니다. 앞서 사용한 브라우저 API 메모리 어댑터는
-    OS pasteboard 연동을 검증하지 않습니다. 이 확인 전까지 AD-020을 완료 처리하지 않습니다.
+  - Mac loopback OS 전달 확인 (2026-12-07): 설치된 Chrome의 headless 모드와 임시
+    브라우저 프로필을 사용해 로컬 relay의 실제 viewer, 데이터 채널, macOS pasteboard를
+    연결했습니다. 테스트 프로필 안에서만 clipboard read/write 권한을 허용하고 viewer가
+    연결된 뒤 호스트 제어를 켰습니다. ASCII·한글/LF·정확히 8,192 UTF-8 바이트가
+    브라우저에서 Mac pasteboard로 바이트 단위 일치했고, 8,193바이트는 거부되며 기존
+    8 KiB 값이 유지됐습니다. Mac pasteboard에 둔 한글·줄바꿈 문자열도 viewer의
+    `navigator.clipboard.readText()`에서 정확히 일치했습니다. 시험 전 pasteboard는 비어
+    있었고 종료 후 빈 원본과 정확히 일치하도록 복구했습니다. 임시 Chrome 프로필을 삭제했습니다.
+  - 미완료: Safari 동작, 연결 종료 후 임시 텍스트 잔류 여부, 별도 Windows/macOS 기기 사이의
+    전달은 남아 있습니다. 이번 시험은 같은 Mac의 loopback 연결이므로 AD-020은 완료 처리하지
+    않습니다.
 
 - [ ] **AD-009 · 443 제한망 지원:** TURN/TLS와 인증서 갱신 구성, 실제 제한망 검증.
   별도 공인 IP/서버 또는 L4 분기가 필요합니다.
