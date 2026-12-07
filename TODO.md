@@ -91,6 +91,14 @@ UI는 Microsoft Remote Desktop처럼 PC 목록과 원격 세션을 분리하는 
     이는 RTP writer→브라우저 표시 callback→응답 telemetry의 왕복이며 물리적 화면 지연은
     아닙니다. 같은 Mac의 loopback 시험이며 외부 네트워크·입력→표시 지연 또는 RDP 비교가
     아닙니다. 실제 촬영 대조, 원격 Mac 화면에서의 연결, RDP 실측은 미완료입니다.
+    2026-12-07 Cloud Linux Docker 검증에서는 Go race 테스트·vet·실행 파일 빌드와
+    합성 H.264 직접 연결 및 강제 로컬 TURN E2E가 모두 통과했습니다. 각 경로에서
+    640×360 영상 60프레임을 디코딩했고 ICE 후보는 각각 `host/host`, `relay/relay`였습니다.
+    이는 Go 엔진·릴레이·브라우저의 영상·입력 전달과 수동 재접속을 포함한 가상 소프트웨어
+    경로이며 네트워크 장애 자동 복구는 확인하지 않았습니다. ScreenCaptureKit, TCC,
+    하드웨어 VideoToolbox, CGEvent 및 물리 디스플레이 동작을 검증하지 않습니다.
+    자세한 환경과 경계는 [Cloud Docker 가상 기기 경로](docs/validation.md#cloud-docker-가상-기기-경로-2026-12-07)에
+    기록했습니다. 따라서 AD-013 성능 비교와 AD-001 Mac 실기기 기준은 계속 미완료입니다.
 
 - [ ] **AD-001 · Mac 실기기 화면 캡처 — 진행 중**
   - 필요한 환경: M2 이상·macOS 14 이상 Mac, 화면 기록 권한, 내장/외장 디스플레이 및
