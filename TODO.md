@@ -215,8 +215,41 @@ UI는 Microsoft Remote Desktop처럼 PC 목록과 원격 세션을 분리하는 
     초당 240개·burst 480개 제한 초과에 해당하지만 실제 형식/속도는 수집하지 못했습니다.
     자동화 폭주와 정상 사용자 입력 회귀를 구분할 수 없어 미확정이며, 별도 클라이언트의
     저속 단일 입력으로 재현해야 합니다.
-  - 미완료: 드래그·스크롤, 한글/IME와 입력 소스 전환, 키보드 배열, Command/Control 조합,
-    포커스 이탈과 눌린 마우스 버튼 해제, 예약 단축키, Windows/macOS 별도 클라이언트,
+  - 호스트 제어 상태 진단 (2026-12-07): 새 headless viewer 연결 뒤 호스트의
+    “키보드 및 마우스 제어 허용” 스위치가 off인 것을 확인했습니다. 연결 전에 켜 둔 설정은
+    HostModel의 새 viewer `ready` 처리에서 off로 초기화됩니다. 스위치를 켜기 전 실행한
+    자동화의 59 `input-sent` / 59 `input-ack` 표본은 Go data channel 수신만 확인하며
+    `InputController`의 CGEvent 전달이나 대상 앱 반영을 증명하지 않습니다. 시험 문서는
+    그대로 비어 있었습니다. 이 전경 앱 미확인 시도는 대상 앱 전달 성공으로 계산하지 않습니다.
+  - 전경 앱 확인 후 입력 (2026-12-07): 같은 Mac의 loopback relay와 headless Chrome viewer를
+    사용했습니다. 새 viewer 연결에서 호스트 제어 스위치가 off로 초기화되어 연결 뒤 켰고,
+    `System Events`에서 실제 앞쪽 앱이 TextEdit인 것을 확인한 다음 시험 전용 빈 문서에
+    키 입력을 보냈습니다. 59개 `input-sent` 모두 `input-ack`를 받았고, `aerodesk input probe 2026`에
+    해당하는 키가 현재 한글 입력 소스에서 한글 자모로 문서에 나타났습니다. 문서는 다시 빈 상태로
+    복원했습니다. 따라서 이 표본은 Mac 로컬 실제 앱 입력을 증명하지만 영문 입력 소스 전환은 증명하지 않습니다.
+  - 원격 포인터·스크롤 관찰 (2026-12-07): 같은 Mac의 headless Chrome viewer에서 TextEdit 시험 문서를
+    대상으로 좌우 letterbox 여백을 보정한 정규화 좌표 이벤트 7개와 wheel 이벤트 1개를 보냈고,
+    모두 `input-ack`를 받았습니다. TextEdit의 선택 상태와 스크롤바 값은 바뀌지 않았습니다.
+    같은 문서에서 로컬 스크롤은 스크롤바를 움직였습니다. ACK만으로 운영체제 동작을 증명하지 않으며,
+    원격 클릭·드래그·스크롤은 계속 미검증입니다.
+  - 자동 종료 시 연결 표시 버그 (2026-12-07): headless viewer 프로세스가 종료된 뒤 120초가 지나도
+    호스트 UI에 `원격 사용자 연결됨`과 제어 허용이 남아 있었습니다. 호스트에서 `접속 종료`를
+    눌러 복구했습니다. 원인은 Go peer의 Pion `Disconnected` 처리에서 입력 release만 알리고
+    연결 상태 이벤트를 보내지 않아 Swift `HostModel.isConnected`가 그대로 남는 경로였습니다.
+    `disconnected` 상태와 release 이벤트를 모두 보내도록 수정했고,
+    `TestDisconnectedPeerReportsStatusAndReleasesInput` 및 기존 WebRTC 통합 테스트가 통과했습니다.
+    추가로 `go test -race ./...`, `go vet ./...`, 브라우저 단위 테스트 11/11,
+    `./scripts/build-macos.sh`, `codesign --verify --deep --strict dist/AeroDesk.app`가
+    통과했습니다. CLT 26.5 SDK 빌드에서 기존 Swift 포인터·linker 경고가 나왔지만 빌드와
+    서명 검증은 성공했습니다. Go 수정 커밋 `ea04432`는 GitHub Actions run `47765375062`의
+    `engine-and-viewer`, `macos-build`, `windows-and-viewer` 세 job도 통과했습니다.
+    해당 호스티드 경로는 합성 입력·영상과 빌드를 확인하며, 실제 앱 UI의 갑작스러운 viewer
+    종료나 물리 Mac 입력 효과를 대체하지 않습니다. 새 빌드에서 앱 UI 복귀를 재시험하지 않았습니다.
+  - 정리 (2026-12-07): 호스트 공유와 loopback relay를 중지했고, 임시 TextEdit 문서를 비웠으며
+    시험용 서버 주소를 설정에서 지웠습니다. 이전 Mac 로컬 시험에서 Shift 해제는 확인했으나,
+    이번 입력 시험은 연결 종료 중 마우스 버튼 해제를 검증하지 않습니다.
+  - 미완료: 실제 클릭 좌표·드래그·스크롤, 영문 입력 소스 전환과 키보드 배열, Command/Control 조합,
+    포커스 이탈·자동 연결 종료 시 눌린 마우스 버튼 해제, 예약 단축키, 별도 Windows/macOS 클라이언트,
     외부 네트워크 검증은 수행하지 않았습니다. AD-002를 완료 처리하지 않습니다.
 
 - [ ] **AD-003 · 인터넷 서버 배포 — 외부 환경 필요**

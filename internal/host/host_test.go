@@ -66,6 +66,34 @@ func TestFrameQueueRecordsMonotonicEnqueueTime(t *testing.T) {
 	}
 }
 
+func TestDisconnectedPeerReportsStatusAndReleasesInput(t *testing.T) {
+	var events []map[string]any
+	p := &peer{
+		queue: newFrameQueue(),
+		emit: func(value any) {
+			event, ok := value.(map[string]any)
+			if !ok {
+				t.Fatalf("unexpected event type %T", value)
+			}
+			events = append(events, event)
+		},
+	}
+	p.connected.Store(true)
+	p.queue.push(protocol.Frame{ID: 1, Data: []byte{1}, Keyframe: true})
+
+	p.handleConnectionState(webrtc.PeerConnectionStateDisconnected)
+
+	if p.connected.Load() {
+		t.Fatal("disconnected peer still reports connected")
+	}
+	if len(p.queue.frames) != 0 {
+		t.Fatal("disconnected peer retained queued video")
+	}
+	if len(events) != 2 || events[0]["type"] != "status" || events[0]["state"] != "disconnected" || events[1]["type"] != "release" {
+		t.Fatalf("disconnect did not report status and release input: %#v", events)
+	}
+}
+
 func TestWebRTCVideoAndValidatedControl(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
