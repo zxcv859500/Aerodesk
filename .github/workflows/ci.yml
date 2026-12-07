@@ -40,6 +40,10 @@ jobs:
           E2E_TURN: '1'
       - name: Coturn TURN/TLS configuration and authentication
         run: ./scripts/test-turn-tls.sh
+      - name: Coturn TURN/TLS on TCP 443
+        run: ./scripts/test-turn-tls.sh
+        env:
+          AERODESK_TEST_TURN_TLS_PORT: '443'
 
   macos-build:
     runs-on: macos-15

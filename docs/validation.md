@@ -101,8 +101,9 @@ GitHub Actions PR run [47816603168](https://github.com/zxcv859500/Aerodesk/actio
 
 ### AD-009 로컬 TURN/TLS 구성 (2026-12-07)
 
-`./scripts/test-turn-tls.sh`가 외부 네트워크를 제거한 Docker `--network none`의
-`coturn/coturn:4.19.2-r0`에서 저장소의
+`./scripts/test-turn-tls.sh`와 `AERODESK_TEST_TURN_TLS_PORT=443 ./scripts/test-turn-tls.sh`가
+각각 5349/TCP와 443/TCP에서 외부 네트워크를 제거한 Docker `--network none`의
+`coturn/coturn:4.19.2-r0`를 사용해 저장소의
 `deploy/turn-entrypoint.sh`를 실행했습니다. 컨테이너 안에서 만든 임시 인증서에 대해
 호스트 이름과 신뢰 검증이 성공했고, `turnutils_uclient`로 TURN REST HMAC 인증 할당과
 TLS를 통한 IPv4 peer permission을 확인했습니다. Peer 주소는 RFC 5737 TEST-NET-1의
@@ -114,9 +115,10 @@ TLS server가 시작되지 않았고, `denied-peer-ip=::`는 Coturn 4.19.2에서
 TEST-NET-1 `192.0.2.1`만 사용합니다. 설정 생성은 `printf`로 바꾸고 광역 deny 규칙을 제거한 뒤
 TLS handshake, allocation, peer permission 검사를 다시 통과했습니다.
 
-이것은 외부 네트워크를 차단한 컨테이너 loopback의 5349/TCP를 확인한 가상 시험입니다.
-공인 도메인 인증서, 외부 443/TCP 도달성, 실제 제한망 정책, 인증서 자동 갱신과 외부 peer의
-영상 왕복은 검증하지 않았습니다. AD-009는 미완료이며 실제 제한망·인증서 운영 확인이 남습니다.
+이 두 가상 실행은 컨테이너 loopback의 5349/TCP와 443/TCP listener, TLS, 인증 및 allocation을
+확인합니다. Linux CI에서 두 포트 모두 반복합니다. `--network none` 시험이므로 공인 도메인 인증서,
+외부 443/TCP 도달성, L4 분기, 실제 제한망 정책, 인증서 자동 갱신과 외부 peer의 영상 왕복은
+검증하지 않았습니다. AD-009는 미완료이며 실제 제한망·인증서 운영 확인이 남습니다.
 
 ### AD-010 브라우저 PC 목록 저장 경계 (2026-12-07)
 

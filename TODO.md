@@ -791,13 +791,18 @@ AD-001의 Mac 전용 동작과 AD-013의 외부 실측은 실제 기기·외부 
     시험에서 인증서 경로의 `/`로 설정 생성 `sed`가 실패하는 문제를 찾아 `printf` 기반 생성으로
     수정했습니다. 또한 Coturn 4.19.2의 `denied-peer-ip=::`가 IPv4 peer까지 거부하는 것을
     재현해 해당 규칙을 제거했습니다. 자동 검증은 예약된 TEST-NET-1 주소만 사용합니다.
-    재현 명령은 `scripts/test-turn-tls.sh`이고 Linux CI에 추가했습니다.
+    기본 5349/TCP 재현 명령은 `scripts/test-turn-tls.sh`입니다.
+  - Cloud TCP 443 검증 (2026-12-07): `AERODESK_TEST_TURN_TLS_PORT=443
+    ./scripts/test-turn-tls.sh`가 같은 `--network none` 컨테이너 안의 443/TCP listener에서 TLS 인증서,
+    TURN REST HMAC allocation, 만료 credential 거부, TEST-NET-1 IPv4 peer permission을 통과했습니다.
+    `.github/workflows/ci.yml`의 Linux job에서 기본 5349와 443 실행을 모두 반복하도록 추가했습니다.
+    이 검증은 컨테이너 loopback의 포트 설정·인증만 확인하며 공인 서버에 외부에서 접속한 결과가 아닙니다.
   - 병합 근거: PR [#44](https://github.com/zxcv859500/Aerodesk/pull/44)의 최신 head
     `76f26ca8a9707274cfd9568b2f56c974cfe931d3`에서 독립 재리뷰 발견 사항 없음을 확인했습니다.
     GitHub Actions run [47825518878](https://github.com/zxcv859500/Aerodesk/actions/runs/47825518878)의
     Linux·Windows·macOS job이 모두 성공했습니다. PR은 squash merge commit
     `d95f1e898d3a2d27ac5134edfa9b42138929e4bc`로 병합됐고 같은 SHA를 `origin/main`에서 확인했습니다.
-  - 미완료: 로컬 5349 시험은 공인 인증서, 외부 TCP 443 접근성, L4 분기, 제한망 클라이언트,
+  - 미완료: 5349·443 loopback 시험은 공인 인증서, 외부 TCP 443 접근성, L4 분기, 제한망 클라이언트,
     인증서 자동 갱신을 검증하지 않았습니다. 별도 공인 서버/IP 또는 L4 분기와 실제 제한망이 필요합니다.
 - [ ] **AD-011 · 인증 기능 확장:** 공유 링크 외 장치 인증·페어링·계정 지원이 필요한지 결정합니다.
 - [ ] **AD-012 · 부가 기능:** 오디오, 클립보드, 파일 전송, 무인 접속, 다중 화면의
