@@ -55,6 +55,13 @@ AD-001의 Mac 전용 동작과 AD-013의 외부 실측은 실제 기기·외부 
   - 검증 범위와 최신 재실행 기록: [Cloud 가상 검증](docs/validation.md#cloud-docker-가상-기기-경로-2026-12-07).
     AD-001·AD-002·AD-004·AD-013·AD-005의 실제 기기·권한·외부망·RDP 완료 기준은
     이 작업으로 닫지 않습니다.
+  - 병합 근거: PR [#40](https://github.com/zxcv859500/Aerodesk/pull/40)의 head
+    `5fc490fd4975ea4c67ccfa4223927285ab4f1ceb`에서 독립 리뷰 결과 발견 사항 없음을
+    확인했습니다. GitHub Actions run
+    [47807246756](https://github.com/zxcv859500/Aerodesk/actions/runs/47807246756)의
+    Linux·macOS·Windows job이 모두 성공했습니다. PR은 squash merge commit
+    `263ef4d3ea9f71200c2bfe0c1d472ff9c02de19d`로 병합됐고 같은 SHA를 `origin/main`에서
+    확인했습니다.
 
 - [ ] **AD-013 · RDP 비교 기준과 구간별 지연 계측 — 진행 중**
   - 완료 기준: 지원 해상도·네트워크 조건, RDP 호스트/클라이언트 구성,
