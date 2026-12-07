@@ -115,6 +115,10 @@ test('bounds long-session telemetry and summarizes the retained window', () => {
 
   const events = telemetry.snapshot().events;
   assert.equal(events.length, 10_000);
+  for (const [index, event] of events.entries()) {
+    assert.equal(event.sequence, index + 21);
+    assert.equal(event.atMs, index + 20);
+  }
   assert.deepEqual(
     [events[0].sequence, events[0].atMs, events[0].valueMs],
     [21, 20, 21],
