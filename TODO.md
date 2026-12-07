@@ -366,6 +366,11 @@ AD-001의 Mac 전용 동작과 AD-013의 외부 실측은 실제 기기·외부 
     relay 재기동 뒤 새 peer에서 inbound RTP 영상 프레임 5개 이상이 디코딩되는 것도 확인했습니다.
     `web/input.test.js` 11/11,
     Docker Go race 전체와 vet도 통과했습니다.
+  - Cloud 만료 검증 (2026-12-07): `scripts/test-turn-tls.sh`에서 network-none coturn
+    컨테이너에 유효 TURN REST 자격 증명으로 할당한 뒤, 만료 timestamp를 현재보다 한 시간
+    이전으로 만든 자격 증명은 TLS 연결 후 coturn이 만료 오류를 기록하고 allocation을 거부하는
+    것을 확인했습니다. 이는 만료 거부 경로의 가속 가상 시험이며 실제 12시간 경과, 브라우저의
+    자동 갱신, 외부 relay 장애를 검증하지 않습니다.
   - 미완료: 브라우저가 닫은 WebSocket은 실제 네트워크 단절이 아니며, relay 재기동은 로컬 시험이고
     TURN 프로세스는 계속 실행했습니다. 실제 네트워크 전환, 운영 relay/TURN 장애·재시작, 12시간
     자격 증명 실제 만료 전후는 확인하지 않았으며 AD-004/AD-006 환경이 필요합니다.
