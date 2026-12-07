@@ -518,6 +518,14 @@ AD-001의 Mac 전용 동작과 AD-013의 외부 실측은 실제 기기·외부 
     E2E에서 직접 경로 62프레임, 강제 TURN 경로 60프레임의 640×360 합성 영상을
     디코딩하며 검사를 통과했습니다. 이 검사는
     브라우저 저장 경계이며 OS 보안 저장소나 장치 등록 완료 증거가 아닙니다.
+  - 병합 근거: PR [#46](https://github.com/zxcv859500/Aerodesk/pull/46)의 최신 head
+    `15f06a52b014315cc6db7597a79b9f5cd77c4522`를 독립 재리뷰했고 [리뷰 코멘트](https://github.com/zxcv859500/Aerodesk/pull/46#issuecomment-7483912202)에서
+    앞선 발견 사항 수정 및 추가 실행 가능한 발견 사항 없음을 확인했습니다. GitHub Actions
+    runs [47832813889](https://github.com/zxcv859500/Aerodesk/actions/runs/47832813889)와
+    [47832831113](https://github.com/zxcv859500/Aerodesk/actions/runs/47832831113)의
+    Linux·Windows·macOS job이 모두 성공했습니다. PR은 squash merge commit
+    `3537d0298d5e0ffb42ee1bd773a80b6eb388aee5`로 병합되었고, `origin/main`에서 같은
+    merge commit을 확인했습니다.
 
 - [ ] **AD-027 · Native PC 디렉터리와 OS 보안 자격 증명 — 대기**
   - 선행: AD-011의 계정/소유권 범위 결정, native client transport와 서비스 API 구현 계획.
