@@ -33,7 +33,6 @@ use-auth-secret
 static-auth-secret=$AERODESK_TURN_SECRET
 min-port=49160
 max-port=49200
-no-tls
 # coturn 4.19 defaults: DTLS, CLI, RFC5780, legacy STUN mapping are OFF.
 no-multicast-peers
 no-tcp-relay
@@ -49,7 +48,8 @@ denied-peer-ip=169.254.0.0-169.254.255.255
 denied-peer-ip=172.16.0.0-172.31.255.255
 denied-peer-ip=192.168.0.0-192.168.255.255
 denied-peer-ip=224.0.0.0-255.255.255.255
-denied-peer-ip=::
+# In coturn 4.19.2, denied-peer-ip=:: also matches IPv4 peers. Keep the explicit
+# IPv6 loopback, unique-local and link-local ranges below instead.
 denied-peer-ip=::1
 denied-peer-ip=fc00::-fdff:ffff:ffff:ffff:ffff:ffff:ffff:ffff
 denied-peer-ip=fe80::-febf:ffff:ffff:ffff:ffff:ffff:ffff:ffff
@@ -58,6 +58,12 @@ log-file=stdout
 simple-log
 EOF
 if [ "${AERODESK_TURN_TLS_CERT-}" != "" ]; then
-  sed -i "s/^no-tls$/tls-listening-port=$AERODESK_TURN_TLS_PORT\ncert=$AERODESK_TURN_TLS_CERT\npkey=$AERODESK_TURN_TLS_KEY/" /tmp/aerodesk-turn.conf
+  {
+    printf 'tls-listening-port=%s\n' "$AERODESK_TURN_TLS_PORT"
+    printf 'cert=%s\n' "$AERODESK_TURN_TLS_CERT"
+    printf 'pkey=%s\n' "$AERODESK_TURN_TLS_KEY"
+  } >> /tmp/aerodesk-turn.conf
+else
+  printf 'no-tls\n' >> /tmp/aerodesk-turn.conf
 fi
 exec turnserver -c /tmp/aerodesk-turn.conf

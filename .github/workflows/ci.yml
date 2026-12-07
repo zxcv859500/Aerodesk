@@ -38,6 +38,8 @@ jobs:
         run: npm run test:e2e
         env:
           E2E_TURN: '1'
+      - name: Coturn TURN/TLS configuration and authentication
+        run: ./scripts/test-turn-tls.sh
 
   macos-build:
     runs-on: macos-15
