@@ -72,6 +72,26 @@ Playwright Chromium과 Docker로 만든 두 바이너리를 사용한 E2E도 두
 않습니다. 따라서 AD-026 게이트만 완료 처리하고 AD-001·AD-002·AD-004·AD-013·AD-005의
 하드웨어·외부 검증 기준은 계속 미완료로 둡니다.
 
+### AD-015 가상 signaling 복구·relay 재기동 (2026-12-07)
+
+AD-015에서 자동 재접속으로 검증할 수 있는 범위를 Cloud Linux에서 시험했습니다. `npm --prefix
+web test`의 backoff 단위 테스트 11/11, Docker `go test -race ./...` 및 `go vet ./...`가
+통과했습니다. `scripts/e2e.mjs`는 다음 fault injection을 직접 연결·TURN 경유 각각 실행합니다.
+
+1. 영상 연결 중 viewer WebSocket을 닫고 브라우저가 recovery 상태로 들어가 signaling에 다시
+   인증하며 새 peer 연결을 협상하는지 확인합니다. host가 이전 peer를 해제하고 새 연결 상태로
+   돌아오는 것도 확인합니다.
+2. viewer를 수동 종료해 대기시킨 뒤 로컬 relay 프로세스를 종료·재시작합니다. host가 signaling에
+   자동 재등록한 뒤 viewer를 수동 연결해 다시 영상을 받는지 확인합니다.
+3. TURN 경유에서는 선택된 ICE 후보가 재연결 후에도 `relay/relay`인지, viewer가 받은 TURN
+   사용자 이름의 SHA-256 fingerprint가 이전 세션과 다른지 비교합니다. 실제 자격 증명은 기록하지 않습니다.
+
+직접 경로는 `host/host`, TURN 경유는 `relay/relay` 후보였고 두 실행 모두 합성 640×360 영상을
+62프레임 디코딩했습니다. 이 시험은 클라이언트가 정상 WebSocket close를 요청한 fault injection과
+같은 Cloud 안에서의 relay 프로세스 재기동입니다. 실제 패킷 손실·인터페이스 전환·운영 서버 재시작은
+아니며, TURN 서버는 재기동하지 않고 12시간 자격 증명 만료도 기다리지 않았습니다. 따라서 AD-015의
+실제 네트워크 복구와 만료 전후 검증은 AD-004/AD-006 환경에서 남아 있습니다.
+
 ## GitHub Actions 운영체제 검증
 
 `.github/workflows/ci.yml`은 다음 runner에서 같은 합성 경로와 운영체제별 빌드를
