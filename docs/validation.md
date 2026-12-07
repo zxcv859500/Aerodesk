@@ -35,6 +35,23 @@ TLS 검증을 끈 결과가 아니며, 해당 Cloud 실행환경의 프록시 �
 환경이나 M2 Mac 캡처·입력·성능 검증 결과가 아닙니다. macOS 컴파일 결과는
 [GitHub Actions](https://github.com/zxcv859500/Aerodesk/actions)에서 커밋별로 확인합니다.
 
+### Cloud Docker 가상 기기 경로 (2026-12-07)
+
+Cloud Linux executor의 Docker 29.9.2 컨테이너에서 commit
+`93b85e89c26e9003565e92a4a49dbc9674327fef`의 격리 복사본으로 Go race 테스트,
+`go vet`, 두 Go 실행 파일 빌드와 합성 WebRTC E2E를 실행했습니다. 직접 연결
+(`npm run test:e2e`)과 테스트용 TURN 강제 경유
+(`E2E_TURN=1 npm run test:e2e`)가 모두 통과했고, 각 실행에서 합성 640×360
+H.264 영상 60프레임을 브라우저가 디코딩했습니다. 후보 경로도 직접 연결은
+`host/host`, TURN 경유는 `relay/relay`로 확인했습니다.
+
+이 가상 경로는 Go 전송 엔진·릴레이·브라우저의 영상/입력·연결 복구 흐름을
+시험합니다. Linux Docker는 macOS를 부팅하지 않으며 ScreenCaptureKit, TCC 권한,
+하드웨어 VideoToolbox, CGEvent 또는 실제 디스플레이 절전·분리 동작을 실행하지
+않습니다. 그러므로 이 결과는 합성 소프트웨어 경로의 검증이고 Mac 실기기 판정을
+대체하지 않습니다. 현재 Cloud executor에는 `/dev/kvm`, QEMU, macOS runtime이
+없어 이 환경 안에서 Mac VM을 띄우는 방식도 사용할 수 없습니다.
+
 ## GitHub Actions 운영체제 검증
 
 `.github/workflows/ci.yml`은 다음 runner에서 같은 합성 경로와 운영체제별 빌드를
