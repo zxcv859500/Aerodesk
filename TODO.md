@@ -770,6 +770,14 @@ AD-001의 Mac 전용 동작과 AD-013의 외부 실측은 실제 기기·외부 
     8 KiB 값이 유지됐습니다. Mac pasteboard에 둔 한글·줄바꿈 문자열도 viewer의
     `navigator.clipboard.readText()`에서 정확히 일치했습니다. 시험 전 pasteboard는 비어
     있었고 종료 후 빈 원본과 정확히 일치하도록 복구했습니다. 임시 Chrome 프로필을 삭제했습니다.
+  - Cloud 가상 E2E (2026-12-07): 실제 Go 엔진·로컬 relay·headless Chromium과 메모리 기반
+    `navigator.clipboard` adapter를 사용해 direct `host/host`와 강제 TURN `relay/relay` 경로를
+    각각 실행했습니다. 양방향 한글·줄바꿈 전송, 양쪽 8 KiB 경계, browser→host 8,193바이트
+    사전 거부, host→browser 8,193바이트 내부 pipe 명령 거부와 browser clipboard 미변경, host
+    clipboard 요청, 세션 종료 후 clipboard 버튼 비활성화를 확인했습니다. 내부 pipe의 잘못된
+    host 명령은 Go 엔진을 오류 종료시키고 브라우저로 전달되지 않았습니다.
+    640×360 합성 영상은 direct와 forced-TURN 경로에서 각각 72프레임 디코딩됐습니다.
+    이 검증은 macOS pasteboard/TCC, Safari, 실제 클립보드 잔류, 별도 장치 간 동작을 포함하지 않습니다.
   - 미완료: Safari 동작, 연결 종료 후 임시 텍스트 잔류 여부, 별도 Windows/macOS 기기 사이의
     전달은 남아 있습니다. 이번 시험은 같은 Mac의 loopback 연결이므로 AD-020은 완료 처리하지
     않습니다.
