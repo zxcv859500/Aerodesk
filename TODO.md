@@ -511,12 +511,13 @@ AD-001의 Mac 전용 동작과 AD-013의 외부 실측은 실제 기기·외부 
   - 완료 기준과 범위: [네이티브 클라이언트 아키텍처](docs/native-client-architecture.md)의
     AD-010 저장 결정입니다. 이는 브라우저 목록의 영구 저장, native 앱, OS 보안 저장소,
     계정이나 pairing API가 구현되었다는 뜻이 아닙니다. 그 구현은 AD-027에 분리했습니다.
-  - 가상 확인: `scripts/e2e.mjs`가 browser에서 PC entry를 추가한 뒤 localStorage,
-    sessionStorage, IndexedDB, Cache Storage에 기록되지 않는지 확인하고, reload 후 목록이
-    비는지와 credential 입력란이 닫을 때 지워지는지 검사합니다. 직접 경로 `host/host`와
-    강제 TURN 경로 `relay/relay` E2E에서 각각 640×360 합성 영상 61프레임을 디코딩하며
-    이 검사가 통과했습니다. 이 검사는 브라우저 저장 경계이며 OS 보안 저장소나 장치 등록
-    완료 증거가 아닙니다.
+  - 가상 확인: `scripts/e2e.mjs`가 수동 credential 입력, session-link 입력, URL hash의 세
+    경로를 검사합니다. localStorage·sessionStorage·IndexedDB·Cache Storage와 cookie jar에
+    데이터가 없는지 확인하고, dialog 입력란 clear, hash/브라우저 기록에서 credential 제거,
+    reload 뒤 PC 목록 소실을 검사합니다. 직접 경로 `host/host`와 강제 TURN 경로 `relay/relay`
+    E2E에서 직접 경로 64프레임, 강제 TURN 경로 60프레임의 640×360 합성 영상을
+    디코딩하며 검사를 통과했습니다. 이 검사는
+    브라우저 저장 경계이며 OS 보안 저장소나 장치 등록 완료 증거가 아닙니다.
 
 - [ ] **AD-027 · Native PC 디렉터리와 OS 보안 자격 증명 — 대기**
   - 선행: AD-011의 계정/소유권 범위 결정, native client transport와 서비스 API 구현 계획.

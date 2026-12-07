@@ -315,6 +315,20 @@ try {
   const storagePage = await context.newPage();
   const storagePageErrors = [];
   storagePage.on("pageerror", (error) => storagePageErrors.push(error.message));
+  const assertNoPersistentBrowserStorage = async (targetPage) => {
+    assert.deepEqual(await targetPage.evaluate(async () => ({
+      localStorage: Object.keys(localStorage),
+      sessionStorage: Object.keys(sessionStorage),
+      indexedDB: (await indexedDB.databases()).map((database) => database.name),
+      caches: await caches.keys(),
+    })), {
+      localStorage: [],
+      sessionStorage: [],
+      indexedDB: [],
+      caches: [],
+    });
+    assert.deepEqual(await context.cookies(base), []);
+  };
   await storagePage.goto(base);
   await storagePage.locator("#add-pc").click();
   await storagePage.locator("#pc-name").fill("Virtual Test Mac");
@@ -323,25 +337,49 @@ try {
   await storagePage.locator("#token").fill("b".repeat(64));
   await storagePage.locator("#save-pc").click();
   assert.equal(await storagePage.locator(".pc-card").count(), 1);
-  assert.deepEqual(await storagePage.evaluate(async () => ({
-    localStorage: Object.keys(localStorage),
-    sessionStorage: Object.keys(sessionStorage),
-    indexedDB: (await indexedDB.databases()).map((database) => database.name),
-    caches: await caches.keys(),
-  })), {
-    localStorage: [],
-    sessionStorage: [],
-    indexedDB: [],
-    caches: [],
-  });
+  await assertNoPersistentBrowserStorage(storagePage);
   assert.equal(await storagePage.locator("#room").inputValue(), "");
   assert.equal(await storagePage.locator("#token").inputValue(), "");
   await storagePage.reload();
   assert.equal(await storagePage.locator(".pc-card").count(), 0);
   assert.equal(await storagePage.locator("#pc-count").textContent(), "0");
+
+  await storagePage.locator("#add-pc").click();
+  await storagePage.locator("#pc-name").fill("Link Test Mac");
+  await storagePage.locator("#session-link").fill(`${base}/#room=${"c".repeat(32)}&token=${"d".repeat(64)}`);
+  await storagePage.locator("#save-pc").click();
+  assert.equal(await storagePage.locator(".pc-card").count(), 1);
+  await assertNoPersistentBrowserStorage(storagePage);
+  assert.equal(await storagePage.locator("#session-link").inputValue(), "");
+  assert(!storagePage.url().includes("d".repeat(64)));
+  await storagePage.reload();
+  assert.equal(await storagePage.locator(".pc-card").count(), 0);
+
+  const hashPage = await context.newPage();
+  const hashPageErrors = [];
+  hashPage.on("pageerror", (error) => hashPageErrors.push(error.message));
+  const hashRoom = "e".repeat(32);
+  const hashToken = "f".repeat(64);
+  await hashPage.goto(`${base}/?before=1`);
+  await hashPage.goto(`${base}/index.html#room=${hashRoom}&token=${hashToken}`);
+  assert.equal(await hashPage.locator(".pc-card").count(), 1);
+  assert.equal(new URL(hashPage.url()).hash, "");
+  assert(!hashPage.url().includes(hashRoom));
+  assert(!hashPage.url().includes(hashToken));
+  await assertNoPersistentBrowserStorage(hashPage);
+  await hashPage.reload();
+  assert.equal(await hashPage.locator(".pc-card").count(), 0);
+  await hashPage.goBack();
+  assert(!hashPage.url().includes(hashRoom));
+  assert(!hashPage.url().includes(hashToken));
+  await hashPage.goForward();
+  assert(!hashPage.url().includes(hashRoom));
+  assert(!hashPage.url().includes(hashToken));
+  assert.deepEqual(hashPageErrors, []);
+  await hashPage.close();
   assert.deepEqual(storagePageErrors, []);
   await storagePage.close();
-  console.log("Browser PC entries stay in tab memory and never enter browser storage.");
+  console.log("Manual, session-link, and hash credentials stay out of browser storage, cookies, and history.");
 
   const page = await context.newPage();
   testPage = page;

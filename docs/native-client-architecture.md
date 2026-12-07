@@ -73,7 +73,8 @@ Session
 현재 브라우저 viewer는 PC 이름, room/token, TURN 전용 설정을 탭 메모리에만
 둡니다. 새로고침이나 탭 종료 후에는 목록을 다시 만들어야 합니다. 연결 키
 입력란은 편집창을 닫을 때 비우며, localStorage·sessionStorage·IndexedDB·Cache
-Storage에는 자격 증명이나 PC 목록을 기록하지 않습니다.
+Storage나 cookie jar에는 자격 증명이나 PC 목록을 기록하지 않습니다. 공유 링크를
+URL hash로 열면 앱이 현재 history entry를 credential 없는 URL로 바로 교체합니다.
 
 브라우저 viewer에서는 이 임시 저장 경계를 유지합니다. room/token은 공유 중인
 세션에 접근하는 bearer 자격 증명이고, 같은 출처의 JavaScript는 브라우저 저장소에
