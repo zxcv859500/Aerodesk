@@ -548,6 +548,14 @@ AD-001의 Mac 전용 동작과 AD-013의 외부 실측은 실제 기기·외부 
   - 완료 기준: 수동 credential과 session-link 입력 clear를 명시적으로 기다리는 검사로 바꾸고,
     Cloud Linux direct 및 forced-TURN E2E를 반복 실행합니다. PR Actions의 Linux·Windows·macOS
     합성 경로도 통과해야 합니다. 이는 실기기 입력, OS 보안 저장소 또는 외부망 검증이 아닙니다.
+  - 병합 근거: 문서 후속 PR [#48](https://github.com/zxcv859500/Aerodesk/pull/48)의 head
+    `afdae65f326e2ec66c067194622ccc367000a14d`에서 독립 리뷰([코멘트](https://github.com/zxcv859500/Aerodesk/pull/48#issuecomment-7484740567))는
+    PR #47 merge 기록과 AD-028 설명에 추가 발견 사항이 없다고 확인했습니다. GitHub Actions
+    runs [47839065264](https://github.com/zxcv859500/Aerodesk/actions/runs/47839065264)와
+    [47839076958](https://github.com/zxcv859500/Aerodesk/actions/runs/47839076958)의
+    Linux·Windows·macOS job이 모두 성공했습니다. PR #48은 squash merge commit
+    `e310d0ade1e812e0c56deaccc5ad2556d3bb3caf`로 병합되었고, `origin/main`에서 같은 SHA를
+    확인했습니다.
 
 - [ ] **AD-027 · Native PC 디렉터리와 OS 보안 자격 증명 — 대기**
   - 선행: AD-011의 계정/소유권 범위 결정, native client transport와 서비스 API 구현 계획.
