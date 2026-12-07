@@ -332,16 +332,26 @@ UI는 Microsoft Remote Desktop처럼 PC 목록과 원격 세션을 분리하는 
 
 ## 선택 항목 — 우선순위·범위 미확정
 
-- [ ] **AD-020 · 텍스트 클립보드 양방향 전달 — 검증 대기**
+- [ ] **AD-020 · 텍스트 클립보드 양방향 전달 — 외부 환경 필요**
   - 구현: 제어 채널에서 텍스트를 Mac 클립보드로 보내고, Mac 클립보드 텍스트를
     브라우저로 가져오는 명시적 동작을 추가했습니다. 원격 앱의 Cmd/Ctrl+C·X 후
     호스트 클립보드를 요청하는 흐름도 연결했습니다. 크기는 UTF-8 8 KiB로 제한하고,
     원격 제어 허용 상태와 macOS 손쉬운 사용 권한을 요구합니다.
   - 자동 검증: 브라우저 단위 테스트 11/11, JavaScript 문법 검사, Go 전체 테스트와
-    host/protocol/relay race 테스트를 실행했습니다. Swift 컴파일은 Linux 환경에
-    도구체인이 없어 실행하지 못했습니다.
-  - 외부 검증 필요: 실제 Mac 권한, Safari/Chrome 클립보드 권한, 한글·줄바꿈·8 KiB
-    경계값, 연결 종료 시 데이터 잔류 여부를 실기기에서 확인해야 합니다.
+    host/protocol/relay race 테스트를 실행했습니다. 2026-12-07 Mac에서 `go test -race ./...`,
+    `go vet ./...`, `npm test`, `./scripts/build-macos.sh`, 앱 코드 서명 검증도 통과했습니다.
+    `go build -o build/aerodesk-engine ./cmd/aerodesk-engine`과
+    `go build -o build/turn-fixture ./scripts/turn-fixture` 뒤
+    `npm run test:e2e`와 `E2E_TURN=1 npm run test:e2e`도 각각 합성 영상 61프레임으로
+    통과했습니다. E2E는 실제 Mac 화면·권한·클립보드 시험은 아닙니다.
+  - Mac 로컬 전달 (2026-12-07): M2 MacBook Air의 로컬 릴레이와 Chrome viewer에서
+    호스트 시스템 클립보드와 분리한 브라우저 클립보드 시험 어댑터를 사용했습니다.
+    브라우저→Mac과 Mac→브라우저의 양방향 전송, 한글·LF/CRLF 줄바꿈, UTF-8 8,192바이트
+    경계값이 모두 바이트 단위로 일치했습니다. 브라우저→Mac 8,193바이트는 거부됐고
+    Mac 클립보드는 바뀌지 않았습니다. 시험 전 사용자의 PNG 클립보드는 정확히 복원했습니다.
+  - 미완료: 실제 Safari/Chrome 클립보드 권한 UX와 연결 종료 후 임시 텍스트 잔류 여부는
+    확인하지 않았습니다. 브라우저 API 시험 어댑터는 브라우저 권한·OS pasteboard 연동을
+    검증하지 않습니다. 이 작업은 외부 검증을 남겨 두며 완료 처리하지 않습니다.
 
 - [ ] **AD-009 · 443 제한망 지원:** TURN/TLS와 인증서 갱신 구성, 실제 제한망 검증.
   별도 공인 IP/서버 또는 L4 분기가 필요합니다.
