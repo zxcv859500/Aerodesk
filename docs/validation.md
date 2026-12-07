@@ -86,8 +86,10 @@ web test`의 backoff 단위 테스트 11/11, Docker `go test -race ./...` 및 `g
 3. TURN 경유에서는 선택된 ICE 후보가 재연결 후에도 `relay/relay`인지, viewer가 받은 TURN
    사용자 이름의 SHA-256 fingerprint가 이전 세션과 다른지 비교합니다. 실제 자격 증명은 기록하지 않습니다.
 
-직접 경로는 `host/host`, TURN 경유는 `relay/relay` 후보였고 두 실행 모두 합성 640×360 영상을
-62프레임 디코딩했습니다. 이 시험은 클라이언트가 정상 WebSocket close를 요청한 fault injection과
+직접 경로는 `host/host`, TURN 경유는 `relay/relay` 후보였습니다. 최초 영상은 직접 경로 60프레임,
+TURN 경로 61프레임을 디코딩했습니다. 자동 복구 뒤 새 peer의 inbound RTP 통계에서 5프레임,
+relay 재기동 뒤 수동 재접속한 새 peer에서도 5프레임 이상 디코딩되는 것을 각각 확인했습니다.
+이 시험은 클라이언트가 정상 WebSocket close를 요청한 fault injection과
 같은 Cloud 안에서의 relay 프로세스 재기동입니다. 실제 패킷 손실·인터페이스 전환·운영 서버 재시작은
 아니며, TURN 서버는 재기동하지 않고 12시간 자격 증명 만료도 기다리지 않았습니다. 따라서 AD-015의
 실제 네트워크 복구와 만료 전후 검증은 AD-004/AD-006 환경에서 남아 있습니다.

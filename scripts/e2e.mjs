@@ -90,6 +90,34 @@ async function waitForVideo(page) {
     { timeout: 25000 },
   );
 }
+async function waitForDecodedFrames(page, minimum = 5) {
+  await page.waitForFunction(
+    async (requiredFrames) => {
+      const pc = window.__testPeers.at(-1);
+      if (!pc) return false;
+      const stats = await pc.getStats();
+      return Array.from(stats.values()).some(
+        (stat) =>
+          stat.type === "inbound-rtp" &&
+          (stat.kind === "video" || stat.mediaType === "video") &&
+          stat.framesDecoded >= requiredFrames,
+      );
+    },
+    minimum,
+    { timeout: 25000 },
+  );
+  return page.evaluate(async () => {
+    const pc = window.__testPeers.at(-1);
+    const stats = await pc.getStats();
+    return Array.from(stats.values())
+      .filter(
+        (stat) =>
+          stat.type === "inbound-rtp" &&
+          (stat.kind === "video" || stat.mediaType === "video"),
+      )
+      .reduce((total, stat) => total + (stat.framesDecoded ?? 0), 0);
+  });
+}
 async function selectedCandidate(page) {
   return page.evaluate(async () => {
     const pc = window.__testPeers.at(-1);
@@ -436,6 +464,7 @@ try {
     { timeout: 25000 },
   );
   await waitForVideo(page);
+  const recoveryFrames = await waitForDecodedFrames(page);
   await until(
     () =>
       events.filter((event) => event.type === "status" && event.state === "connected")
@@ -491,6 +520,7 @@ try {
   const previousTurnCredentialBeforeRestart = turnCredentialFingerprints.at(-1);
   await page.locator("#connect").click();
   await waitForVideo(page);
+  const relayRestartFrames = await waitForDecodedFrames(page);
   const restartCandidate = await selectedCandidate(page);
   assert.ok(restartCandidate, "ICE pair is selected after relay restart");
   if (forceTURN) {
@@ -530,6 +560,8 @@ try {
         candidate,
         automaticRecovery: true,
         turnCredentialsRefreshed,
+        recoveryFrames,
+        relayRestartFrames,
         decoded,
         checks: [
           "encrypted WebRTC video decode",
