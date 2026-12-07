@@ -6,7 +6,7 @@ if [[ "$(uname -s)" != Linux ]]; then
   exit 2
 fi
 
-for tool in docker openssl ip ss timeout rg python3; do
+for tool in docker openssl ip ss timeout grep python3; do
   command -v "$tool" >/dev/null || {
     echo "Required command not found: $tool" >&2
     exit 2
@@ -26,7 +26,7 @@ if [[ -z "$test_ipv4" ]]; then
   echo "Could not determine the local IPv4 address for coturn." >&2
   exit 2
 fi
-if ss -H -ltn "sport = :$tls_port" | rg -q .; then
+if ss -H -ltn "sport = :$tls_port" | grep -q .; then
   echo "TCP port $tls_port is already in use; set AERODESK_TEST_TURN_TLS_PORT." >&2
   exit 2
 fi
@@ -91,7 +91,7 @@ for attempt in {1..30}; do
     -connect "127.0.0.1:$tls_port" \
     -servername localhost -verify_hostname localhost \
     -CAfile "$test_dir/fullchain.pem" -verify_return_error -brief </dev/null 2>&1); then
-    if printf '%s\n' "$tls_output" | rg -q '^Verification: OK$'; then
+    if printf '%s\n' "$tls_output" | grep -q '^Verification: OK$'; then
       verified=1
       break
     fi
@@ -108,7 +108,7 @@ echo "TLS listener and certificate verification passed."
 allocation_output=$(docker_local exec "$container_name" \
   /usr/bin/turnutils_uclient -S -t -p "$tls_port" -Y alloc -n 1 \
   -W "$turn_secret" -E /tmp/aerodesk-turn-tls-test/fullchain.pem 127.0.0.1 2>&1)
-if ! printf '%s\n' "$allocation_output" | rg -q 'total_allocations=1'; then
+if ! printf '%s\n' "$allocation_output" | grep -q 'total_allocations=1'; then
   echo "TURN/TLS authenticated allocation failed." >&2
   printf '%s\n' "$allocation_output" >&2
   exit 1
@@ -123,7 +123,7 @@ peer_output=$(docker_local exec "$container_name" \
   printf '%s\n' "$peer_output" >&2
   exit 1
 }
-if printf '%s\n' "$peer_output" | rg -q 'error 403'; then
+if printf '%s\n' "$peer_output" | grep -q 'error 403'; then
   echo "coturn denied the IPv4 test peer." >&2
   printf '%s\n' "$peer_output" >&2
   exit 1
