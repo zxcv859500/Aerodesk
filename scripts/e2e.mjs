@@ -637,6 +637,24 @@ try {
   const hostReadyBeforeRecovery = events.filter(
     (event) => event.type === "status" && event.state === "ready",
   ).length;
+  const controlToggle = page.locator("#control-toggle");
+  if (!(await controlToggle.isChecked())) await controlToggle.check();
+  await video.click();
+  const inputEventsBeforeRecovery = events.length;
+  await page.keyboard.down("b");
+  await until(
+    () =>
+      events.slice(inputEventsBeforeRecovery).some(
+        (event) =>
+          event.type === "key" &&
+          event.code === "KeyB" &&
+          event.action === "down",
+      ),
+    "host receives a held key before signaling interruption",
+  );
+  const releasesBeforeRecovery = events.filter(
+    (event) => event.type === "release",
+  ).length;
   const turnCredentialsBeforeRecovery = turnCredentialFingerprints.length;
   const previousTurnCredential = turnCredentialFingerprints.at(-1);
   await page.evaluate(() => {
@@ -656,6 +674,12 @@ try {
         .length > hostReadyBeforeRecovery,
     "host releases the interrupted signaling session",
   );
+  await until(
+    () =>
+      events.filter((event) => event.type === "release").length >
+      releasesBeforeRecovery,
+    "host releases held input after signaling interruption",
+  );
   await page.waitForFunction(
     (previousPeers) =>
       document.body.dataset.state === "connected" &&
@@ -670,6 +694,12 @@ try {
       events.filter((event) => event.type === "status" && event.state === "connected")
         .length > hostConnectionsBeforeRecovery,
     "host renegotiates after viewer signaling recovery",
+  );
+  await page.keyboard.up("b");
+  assert.equal(
+    await controlToggle.isChecked(),
+    false,
+    "remote control is disabled after signaling recovery",
   );
   let turnCredentialsRefreshed = null;
   if (forceTURN) {
@@ -857,6 +887,7 @@ try {
           "release on blur",
           "disconnect/reconnect",
           "automatic recovery after viewer signaling socket closes",
+          "held remote key released after signaling interruption",
           "host re-authentication after local relay process restart",
           ...(forceTURN
             ? ["viewer recovery after local TURN fixture restart"]

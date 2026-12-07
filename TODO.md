@@ -411,6 +411,12 @@ AD-001의 Mac 전용 동작과 AD-013의 외부 실측은 실제 기기·외부 
     확인합니다. 이어 host 종료 뒤 peer/room map이 비는 것을 검사합니다. 연결 제한 60회보다
     낮은 횟수로 수행한 signaling 상태 정리 시험이며 heap/RSS, 12시간 경과, TURN 프로세스,
     영상·입력, 네트워크 전환 또는 Mac 잠자기 동작은 확인하지 않습니다.
+  - Cloud signaling/input fault injection (2026-12-07): 합성 영상 E2E에서 KeyB를 누른 채 viewer
+    signaling WebSocket을 닫고 host의 `release` 이벤트, 자동 재인증·새 peer 영상, viewer 제어 모드
+    해제를 확인했습니다. 직접 `host/host` 경로는 74프레임, 강제 TURN `relay/relay`는 70프레임을
+    디코딩했고 두 경로 모두 재접속 후 5개 복구 프레임을 받았습니다. `npm --prefix web test`
+    12/12도 통과했습니다. 이는 로컬 synthetic/browser/Go host 검증이며 native CGEvent, 실제 눌린
+    키 해제, 장시간 실행, 실제 네트워크 전환·12시간 TURN 만료 또는 Mac 잠자기를 검증하지 않습니다.
   - 현재 제한: TURN 자격 증명의 무중단 갱신은 구현되지 않아 재접속이 필요합니다.
   - PR [#72](https://github.com/zxcv859500/Aerodesk/pull/72) merge 기록: 최종 head `44db892a26a16fd04c5ceb41bac2a914af465501`의 [독립 리뷰](https://github.com/zxcv859500/Aerodesk/pull/72#issuecomment-7494262967)는 50회 연결 churn 테스트와 TODO 경계를 검토해 실행 가능한 지적 없음으로 확인했습니다. Docker `go test -race ./internal/relay -run TestViewerReconnectChurnReleasesRelayResources -count=5`, `go test -race ./...`, `go vet ./...`가 통과했고, PR run [47905237182](https://github.com/zxcv859500/Aerodesk/actions/runs/47905237182)의 Linux·Windows·macOS job도 모두 성공했습니다. 중복 push run [47904795488](https://github.com/zxcv859500/Aerodesk/actions/runs/47904795488)은 Linux·Windows 성공, macOS는 PR run 완료 후 quota 절약을 위해 취소했습니다. 필수 체크는 설정되지 않았습니다. PR #72는 squash merge commit `d2602e3f8b9ed516775353f66de481c77135d58d`로 병합됐고 `origin/main`에서 확인했습니다. 12시간 장기 실행, heap/RSS 누적, TURN·외부망·영상/입력·Mac 잠자기 동작은 계속 미검증입니다.
 
