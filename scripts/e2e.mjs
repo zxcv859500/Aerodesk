@@ -2,7 +2,7 @@
 // Prerequisites: build/aerodesk-engine, ffmpeg with libx264, Playwright Chromium.
 import assert from "node:assert/strict";
 import { spawn, execFileSync } from "node:child_process";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { mkdtemp, readFile, mkdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -23,6 +23,7 @@ let childLogs = "";
 let testPage;
 const hostEvents = [];
 const signalEvents = [];
+const turnCredentialFingerprints = [];
 const binarySuffix = process.platform === "win32" ? ".exe" : "";
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -89,6 +90,51 @@ async function waitForVideo(page) {
     { timeout: 25000 },
   );
 }
+async function waitForDecodedFrames(page, minimum = 5) {
+  await page.waitForFunction(
+    async (requiredFrames) => {
+      const pc = window.__testPeers.at(-1);
+      if (!pc) return false;
+      const stats = await pc.getStats();
+      return Array.from(stats.values()).some(
+        (stat) =>
+          stat.type === "inbound-rtp" &&
+          (stat.kind === "video" || stat.mediaType === "video") &&
+          stat.framesDecoded >= requiredFrames,
+      );
+    },
+    minimum,
+    { timeout: 25000 },
+  );
+  return page.evaluate(async () => {
+    const pc = window.__testPeers.at(-1);
+    const stats = await pc.getStats();
+    return Array.from(stats.values())
+      .filter(
+        (stat) =>
+          stat.type === "inbound-rtp" &&
+          (stat.kind === "video" || stat.mediaType === "video"),
+      )
+      .reduce((total, stat) => total + (stat.framesDecoded ?? 0), 0);
+  });
+}
+async function selectedCandidate(page) {
+  return page.evaluate(async () => {
+    const pc = window.__testPeers.at(-1);
+    const stats = await pc.getStats();
+    let pair;
+    for (const stat of stats.values()) {
+      if (stat.type === "transport" && stat.selectedCandidatePairId) {
+        pair = stats.get(stat.selectedCandidatePairId);
+      }
+    }
+    if (!pair) return null;
+    return {
+      local: stats.get(pair.localCandidateId)?.candidateType,
+      remote: stats.get(pair.remoteCandidateId)?.candidateType,
+    };
+  });
+}
 
 try {
   await mkdir(artifacts, { recursive: true });
@@ -144,14 +190,16 @@ try {
     });
     await until(() => turnPort, "local test TURN listener");
   }
-  const relay = start(["relay", "--listen", `127.0.0.1:${port}`], {
+  const relayArgs = ["relay", "--listen", `127.0.0.1:${port}`];
+  const relayEnv = {
     AERODESK_HOST_KEY: hostKey,
     AERODESK_STUN_URLS: "",
     AERODESK_TURN_URLS: forceTURN
       ? `turn:127.0.0.1:${turnPort}?transport=udp`
       : "",
     AERODESK_TURN_SECRET: forceTURN ? turnSecret : "",
-  });
+  };
+  let relay = start(relayArgs, relayEnv);
   await until(async () => {
     try {
       return (await fetch(base)).ok;
@@ -217,6 +265,15 @@ try {
   });
   await context.addInitScript(
     ({ forceTURN }) => {
+      const OriginalWebSocket = window.WebSocket;
+      window.__testSockets = [];
+      window.WebSocket = new Proxy(OriginalWebSocket, {
+        construct(target, args, newTarget) {
+          const socket = Reflect.construct(target, args, newTarget);
+          window.__testSockets.push(socket);
+          return socket;
+        },
+      });
       const Original = window.RTCPeerConnection;
       window.__testPeers = [];
       window.__testStates = [];
@@ -262,8 +319,21 @@ try {
       socket.on(direction, (frame) => {
         try {
           const message = JSON.parse(frame.payload);
+          if (direction === "framereceived" && message.type === "ready") {
+            const turn = message.iceServers?.find((server) =>
+              (Array.isArray(server.urls) ? server.urls : [server.urls]).some(
+                (url) => typeof url === "string" && /^turns?:/.test(url),
+              ),
+            );
+            if (typeof turn?.username === "string") {
+              turnCredentialFingerprints.push(
+                createHash("sha256").update(turn.username).digest("hex"),
+              );
+            }
+          }
           const sdpLines = message.sdp?.split("\r\n");
-          // Record shape only. Never record room tokens, credentials or SDP bodies.
+          // Keep TURN usernames only as SHA-256 fingerprints; never retain raw tokens,
+          // credentials or SDP bodies.
           signalEvents.push({
             direction,
             type: message.type,
@@ -339,21 +409,7 @@ try {
     ).length,
   );
   assert.ok(correlatedFrames > 0, "viewer callback RTP timestamps map to host frame IDs");
-  const candidate = await page.evaluate(async () => {
-    const pc = window.__testPeers.at(-1);
-    const stats = await pc.getStats();
-    let pair;
-    for (const stat of stats.values()) {
-      if (stat.type === "transport" && stat.selectedCandidatePairId) {
-        pair = stats.get(stat.selectedCandidatePairId);
-      }
-    }
-    if (!pair) return null;
-    return {
-      local: stats.get(pair.localCandidateId)?.candidateType,
-      remote: stats.get(pair.remoteCandidateId)?.candidateType,
-    };
-  });
+  const candidate = await selectedCandidate(page);
   assert.ok(candidate, "selected ICE candidate pair exists");
   if (forceTURN)
     assert.deepEqual(candidate, { local: "relay", remote: "relay" });
@@ -373,6 +429,112 @@ try {
   );
   await page.locator("#connect").click();
   await waitForVideo(page);
+
+  const peersBeforeRecovery = await page.evaluate(() => window.__testPeers.length);
+  const hostConnectionsBeforeRecovery = events.filter(
+    (event) => event.type === "status" && event.state === "connected",
+  ).length;
+  const hostReadyBeforeRecovery = events.filter(
+    (event) => event.type === "status" && event.state === "ready",
+  ).length;
+  const turnCredentialsBeforeRecovery = turnCredentialFingerprints.length;
+  const previousTurnCredential = turnCredentialFingerprints.at(-1);
+  await page.evaluate(() => {
+    const socket = window.__testSockets.at(-1);
+    if (!socket || socket.readyState !== WebSocket.OPEN)
+      throw new Error("active signaling socket was not found");
+    socket.close(1000, "virtual signaling interruption");
+  });
+  await page.waitForFunction(
+    () => document.body.dataset.state === "recovering",
+    null,
+    { timeout: 5000 },
+  );
+  await until(
+    () =>
+      events.filter((event) => event.type === "status" && event.state === "ready")
+        .length > hostReadyBeforeRecovery,
+    "host releases the interrupted signaling session",
+  );
+  await page.waitForFunction(
+    (previousPeers) =>
+      document.body.dataset.state === "connected" &&
+      window.__testPeers.length > previousPeers,
+    peersBeforeRecovery,
+    { timeout: 25000 },
+  );
+  await waitForVideo(page);
+  const recoveryFrames = await waitForDecodedFrames(page);
+  await until(
+    () =>
+      events.filter((event) => event.type === "status" && event.state === "connected")
+        .length > hostConnectionsBeforeRecovery,
+    "host renegotiates after viewer signaling recovery",
+  );
+  let turnCredentialsRefreshed = null;
+  if (forceTURN) {
+    await until(
+      () => turnCredentialFingerprints.length > turnCredentialsBeforeRecovery,
+      "viewer receives refreshed TURN credentials",
+    );
+    assert.notEqual(
+      turnCredentialFingerprints.at(-1),
+      previousTurnCredential,
+      "TURN credentials change when the viewer rejoins",
+    );
+    const recoveredCandidate = await selectedCandidate(page);
+    assert.deepEqual(recoveredCandidate, { local: "relay", remote: "relay" });
+    turnCredentialsRefreshed = true;
+  }
+  await page.locator("#disconnect").click();
+
+  const hostEventsBeforeRestart = events.length;
+  const previousRelay = relay;
+  previousRelay.kill("SIGTERM");
+  await until(
+    () => previousRelay.exitCode !== null || previousRelay.signalCode !== null,
+    "local relay shutdown",
+    5000,
+  );
+  relay = start(relayArgs, relayEnv);
+  await until(async () => {
+    try {
+      return (await fetch(base)).ok;
+    } catch {
+      return false;
+    }
+  }, "restarted relay HTTP listener");
+  await until(() => {
+    const afterRestart = events.slice(hostEventsBeforeRestart);
+    const disconnected = afterRestart.findIndex(
+      (event) => event.type === "status" && event.state === "disconnected",
+    );
+    return (
+      disconnected >= 0 &&
+      afterRestart
+        .slice(disconnected + 1)
+        .some((event) => event.type === "status" && event.state === "ready")
+    );
+  }, "host re-authenticates after local relay process restart");
+  const turnCredentialsBeforeRestart = turnCredentialFingerprints.length;
+  const previousTurnCredentialBeforeRestart = turnCredentialFingerprints.at(-1);
+  await page.locator("#connect").click();
+  await waitForVideo(page);
+  const relayRestartFrames = await waitForDecodedFrames(page);
+  const restartCandidate = await selectedCandidate(page);
+  assert.ok(restartCandidate, "ICE pair is selected after relay restart");
+  if (forceTURN) {
+    assert.deepEqual(restartCandidate, { local: "relay", remote: "relay" });
+    await until(
+      () => turnCredentialFingerprints.length > turnCredentialsBeforeRestart,
+      "TURN credentials are reissued after relay restart",
+    );
+    assert.notEqual(
+      turnCredentialFingerprints.at(-1),
+      previousTurnCredentialBeforeRestart,
+      "TURN credentials change after relay restart",
+    );
+  }
   await page.locator("#disconnect").click();
 
   const mobile = await context.newPage();
@@ -396,6 +558,10 @@ try {
         fixture: "synthetic H.264, not Mac capture",
         path: forceTURN ? "forced local TURN relay" : "direct local connection",
         candidate,
+        automaticRecovery: true,
+        turnCredentialsRefreshed,
+        recoveryFrames,
+        relayRestartFrames,
         decoded,
         checks: [
           "encrypted WebRTC video decode",
@@ -404,6 +570,8 @@ try {
           "keyboard/pointer/wheel",
           "release on blur",
           "disconnect/reconnect",
+          "automatic recovery after viewer signaling socket closes",
+          "host re-authentication after local relay process restart",
           "mobile layout",
           "no JS runtime errors",
         ],
