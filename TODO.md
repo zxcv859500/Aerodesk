@@ -802,6 +802,7 @@ AD-001의 Mac 전용 동작과 AD-013의 외부 실측은 실제 기기·외부 
     GitHub Actions run [47825518878](https://github.com/zxcv859500/Aerodesk/actions/runs/47825518878)의
     Linux·Windows·macOS job이 모두 성공했습니다. PR은 squash merge commit
     `d95f1e898d3a2d27ac5134edfa9b42138929e4bc`로 병합됐고 같은 SHA를 `origin/main`에서 확인했습니다.
+  - PR #74 병합 근거 (2026-12-07): 최신 head `ca091a5724654db7c294081cb4b3c89d49ffa291`의 [독립 리뷰](https://github.com/zxcv859500/Aerodesk/pull/74#issuecomment-7496091033)는 Linux CI 443 포트 호출과 격리 경계, TODO 근거에 실행 가능한 지적 없음으로 확인했습니다. PR Actions run [47918254832, attempt 2](https://github.com/zxcv859500/Aerodesk/actions/runs/47918254832)의 Linux·macOS·Windows job이 모두 성공했고, Linux에서 5349·443 TLS 시험을, macOS에서 앱 빌드와 direct/TURN E2E를 통과했습니다. 초기 시도의 Linux·macOS job은 취소됐고, macOS arm64 runner 용량 안내가 기록됐습니다. 두 job을 개별 재실행해 통과시켰습니다. 중복 push run [47918210470](https://github.com/zxcv859500/Aerodesk/actions/runs/47918210470)은 quota 절약을 위해 취소했고 검증으로 사용하지 않았습니다. PR #74는 squash merge commit `4c0b316071804bd9d18b08c854970c1730c88d61`로 병합됐으며 GitHub의 Merged 상태와 `origin/main`의 commit ancestry에서 확인했습니다.
   - 미완료: 5349·443 loopback 시험은 공인 인증서, 외부 TCP 443 접근성, L4 분기, 제한망 클라이언트,
     인증서 자동 갱신을 검증하지 않았습니다. 별도 공인 서버/IP 또는 L4 분기와 실제 제한망이 필요합니다.
 - [ ] **AD-011 · 인증 기능 확장:** 공유 링크 외 장치 인증·페어링·계정 지원이 필요한지 결정합니다.
