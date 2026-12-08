@@ -309,6 +309,7 @@ func TestOpenMigratesLegacyReplayRecordsWithoutHostOwners(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "directory.json")
 	requestID := testID(t)
 	legacy := emptyState()
+	legacy.Version = 1
 	legacy.RequestHosts = nil
 	legacy.Requests[requestID] = time.Now().Add(requestLifetime)
 	data, err := json.Marshal(legacy)
@@ -325,6 +326,9 @@ func TestOpenMigratesLegacyReplayRecordsWithoutHostOwners(t *testing.T) {
 	}
 	if service.data.RequestHosts == nil {
 		t.Fatal("legacy request-owner map was not initialized")
+	}
+	if service.data.Version != stateVersion {
+		t.Fatalf("legacy state version = %d, want %d", service.data.Version, stateVersion)
 	}
 	if _, ok := service.data.Requests[requestID]; !ok {
 		t.Fatal("legacy replay entry was not preserved")
@@ -440,8 +444,9 @@ func TestInvitationExpiryIsRecheckedAfterWaitingForDirectoryLock(t *testing.T) {
 	clock.Store(start.Unix())
 	readClock := make(chan struct{}, 2)
 	service.now = func() time.Time {
+		unix := clock.Load()
 		readClock <- struct{}{}
-		return time.Unix(clock.Load(), 0).UTC()
+		return time.Unix(unix, 0).UTC()
 	}
 	expires := start.Add(4 * time.Minute)
 	code := testCode(t)
@@ -693,5 +698,92 @@ func TestConcurrentRedeemConsumesInvitationExactlyOnce(t *testing.T) {
 	service.mu.Unlock()
 	if pairingCount != 1 {
 		t.Fatalf("concurrent redemption created %d pairings, want 1", pairingCount)
+	}
+}
+
+func TestRedeemRequestRecoversTheSamePairingAfterExpiryAndRestart(t *testing.T) {
+	now := time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC)
+	path := filepath.Join(t.TempDir(), "directory.json")
+	service, server := openTestService(t, path, now)
+	hostPublic, hostPrivate := testKeys(t)
+	hostID := registerTestHost(t, server, hostPublic, hostPrivate)
+	code := testCode(t)
+	createTestInvitation(t, server, hostID, hostPrivate, now, code, testID(t), now.Add(4*time.Minute))
+	clientPublic, clientPrivate := testKeys(t)
+	clientID := deviceID(clientPublic)
+	requestID := testID(t)
+	signature := ed25519.Sign(clientPrivate, SigningMessage("redeem-invitation", requestID, code, clientID))
+	body := map[string]string{
+		"code":            code,
+		"clientPublicKey": base64.RawStdEncoding.EncodeToString(clientPublic),
+		"requestId":       requestID,
+		"signature":       base64.RawStdEncoding.EncodeToString(signature),
+	}
+	status, response := postJSON(t, server.Client(), server.URL+"/v1/pairings/redeem", body, "")
+	if status != http.StatusCreated {
+		t.Fatalf("initial redeem status %d: %v", status, response)
+	}
+	pairID := response["pairId"]
+	service.now = func() time.Time { return now.Add(11 * time.Minute) }
+	status, response = postJSON(t, server.Client(), server.URL+"/v1/pairings/redeem", body, "")
+	if status != http.StatusCreated || response["pairId"] != pairID {
+		t.Fatalf("expired invitation retry status %d: %v; want pair %v", status, response, pairID)
+	}
+
+	server.Close()
+	reopened, replayServer := openTestService(t, path, now.Add(12*time.Minute))
+	status, response = postJSON(t, replayServer.Client(), replayServer.URL+"/v1/pairings/redeem", body, "")
+	if status != http.StatusCreated || response["pairId"] != pairID {
+		t.Fatalf("restart recovery status %d: %v; want pair %v", status, response, pairID)
+	}
+	reopened.mu.Lock()
+	_, requestIDRetained := reopened.data.Requests[requestID]
+	reopened.mu.Unlock()
+	if !requestIDRetained {
+		t.Fatal("redeem replay ID expired before its pairing recovery record")
+	}
+	otherCode := testCode(t)
+	createTestInvitation(t, replayServer, hostID, hostPrivate, now.Add(12*time.Minute), otherCode, testID(t), now.Add(16*time.Minute))
+	otherSignature := ed25519.Sign(clientPrivate, SigningMessage("redeem-invitation", requestID, otherCode, clientID))
+	body["code"] = otherCode
+	body["signature"] = base64.RawStdEncoding.EncodeToString(otherSignature)
+	status, response = postJSON(t, replayServer.Client(), replayServer.URL+"/v1/pairings/redeem", body, "")
+	if status != http.StatusConflict {
+		t.Fatalf("request ID reused with different code status %d: %v", status, response)
+	}
+
+	reopened.mu.Lock()
+	requestsByHost := make(map[string]int)
+	for _, owner := range reopened.data.RequestHosts {
+		requestsByHost[owner]++
+	}
+	for i := 0; len(reopened.data.Requests) < maxRequests; i++ {
+		id := fmt.Sprintf("f%031x", i)
+		if _, exists := reopened.data.Requests[id]; exists {
+			continue
+		}
+		ownerIndex := 0
+		for {
+			owner := fmt.Sprintf("%064x", ownerIndex+1)
+			if requestsByHost[owner] < maxRequestsPerHost {
+				reopened.data.Requests[id] = now.Add(time.Hour)
+				reopened.data.RequestHosts[id] = owner
+				requestsByHost[owner]++
+				break
+			}
+			ownerIndex++
+		}
+	}
+	reserveErr := checkCapacity(reopened.data, maxRequests, maxRequestsPerHost, true)
+	ordinaryErr := checkCapacity(reopened.data, maxRequests-maxPairings, maxRequestsPerHost-maxPairingsHost, false)
+	reopened.mu.Unlock()
+	if reserveErr != nil || ordinaryErr == nil {
+		t.Fatalf("replay quota setup: reserved=%v ordinary=%v", reserveErr, ordinaryErr)
+	}
+	body["code"] = code
+	body["signature"] = base64.RawStdEncoding.EncodeToString(signature)
+	status, response = postJSON(t, replayServer.Client(), replayServer.URL+"/v1/pairings/redeem", body, "")
+	if status != http.StatusCreated || response["pairId"] != pairID {
+		t.Fatalf("reserved-quota retry status %d: %v; want pair %v", status, response, pairID)
 	}
 }

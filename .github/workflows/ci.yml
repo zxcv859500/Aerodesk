@@ -31,6 +31,7 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - run: sudo apt-get update && sudo apt-get install -y ffmpeg
       - run: go build -o build/aerodesk-engine ./cmd/aerodesk-engine
+      - run: go build -o build/aerodesk-client ./cmd/aerodesk-client
       - run: go build -o build/turn-fixture ./scripts/turn-fixture
       - name: Synthetic H.264 and input through direct WebRTC
         run: npm run test:e2e
@@ -72,6 +73,7 @@ jobs:
       - name: Build Apple Silicon app
         run: ./scripts/build-macos.sh
       - run: go build -o build/aerodesk-engine ./cmd/aerodesk-engine
+      - run: go build -o build/aerodesk-client ./cmd/aerodesk-client
       - run: go build -o build/turn-fixture ./scripts/turn-fixture
       - name: Synthetic H.264 and input through direct WebRTC
         run: npm run test:e2e
@@ -122,6 +124,7 @@ jobs:
         shell: pwsh
         run: choco install ffmpeg -y --no-progress
       - run: go build -o build/aerodesk-engine.exe ./cmd/aerodesk-engine
+      - run: go build -o build/aerodesk-client.exe ./cmd/aerodesk-client
       - run: go build -o build/turn-fixture.exe ./scripts/turn-fixture
       - name: Synthetic H.264 and input through direct WebRTC
         run: npm run test:e2e
