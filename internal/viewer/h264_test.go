@@ -73,6 +73,78 @@ func TestH264AssemblerRejectsMalformedAndUnboundedInput(t *testing.T) {
 	}
 }
 
+func TestH264RTPAssemblerDropsSequenceGapsAndTimestampCrossings(t *testing.T) {
+	t.Run("sequence gap drops the damaged access unit then recovers", func(t *testing.T) {
+		var assembler h264RTPAssembler
+		if frame, err := assembler.push(h264RTPPacket{
+			sequenceNumber: 10, timestamp: 100, payload: []byte{0x41, 0x11},
+		}); err != nil || frame != nil {
+			t.Fatalf("first packet = %x, %v", frame, err)
+		}
+		if frame, err := assembler.push(h264RTPPacket{
+			sequenceNumber: 12, timestamp: 100, marker: true, payload: []byte{0x41, 0x22},
+		}); err != nil || frame != nil {
+			t.Fatalf("packet after sequence gap = %x, %v; want dropped", frame, err)
+		}
+		frame, err := assembler.push(h264RTPPacket{
+			sequenceNumber: 13, timestamp: 200, marker: true, payload: []byte{0x65, 0xaa},
+		})
+		if err != nil || !bytes.Equal(frame, []byte{0, 0, 0, 1, 0x65, 0xaa}) {
+			t.Fatalf("recovered access unit = %x, %v", frame, err)
+		}
+	})
+
+	t.Run("timestamp boundary resets an unterminated access unit", func(t *testing.T) {
+		var assembler h264RTPAssembler
+		if _, err := assembler.push(h264RTPPacket{
+			sequenceNumber: 21, timestamp: 300, payload: []byte{0x41, 0x11},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		frame, err := assembler.push(h264RTPPacket{
+			sequenceNumber: 22, timestamp: 400, marker: true, payload: []byte{0x65, 0xbb},
+		})
+		if err != nil || !bytes.Equal(frame, []byte{0, 0, 0, 1, 0x65, 0xbb}) {
+			t.Fatalf("new timestamp access unit = %x, %v", frame, err)
+		}
+	})
+
+	t.Run("sequence number wraps", func(t *testing.T) {
+		var assembler h264RTPAssembler
+		packets := []h264RTPPacket{
+			{sequenceNumber: 65535, timestamp: 500, payload: []byte{0x67, 0x11}},
+			{sequenceNumber: 0, timestamp: 500, payload: []byte{0x68, 0x22}},
+			{sequenceNumber: 1, timestamp: 500, marker: true, payload: []byte{0x65, 0x33}},
+		}
+		var frame []byte
+		var err error
+		for _, packet := range packets {
+			frame, err = assembler.push(packet)
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		want := []byte{0, 0, 0, 1, 0x67, 0x11, 0, 0, 0, 1, 0x68, 0x22, 0, 0, 0, 1, 0x65, 0x33}
+		if !bytes.Equal(frame, want) {
+			t.Fatalf("wrapped sequence access unit = %x, want %x", frame, want)
+		}
+	})
+}
+
+func TestH264DurationMicrosecondsWidensBeforeMultiplication(t *testing.T) {
+	if got := h264DurationMicroseconds(4_500); got != 50_000 {
+		t.Fatalf("50 ms RTP delta = %d µs, want 50000", got)
+	}
+	if got := h264DurationMicroseconds(89_999); got != 999_988 {
+		t.Fatalf("maximum accepted RTP delta = %d µs, want 999988", got)
+	}
+	for _, delta := range []uint32{0, 90_000} {
+		if got := h264DurationMicroseconds(delta); got != 0 {
+			t.Fatalf("invalid RTP delta %d produced %d µs", delta, got)
+		}
+	}
+}
+
 func TestViewerConfigRequiresSecureBoundSessionGrant(t *testing.T) {
 	base := Config{
 		RelayURL: "wss://relay.example/ws", SessionID: "0123456789abcdef0123456789abcdef",

@@ -87,6 +87,29 @@ final class ViewerSessionAccessibilityTests: XCTestCase {
         XCTAssertEqual(request.accessibilityLabel(), "세션 요청")
     }
 
+    func testUnknownRequestCanBeRecoveredOrClearedAfterStatusCheck() async throws {
+        let host = try fixtureHost()
+        let uncertain = fixtureSession(host: host, state: "pending", authorization: nil)
+        let model = ViewerSessionManager(
+            initialHosts: [host],
+            requestOperation: { _ in
+                throw DirectoryClientError.sessionRequestOutcomeUnknown(uncertain)
+            },
+            statusOperation: { _, _ in
+                throw DirectoryClientError.httpStatus(404)
+            }
+        )
+
+        await model.requestSession()
+        XCTAssertEqual(model.session?.sessionID, uncertain.sessionID)
+        XCTAssertEqual(model.status, "세션 요청 결과를 확인하고 있습니다.")
+
+        await model.refreshStatus()
+        XCTAssertNil(model.session)
+        XCTAssertEqual(model.status, "세션 요청을 확인할 수 없습니다. 다시 요청하세요.")
+        XCTAssertNil(model.errorMessage)
+    }
+
     private func fixtureHost() throws -> PairedHost {
         let publicKey = Curve25519.Signing.PrivateKey().publicKey.rawRepresentation
         let hostID = SHA256.hash(data: publicKey).map { String(format: "%02x", $0) }.joined()

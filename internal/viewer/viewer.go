@@ -380,32 +380,31 @@ func (e *Engine) newPeer(ctx context.Context, ice []webrtc.ICEServer) (*webrtc.P
 }
 
 func (e *Engine) readVideo(ctx context.Context, track *webrtc.TrackRemote) {
-	assembler := &h264AccessUnit{}
+	assembler := &h264RTPAssembler{}
 	var lastTimestamp uint32
+	hasLastTimestamp := false
 	for {
 		packet, _, err := track.ReadRTP()
 		if err != nil || ctx.Err() != nil {
 			return
 		}
-		if err := assembler.push(packet.Payload); err != nil {
-			assembler.reset()
-			continue
-		}
-		if !packet.Marker {
-			continue
-		}
-		frame, err := assembler.take()
-		if err != nil {
+		frame, err := assembler.push(h264RTPPacket{
+			sequenceNumber: packet.SequenceNumber,
+			timestamp:      packet.Timestamp,
+			marker:         packet.Marker,
+			payload:        packet.Payload,
+		})
+		if err != nil || len(frame) == 0 {
 			continue
 		}
 		duration := uint32(16_667)
-		if lastTimestamp != 0 {
-			delta := packet.Timestamp - lastTimestamp
-			if delta > 0 && delta < 90_000 {
-				duration = delta * 1_000_000 / 90_000
+		if hasLastTimestamp {
+			if measured := h264DurationMicroseconds(packet.Timestamp - lastTimestamp); measured > 0 {
+				duration = measured
 			}
 		}
 		lastTimestamp = packet.Timestamp
+		hasLastTimestamp = true
 		payload := make([]byte, 4+len(frame))
 		binary.BigEndian.PutUint32(payload[:4], duration)
 		copy(payload[4:], frame)

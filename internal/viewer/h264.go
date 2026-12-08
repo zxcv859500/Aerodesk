@@ -17,6 +17,75 @@ type h264AccessUnit struct {
 	frame    []byte
 }
 
+type h264RTPPacket struct {
+	sequenceNumber uint16
+	timestamp      uint32
+	marker         bool
+	payload        []byte
+}
+
+// h264RTPAssembler drops damaged access units instead of joining payloads
+// across RTP sequence gaps or timestamp boundaries.
+type h264RTPAssembler struct {
+	accessUnit   h264AccessUnit
+	lastSequence uint16
+	hasSequence  bool
+	timestamp    uint32
+	hasTimestamp bool
+	dropping     bool
+}
+
+func (a *h264RTPAssembler) push(packet h264RTPPacket) ([]byte, error) {
+	sequenceGap := a.hasSequence && packet.sequenceNumber != a.lastSequence+1
+	a.lastSequence = packet.sequenceNumber
+	a.hasSequence = true
+
+	if a.dropping {
+		if packet.marker {
+			a.dropping = false
+			a.hasTimestamp = false
+			a.accessUnit.reset()
+		}
+		return nil, nil
+	}
+	if sequenceGap {
+		a.accessUnit.reset()
+		a.hasTimestamp = false
+		a.dropping = !packet.marker
+		return nil, nil
+	}
+	if a.hasTimestamp && packet.timestamp != a.timestamp {
+		a.accessUnit.reset()
+		a.hasTimestamp = false
+	}
+	if !a.hasTimestamp {
+		a.timestamp = packet.timestamp
+		a.hasTimestamp = true
+	}
+	if err := a.accessUnit.push(packet.payload); err != nil {
+		a.accessUnit.reset()
+		a.hasTimestamp = false
+		a.dropping = !packet.marker
+		return nil, err
+	}
+	if !packet.marker {
+		return nil, nil
+	}
+	frame, err := a.accessUnit.take()
+	a.hasTimestamp = false
+	if err != nil {
+		a.accessUnit.reset()
+	}
+	return frame, err
+}
+
+func h264DurationMicroseconds(timestampDelta uint32) uint32 {
+	if timestampDelta == 0 || timestampDelta >= 90_000 {
+		return 0
+	}
+	return uint32(uint64(timestampDelta) * 1_000_000 / 90_000)
+}
+
 func (a *h264AccessUnit) push(payload []byte) error {
 	if len(payload) == 0 {
 		return errors.New("empty H.264 payload")

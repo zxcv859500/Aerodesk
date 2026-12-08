@@ -318,6 +318,9 @@ private final class ViewerInputNSView: NSView {
     override func otherMouseDown(with event: NSEvent) { pointer(event, action: "down", button: 1) }
     override func otherMouseUp(with event: NSEvent) { pointer(event, action: "up", button: 1) }
     override func mouseMoved(with event: NSEvent) { pointer(event, action: "move", button: 0) }
+    override func mouseDragged(with event: NSEvent) { pointer(event, action: "move", button: 0) }
+    override func rightMouseDragged(with event: NSEvent) { pointer(event, action: "move", button: 2) }
+    override func otherMouseDragged(with event: NSEvent) { pointer(event, action: "move", button: 1) }
 
     override func scrollWheel(with event: NSEvent) {
         let dx = min(2_000, max(-2_000, event.scrollingDeltaX))

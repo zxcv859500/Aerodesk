@@ -8,6 +8,7 @@ public enum DirectoryClientError: LocalizedError {
     case invalidEndpoint
     case invalidArgument
     case invalidResponse
+    case sessionRequestOutcomeUnknown(DirectoryViewerSession)
     case httpStatus(Int)
     case randomFailure(OSStatus)
 
@@ -19,6 +20,8 @@ public enum DirectoryClientError: LocalizedError {
             return "The pairing information is invalid or expired."
         case .invalidResponse:
             return "The directory returned an invalid response."
+        case .sessionRequestOutcomeUnknown:
+            return "The session request may have reached the host; checking its status before retrying."
         case let .httpStatus(status):
             return "The directory request failed with HTTP \(status)."
         case let .randomFailure(status):
@@ -493,36 +496,42 @@ public struct DirectoryClient {
         }
 
         let requestID = try randomHex(byteCount: 16)
-        let response: ClientSessionRequestResponse = try await post(
-            "/v1/sessions/request",
-            body: ClientSessionRequest(
-                sessionId: challenge.sessionId,
-                pairId: pairID,
-                clientId: identity.deviceID,
-                hostId: pairing.hostID,
-                clientNonce: clientNonce,
-                serverNonce: challenge.serverNonce,
-                expiresAt: challenge.expiresAt,
-                requestId: requestID,
-                signature: try sign(
-                    "session-request", challenge.sessionId, identity.deviceID, pairing.hostID,
-                    pairID, clientNonce, challenge.serverNonce, String(challenge.expiresAt), requestID
-                )
-            )
-        )
-        guard response.sessionId == challenge.sessionId, response.pairId == pairID,
-              response.state == "pending", response.expiresAt == challenge.expiresAt else {
-            throw DirectoryClientError.invalidResponse
-        }
-        return DirectoryViewerSession(
-            sessionID: response.sessionId,
+        let pending = DirectoryViewerSession(
+            sessionID: challenge.sessionId,
             pairID: pairID,
             clientID: identity.deviceID,
             hostID: pairing.hostID,
-            state: response.state,
-            expiresAt: response.expiresAt,
+            state: "pending",
+            expiresAt: challenge.expiresAt,
             authorization: nil
         )
+        let response: ClientSessionRequestResponse
+        do {
+            response = try await post(
+                "/v1/sessions/request",
+                body: ClientSessionRequest(
+                    sessionId: challenge.sessionId,
+                    pairId: pairID,
+                    clientId: identity.deviceID,
+                    hostId: pairing.hostID,
+                    clientNonce: clientNonce,
+                    serverNonce: challenge.serverNonce,
+                    expiresAt: challenge.expiresAt,
+                    requestId: requestID,
+                    signature: try sign(
+                        "session-request", challenge.sessionId, identity.deviceID, pairing.hostID,
+                        pairID, clientNonce, challenge.serverNonce, String(challenge.expiresAt), requestID
+                    )
+                )
+            )
+        } catch {
+            throw DirectoryClientError.sessionRequestOutcomeUnknown(pending)
+        }
+        guard response.sessionId == challenge.sessionId, response.pairId == pairID,
+              response.state == "pending", response.expiresAt == challenge.expiresAt else {
+            throw DirectoryClientError.sessionRequestOutcomeUnknown(pending)
+        }
+        return pending
     }
 
     /// Polls the signed session status and verifies the viewer-only relay grant.

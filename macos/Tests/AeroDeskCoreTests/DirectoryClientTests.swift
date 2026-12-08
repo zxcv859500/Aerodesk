@@ -560,6 +560,8 @@ final class DirectoryClientTests: XCTestCase {
         var checkedChallenge = false
         var checkedRequest = false
         var checkedStatus = false
+        var sessionRequestAccepted = false
+        var loseFirstRequestResponse = true
 
         DirectoryStubProtocol.handler = { request in
             guard let path = request.url?.path else { return (400, Data()) }
@@ -638,6 +640,11 @@ final class DirectoryClientTests: XCTestCase {
                     ),
                     publicKey: identity.publicKey
                 ))
+                sessionRequestAccepted = true
+                if loseFirstRequestResponse {
+                    loseFirstRequestResponse = false
+                    return (201, Data())
+                }
                 return (201, self.jsonData([
                     "sessionId": sessionID, "pairId": pairID, "state": "pending", "expiresAt": expiresAt
                 ]))
@@ -651,6 +658,7 @@ final class DirectoryClientTests: XCTestCase {
                       let signature = body["signature"] as? String,
                       let signatureData = self.decodeRawBase64(signature) else { return (400, Data()) }
                 checkedStatus = true
+                guard sessionRequestAccepted else { return (404, self.jsonData(["error": "not found"])) }
                 XCTAssertTrue(self.verify(
                     signatureData,
                     message: self.signingMessage(
@@ -679,10 +687,17 @@ final class DirectoryClientTests: XCTestCase {
         }
 
         let client = try makeClient(identity: identity)
-        let pending = try await client.requestSession(pairID: pairID)
+        let pending: DirectoryViewerSession
+        do {
+            pending = try await client.requestSession(pairID: pairID)
+            XCTFail("A lost accepted-session response must preserve an uncertain session handle")
+        } catch let DirectoryClientError.sessionRequestOutcomeUnknown(uncertain) {
+            pending = uncertain
+        }
         XCTAssertTrue(checkedChallenge)
         XCTAssertTrue(checkedRequest)
         XCTAssertEqual(pending.state, "pending")
+        XCTAssertEqual(pending.sessionID, sessionID)
         XCTAssertNil(pending.authorization)
 
         let approved = try await client.viewerSessionStatus(

@@ -1367,6 +1367,13 @@ AD-001의 Mac 전용 동작과 AD-013의 외부 실측은 실제 기기·외부 
     독립 리뷰 P2에서 sidecar가 자체 취소 직후 context 상태를 검사해 relay 접속 및 입력
     오류를 정상 종료로 삼키는 경로를 찾았습니다. 부모의 명시적 취소·pipe EOF만 정상으로
     처리하도록 고치고 relay 오류·잘못된 입력·부모 취소 회귀를 10회 race 테스트했습니다.
+    추가 독립 리뷰의 P2도 반영했습니다: main actor 프레임 callback의 중복 Task를 제거하고,
+    RTP sequence gap/timestamp 경계에서 손상 access unit을 버리며, RTP duration 곱셈을
+    64-bit로 넓혔습니다. 좌·우·기타 마우스 drag 이벤트를 전달하고, 서버가 요청을 만들고
+    응답만 잃은 경우 session ID를 보존해 조회·취소하며, 세션이 없으면 UI가 재요청 상태로
+    복구하도록 했습니다. sequence gap·timestamp reset·sequence wrap·50ms duration과 오류/
+    취소 회귀를 추가했습니다. Docker Go 전체·race 테스트, vet, Windows amd64 교차 빌드와
+    `git diff --check`가 통과했습니다. Swift/CoreMedia/macOS UI 시험은 여전히 Mac에서 실행해야 합니다.
   - Mac 검증 대기: Linux runner에는 Swift/macOS SDK가 없어 Swift API/CoreMedia/UI 시험과 앱 빌드를
     실행하지 않았습니다. 이 브랜치가 push되면 이 채팅의 Mac에서 아래 순서로 빌드·시험하고 결과를
     회신해야 합니다: `./scripts/build-macos.sh`; `swift test --package-path macos --filter AeroDeskCoreTests`;

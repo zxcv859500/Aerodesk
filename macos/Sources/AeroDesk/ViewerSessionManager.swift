@@ -20,6 +20,7 @@ final class ViewerSessionManager: ObservableObject {
     private let usesInitialHosts: Bool
     private var currentHost: PairedHost?
     private var engine: ViewerEngineBridge?
+    private var requestOutcomeUnknown = false
     private let requestOperation: ((PairedHost) async throws -> DirectoryViewerSession)?
     private let statusOperation: ((PairedHost, DirectoryViewerSession) async throws -> DirectoryViewerSession)?
     private let endOperation: ((PairedHost, DirectoryViewerSession) async throws -> Void)?
@@ -66,6 +67,7 @@ final class ViewerSessionManager: ObservableObject {
         latestFrame = nil
         remoteClipboardText = nil
         isConnected = false
+        requestOutcomeUnknown = false
         do {
             let requested: DirectoryViewerSession
             if let requestOperation {
@@ -81,6 +83,17 @@ final class ViewerSessionManager: ObservableObject {
             currentHost = host
             session = requested
             status = "호스트 승인을 기다리고 있습니다."
+        } catch let DirectoryClientError.sessionRequestOutcomeUnknown(uncertain) {
+            guard uncertain.pairID == host.pairID, uncertain.hostID == host.hostID,
+                  uncertain.state == "pending" else {
+                errorMessage = DirectoryClientError.invalidResponse.localizedDescription
+                status = "세션 요청을 시작하지 못했습니다."
+                return
+            }
+            currentHost = host
+            session = uncertain
+            requestOutcomeUnknown = true
+            status = "세션 요청 결과를 확인하고 있습니다."
         } catch {
             errorMessage = error.localizedDescription
             status = "세션 요청을 시작하지 못했습니다."
@@ -109,6 +122,7 @@ final class ViewerSessionManager: ObservableObject {
                 throw DirectoryClientError.invalidResponse
             }
             self.session = updated
+            requestOutcomeUnknown = false
             switch updated.state {
             case "pending":
                 status = "호스트 승인을 기다리고 있습니다."
@@ -124,6 +138,16 @@ final class ViewerSessionManager: ObservableObject {
             }
             errorMessage = nil
         } catch {
+            if requestOutcomeUnknown, Self.isUnknownSession(error) {
+                self.session = nil
+                currentHost = nil
+                requestOutcomeUnknown = false
+                latestFrame = nil
+                isConnected = false
+                status = "세션 요청을 확인할 수 없습니다. 다시 요청하세요."
+                errorMessage = nil
+                return
+            }
             errorMessage = error.localizedDescription
             status = "세션 상태를 확인하지 못했습니다."
         }
@@ -157,8 +181,17 @@ final class ViewerSessionManager: ObservableObject {
                 expiresAt: session.expiresAt,
                 authorization: nil
             )
+            requestOutcomeUnknown = false
             status = session.state == "pending" ? "세션 요청을 취소했습니다." : "세션을 종료했습니다."
         } catch {
+            if requestOutcomeUnknown, Self.isUnknownSession(error) {
+                self.session = nil
+                currentHost = nil
+                requestOutcomeUnknown = false
+                status = "서버에서 요청을 찾지 못해 취소했습니다."
+                errorMessage = nil
+                return
+            }
             errorMessage = error.localizedDescription
             status = "세션 종료 요청을 완료하지 못했습니다."
         }
@@ -217,10 +250,8 @@ final class ViewerSessionManager: ObservableObject {
         }
         let bridge = ViewerEngineBridge()
         bridge.onFrame = { [weak self] frame, duration in
-            Task { @MainActor in
-                self?.latestFrame = frame
-                self?.frameDurationUS = duration
-            }
+            self?.latestFrame = frame
+            self?.frameDurationUS = duration
         }
         bridge.onEvent = { [weak self] event in
             Task { @MainActor in
@@ -261,6 +292,14 @@ final class ViewerSessionManager: ObservableObject {
         guard let url = URL(string: host.directoryURL) else { throw DirectoryClientError.invalidEndpoint }
         let identity = try identityStore.loadOrCreateIdentity()
         return try DirectoryClient(baseURL: url, identity: identity)
+    }
+
+    private static func isUnknownSession(_ error: Error) -> Bool {
+        guard let directoryError = error as? DirectoryClientError else { return false }
+        switch directoryError {
+        case .httpStatus(404), .httpStatus(410): return true
+        default: return false
+        }
     }
 
     private static func webSocketURL(for directoryURL: String) -> String {

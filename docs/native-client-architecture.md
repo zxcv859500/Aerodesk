@@ -267,12 +267,19 @@ audience, ID, nonce, and expiry checks pass.
 The viewer sidecar joins the existing isolated relay session, waits for `peer-joined`, then creates a
 recv-only H.264 WebRTC peer and the ordered `control` channel. The relay sends the peer-join identifier
 to both native roles so a viewer that arrives before the host can wait without sending an early offer.
-Incoming RTP single-NAL, STAP-A, and FU-A payloads are reassembled into bounded Annex-B frames and
-coalesced to one pending main-thread frame delivery before `AVSampleBufferDisplayLayer`, so a slow UI
-does not accumulate an unbounded queue of decoded frame data. macOS captures pointer, wheel, and
-supported physical keys in the viewer surface; focus loss sends `release`. Text transfer is explicit: the viewer sends text only
-after a button action, and received host text reaches the system pasteboard only after the user presses
-**클립보드에 복사**. Both paths enforce the 8 KiB UTF-8 limit.
+Incoming RTP single-NAL, STAP-A, and FU-A payloads are reassembled into bounded Annex-B frames. The
+assembler checks RTP sequence continuity and timestamps, discarding damaged or incomplete access
+units instead of joining them across packet loss. Timestamp deltas are widened before conversion to
+microseconds. Frames are coalesced to one pending main-thread delivery before
+`AVSampleBufferDisplayLayer`, so a slow UI does not accumulate an unbounded queue of frame data.
+macOS captures pointer, drag, wheel, and supported physical keys in the viewer surface; focus loss
+sends `release`. Text transfer is explicit: the viewer sends text only after a button action, and
+received host text reaches the system pasteboard only after the user presses **클립보드에 복사**.
+Both paths enforce the 8 KiB UTF-8 limit.
+
+If the directory accepts a session request but its response is lost, the client retains the challenge's
+session ID and polls signed status. A missing or expired session clears the uncertain request so the user
+can retry or cancel without stranding a hidden pending session.
 
 Linux/Docker verification passed `go test -count=1 ./...`, `go test -race -count=1 ./...`,
 `go vet ./...`, and a Windows/amd64 Go cross-build. The viewer sidecar also completed a loopback
@@ -282,6 +289,8 @@ screen presentation, OS input/pasteboard permission behavior, and VoiceOver rema
 The native client enables input only after the control DataChannel's open event, not the earlier
 PeerConnection connected event, which can arrive before that channel is ready. The sidecar preserves
 relay and malformed-pipe errors for the app; explicit parent cancellation and input-pipe EOF are clean exits.
+The frame callback updates main-actor view state directly, preserving the bridge's single-pending-frame
+bound instead of queueing another unbounded set of actor tasks.
 
 ### AD-030 macOS client identity 저장 단계
 
