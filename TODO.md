@@ -998,12 +998,14 @@ AD-001의 Mac 전용 동작과 AD-013의 외부 실측은 실제 기기·외부 
     runner에서 검사합니다. seed나 서명 키 원문은 테스트 출력에 쓰지 않습니다.
   - 완료 기준: 프로세스 간 재조회가 성공하고 첫 실행·재실행의 `deviceID`가 일치하며,
     테스트 item 삭제와 기존 Keychain 테스트·macOS 앱 빌드가 통과합니다.
-  - 최초 Actions run [47994477138](https://github.com/zxcv859500/Aerodesk/actions/runs/47994477138)은
-    head `ebe141cf53d55c45db03667f9b1a5d00ec29a61f`에서 Linux·Windows·macOS 모두 통과했습니다.
-    독립 리뷰에서 Keychain 삭제 실패를 무시할 수 있는 P2가 발견되어 수정했습니다
-    ([리뷰 기록](https://github.com/zxcv859500/Aerodesk/pull/85#issuecomment-7507193955)).
-    최신 수정 head에서 cleanup 검증을 포함한 macOS 테스트 재실행과 같은 리뷰어 재검토가 남아 있어
-    이 run은 완료 근거로 세지 않습니다.
+  - 수정 head `bed8efb17bcbd22ec23c29805a8c4b273121b7fb`의 Actions run
+    [47995693594](https://github.com/zxcv859500/Aerodesk/actions/runs/47995693594)에서 Linux·Windows·macOS
+    세 job이 모두 통과했습니다. macOS runner의 Keychain process test와 Apple Silicon app build,
+    합성 direct/TURN 경로도 성공했습니다. 테스트 항목 삭제를 검사하지 않던 P2를 수정해 재검증했고
+    ([첫 리뷰와 수정 기록](https://github.com/zxcv859500/Aerodesk/pull/85#issuecomment-7507193955)),
+    재리뷰에서 완료된 run 상태를 TODO가 늦게 반영했다는 P3를 발견해 현재 문서에서 보정했습니다
+    ([재리뷰 기록](https://github.com/zxcv859500/Aerodesk/pull/85#issuecomment-7507323418)).
+    이 문서 수정 head의 최종 리뷰가 남아 있어 AD-032 완료 표시는 보류합니다.
   - 제외: 앱 UI와 identity store의 앱 연결, 실제 PC pairing/session, Keychain 백업/복구,
     hardware-backed 저장, Mac 실기기 검증은 이 작업에서 다루지 않습니다.
 
