@@ -61,6 +61,13 @@ Caddy는 실제 DNS 이름과 외부 도달 가능성이 올바를 때 HTTPS 인
 발급·갱신합니다. `https://실제도메인/`에서 접속 화면이 열리는지 확인합니다.
 Mac 앱에 같은 HTTPS 주소와 호스트 등록 키를 입력한 후 공유를 시작합니다.
 
+Compose는 relay의 `/var/lib/aerodesk/directory.json`을 named volume `relay_data`에
+저장합니다. 현재 파일에는 native host/client 공개키와 pairing 상태·presence만 기록하며,
+OS 개인키나 브라우저 session bearer는 저장하지 않습니다. 이 디렉터리 API는 아직 native
+앱에 연결되지 않아 현재 웹/호스트 UI에서 pairing을 시작할 수 없습니다. `docker compose down`
+은 volume을 보존하지만 `down -v`는 등록된 pair 목록을 삭제합니다. 이 JSON 저장소는 단일
+relay 프로세스 전용이고, 여러 replica를 띄우기 전에 공유 트랜잭션 저장소로 교체해야 합니다.
+
 `docker compose config`는 비밀 값을 펼쳐 출력할 수 있으므로 로그/채팅에 붙이지
 마세요. 설정 문법만 확인하려면 같은 `--env-file`·`-f` 옵션으로 `config --quiet`를
 사용합니다. Docker 접근 권한이 있는 서버 관리자는 컨테이너 환경 변수도 읽을 수

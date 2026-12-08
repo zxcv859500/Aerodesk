@@ -14,6 +14,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/zxcv859500/Aerodesk/internal/directory"
 	"github.com/zxcv859500/Aerodesk/internal/host"
 	"github.com/zxcv859500/Aerodesk/internal/relay"
 	"github.com/zxcv859500/Aerodesk/web"
@@ -72,6 +73,13 @@ func run(ctx context.Context, args []string) error {
 		}
 		defer service.Close()
 		mux := http.NewServeMux()
+		if path := os.Getenv("AERODESK_DIRECTORY_PATH"); path != "" {
+			directoryService, err := directory.Open(path, os.Getenv("AERODESK_HOST_KEY"))
+			if err != nil {
+				return fmt.Errorf("open device directory: %w", err)
+			}
+			mux.Handle("/api/directory/", http.StripPrefix("/api/directory", directoryService.Handler()))
+		}
 		mux.Handle("/ws", service.Handler())
 		mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) {
 			if r.Method != "GET" && r.Method != "HEAD" {

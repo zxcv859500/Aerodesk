@@ -864,13 +864,33 @@ AD-001의 Mac 전용 동작과 AD-013의 외부 실측은 실제 기기·외부 
 
   - PR #68 merge 기록: head `e1ce2633dfcfd2742ec16d8a53c6335860ba1c64`의 [독립 리뷰](https://github.com/zxcv859500/Aerodesk/pull/68#issuecomment-7491768675)는 TODO 변경과 PR #67 근거, AD-028 대기 상태에 실행 가능한 발견 사항이 없다고 확인했습니다. PR-triggered run [47888815847](https://github.com/zxcv859500/Aerodesk/actions/runs/47888815847)은 Linux·Windows가 성공했고 macOS 첫 시도는 취소됐습니다. 취소된 macOS 재시도는 병합 시점에 대기 중이었으며, 동일 head의 push run [47888782056](https://github.com/zxcv859500/Aerodesk/actions/runs/47888782056)은 Linux·Windows·macOS 합성 검증 모두 통과했습니다. PR #68은 squash merge commit `cab37e50ff46eb02c77e0e37acd280f4cb208831`로 병합됐고 `origin/main`에서 같은 SHA를 확인했습니다.
   - PR #69 merge 기록: 최신 head `2d6673f9e465088c79343e4249d18ae696aa73c7`의 [독립 재리뷰](https://github.com/zxcv859500/Aerodesk/pull/69#issuecomment-7492955326)는 완료 상태와 검증 근거에 실행 가능한 발견 사항이 없다고 확인했습니다. PR-triggered run [47896813417](https://github.com/zxcv859500/Aerodesk/actions/runs/47896813417)의 Linux·Windows·macOS job이 모두 성공했습니다. 중복 push run [47896803225](https://github.com/zxcv859500/Aerodesk/actions/runs/47896803225)은 Linux ffmpeg 설치 중 취소했으며 검증 근거로 사용하지 않았습니다. PR #69는 squash merge commit `cbf79481d308e8825f29a5d76acf9ee3d0a34893`로 병합됐고 `origin/main`에서 같은 SHA를 확인했습니다.
-- [ ] **AD-027 · Native PC 디렉터리와 OS 보안 자격 증명 — 대기**
+- [ ] **AD-027 · Native PC 디렉터리와 OS 보안 자격 증명 — 진행 중**
   - 선행: 완료한 AD-011의 accountless host-approved device-pairing 범위 결정, native client transport와 서비스 API 구현 계획.
   - 범위: persistent PC/device list, 1회 pairing 승인·취소, OS Keychain/Windows CNG·자격 증명 저장소에
     장치 개인키 저장, 서비스의 공개키 디렉터리와 presence를 구현합니다. browser bearer
     session token을 장기 저장하지 않습니다.
   - 검증: 저장·취소·오래된 pairing 거부의 단위/통합 테스트와 Windows/macOS CI를 추가합니다.
     실제 OS credential store, 두 기기 간 pairing 및 취소는 해당 플랫폼 장비에서 별도로 검증합니다.
+  - 가상 구현 1단계: Go 서비스에 영속 공개키 디렉터리와 서명 검증 pairing API를 추가합니다.
+    192-bit one-time code는 5분 안에 한 번만 쓸 수 있고, client 공개키 소유 증명과 host의
+    명시적 서명 승인·취소를 요구합니다. directory 파일에는 공개키·상태·시각만 저장하고
+    private key와 browser session bearer를 받거나 기록하지 않습니다. 단일 relay 프로세스의
+    원자적 JSON 저장소이며, 다중 replica 저장소나 native OS 저장소를 대신하지 않습니다.
+  - Cloud Linux 가상 검증 (2026-12-08): Docker Go 1.27에서 `go test -race ./...`,
+    `go vet ./...`, engine·TURN fixture 빌드가 통과했습니다. 브라우저 단위 16/16,
+    디렉터리 race 통합 테스트 20회 반복, direct E2E `host/host` 90프레임과 강제 TURN
+    `relay/relay` 91프레임도 통과했습니다. 테스트는 pairing 저장·재시작·승인·취소·코드
+    재사용·만료·잘못된 서명·오래된 heartbeat 거부를 확인합니다. 격리된 read-only/nonroot
+    컨테이너 smoke test에서 signed host bootstrap·device-list route 및 재시작 뒤 공개키 조회를
+    확인했고, Docker volume은
+    디렉터리 mode `0700`, 파일 mode `0600`·UID/GID `65532:65532`로 생성됐습니다. Compose
+    구문 검사도 통과했습니다. 첫 smoke에서 volume 디렉터리가 `0755`인 결함을 발견해
+    Dockerfile의 `COPY --chmod=0700`으로 고친 뒤 재검증했습니다. 상세: [AD-027 가상 검증](docs/validation.md#ad-027-디렉터리-api-가상-검증-2026-12-08).
+  - Windows/macOS hosted CI는 이 PR의 결과 대기 중입니다. 해당 Go 테스트는 OS 파일 저장 경로를
+    실행하지만 OS credential store 검증을 의미하지 않습니다.
+  - 남은 범위: persistent native PC 목록/UI, macOS Keychain·Windows CNG/자격 증명 저장소,
+    native client transport와 세션 인증, 두 장치 간 실제 pairing·취소 및 두 OS credential
+    store 동작은 미구현·미검증입니다. AD-027은 계속 미완료입니다.
 
 ## 선택 항목 — 우선순위·범위 미확정
 

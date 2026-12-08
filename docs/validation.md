@@ -204,6 +204,31 @@ Cloud Linux에서 `npm run test:e2e`와 `E2E_TURN=1 npm run test:e2e`를 각각 
 각각 62프레임과 60프레임을 디코딩했습니다. 실제 Mac 화면 캡처나 OS 보안 저장소는
 사용하지 않았습니다.
 
+### AD-027 디렉터리 API 가상 검증 (2026-12-08)
+
+Linux Docker의 Go 1.27에서 `go test -race ./...`, `go vet ./...`, engine/fixture 빌드를
+실행했습니다. 디렉터리 통합 테스트는 `-race -count=20`으로 반복했습니다. 영속 디렉터리
+생성·재시작, host/client Ed25519 proof, host 초대 서명 확인,
+명시적 승인·취소, 취소 상태 재시작 보존, 1회 코드 재사용 거부, 만료 코드 거부,
+동시 redemption 중 한 번만 성공하는 불변식, 잘못된 서명 거부, heartbeat의 stale replay
+거부와 90초 이후 offline 계산을 검사합니다. 디렉터리 파일에 private key나 host bearer key가
+없고 POSIX 파일 mode가 `0600`인지도 확인합니다. 브라우저 단위 16/16, 새 바이너리의 direct
+E2E 90프레임과 forced-TURN E2E 91프레임도 통과했습니다.
+
+추가 컨테이너 smoke test는 static Go 바이너리를 read-only/nonroot distroless 컨테이너에서
+기동해 `/healthz`, `AERODESK_DIRECTORY_PATH` 경로의 signed host bootstrap route와
+서명된 device-list 조회를 확인했습니다. host 공개키를 등록한 뒤 컨테이너를 재시작하고
+같은 키로 조회해 named volume의 데이터가 유지되는 것을 확인했습니다. Docker volume에서
+data directory는 `0700`, state file은 `0600`이며
+소유자는 `65532:65532`였습니다. 이때 volume 디렉터리가 `0755`로 생성되는 구성을 발견해
+Dockerfile `COPY --chmod=0700`을 적용하고 다시 확인했습니다. `docker compose config --quiet`도
+통과했습니다.
+
+이는 단일 relay 프로세스의 Go API·파일 저장 가상 검증입니다. native UI, macOS Keychain,
+Windows CNG/자격 증명 저장소, 두 실제 장치 간 pairing, 세션 signaling에 pair 권한 연결,
+다중 relay replica, 운영 외부망은 이 시험 범위에 포함되지 않습니다. Windows/macOS hosted
+CI 결과가 확인되기 전까지 OS 간 파일 저장 동작도 미검증으로 둡니다.
+
 ## GitHub Actions 운영체제 검증
 
 `.github/workflows/ci.yml`은 다음 runner에서 같은 합성 경로와 운영체제별 빌드를
