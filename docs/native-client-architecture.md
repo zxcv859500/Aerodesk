@@ -130,12 +130,16 @@ RDP형 제품의 등록·취소·권한 모델이 아닙니다.
    owner account나 별도 소유자 관계는 두지 않습니다. 표시 이름과 host metadata cache는
    각 client에 저장하고 presence/lastSeen은 pair별 서비스 정보로 제공합니다.
 3. 서버는 등록된 공개키로 client의 device ID, client ID, nonce, 만료 시각,
-   pair 승인 ID 서명을 검증합니다. host는 같은 승인 ID와 서버가 서명한
-   authorization을 검증한 뒤 challenge에 서명해 자신의 장치 키를 확인합니다.
+   pair 승인 ID 서명을 검증합니다. host는 승인된 pair와 서버 서명 authorization을
+   검증한 뒤 challenge에 서명해 자신의 장치 키를 확인합니다. Authorization 서명은
+   session ID, client/host ID, pair ID, client/host의 fresh nonce, 승인 상태와
+   만료 시각을 보호하며 host는 각 claim을 대기 중인 요청과 대조합니다. Pair 승인은
+   세션 요청 자격만 부여하고, host는 매 세션 요청을 별도로 승인해야 합니다.
 4. client와 host는 서로 다른 fresh nonce와 session ID를 포함해 상호 검증하며,
    서버는 device ID/client ID/session ID를 짧은 세션 자격 증명에 바인딩합니다.
    nonce·pair code 재사용, 만료된 승인, 취소된 키, 이미 종료된 세션은 거부합니다.
-5. 서버가 승인된 장치에만 TURN 자격 증명과 세션 자격 증명을 발급합니다. 키
+5. 서버는 해당 pending session의 host 승인 뒤에만 TURN 자격 증명과 세션 자격 증명을
+   발급합니다. 키
    교체는 새 공개키를 별도 승인으로 등록한 뒤 이전 키를 폐기하는 순서로 하고,
    세션 자격 증명은 room/token과 분리해 만료·취소·재발급을 지원합니다.
 
@@ -285,6 +289,14 @@ offer를 보내면 host가 answer를 보내는 구조입니다. 이를 유지한
 
 ## 플랫폼 앱 경계
 
+### 네이티브 UI 접근성 계약
+
+PC 선택, 세션 요청, host 승인, 취소·종료는 키보드만으로 탐색하고 실행할 수 있어야
+합니다. 각 컨트롤은 의미 있는 이름과 역할을 OS 접근성 트리에 제공하고, 대기·연결·오류·
+종료 상태 변경을 보조 기술에 알립니다. 앱은 OS의 시스템 글자 크기 설정을 따르고 큰 글자에서도
+핵심 동작을 사용할 수 있어야 합니다. CI는 macOS 접근성 트리와 Windows UI Automation을 통해
+이 계약을 검사합니다. VoiceOver와 Narrator의 실제 사용감은 각 플랫폼에서 별도로 확인합니다.
+
 ### 공통 코어
 
 - 장치 디렉터리 API와 credential lifecycle
@@ -321,17 +333,16 @@ OS별 키 입력, 설치·업데이트·보안 저장소, Windows/macOS 간 실�
 
 ## 구현 순서와 완료 기준
 
-AD-025 이후의 구현은 다음 순서를 지킵니다.
+AD-025 이후의 구현 순서는 AD-027 pairing 기반 위에서 이어집니다.
 
-1. 장치 identity/pairing과 디렉터리 계약을 정하고, 저장·취소·권한 모델을
-   보안 검토합니다.
-2. native client signaling/session API와 기존 browser viewer의 호환성 테스트를
-   추가합니다.
-3. 공통 client transport를 구현하고 synthetic direct/TURN, reconnect, release,
-   malformed-message 검증을 수행합니다.
-4. Windows와 macOS의 장치 목록·세션 UI 및 native renderer를 각각 구현합니다.
-5. 실제 호스트 Mac, Windows/macOS client, 외부망에서 권한·입력·영상·재접속을
-   확인하고 RDP 비교 기준을 별도 기록합니다.
+1. AD-033에서 paired identity에 바인딩된 세션 요청·host 승인·취소·만료 API와
+   relay authorization을 구현하고 browser bearer-link 경계가 유지되는지 검증합니다.
+2. AD-034와 AD-035에서 각각 macOS·Windows native client의 세션 화면과 전송 adapter를
+   연결합니다. 합성 direct/TURN, reconnect, release, malformed-message 검증을 포함합니다.
+3. AD-036은 세션 전송 이후 여러 화면의 track·좌표 계약을 추가하고, AD-037은 단방향
+   호스트 시스템 오디오를 합성 PCM으로 검증합니다. 각각 별도 feature PR을 사용합니다.
+4. 실제 호스트 Mac, Windows/macOS client, 외부망에서 권한·입력·영상·재접속·오디오를
+   확인하고 RDP 비교 기준을 별도 기록합니다. 이 단계는 가상 검증으로 대체하지 않습니다.
 
 이 문서의 완료는 **아키텍처 조사와 경계 확정**만 의미합니다. 네이티브 앱이
 구현됐거나 RDP와 동등하다는 의미가 아니며, 그 판단은 후속 작업의 완료 기준으로
