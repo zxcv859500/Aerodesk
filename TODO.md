@@ -414,6 +414,15 @@ AD-001의 Mac 전용 동작과 AD-013의 외부 실측은 실제 기기·외부 
     동시 다중 화면 지원으로 간주하지 않습니다.
   - 근거: [RDP 기능 동등성 기준](docs/rdp-feature-parity.md),
     [RDP 격차 분석](docs/rdp-gap-analysis.md).
+  - PR #80 병합 근거 (2026-12-08): 최종 head `7b62812e0f4306c6f9a25e5910c75e4a6a0f9465`의
+    [독립 리뷰](https://github.com/zxcv859500/Aerodesk/pull/80#issuecomment-7500781972)는
+    코드 서술, AD-001/AD-012 의존성, 미완료 범위를 확인해 실행 가능한 발견 사항이 없다고
+    기록했습니다. Actions PR run
+    [47954113829](https://github.com/zxcv859500/Aerodesk/actions/runs/47954113829)의
+    Linux·macOS·Windows job이 모두 성공했습니다. 중복 push run `47954089727`은 취소했고
+    검증으로 사용하지 않았습니다. squash merge commit `496e65089e646c14688753024048184a254cd2b8`을
+    GitHub의 Merged 상태와 `origin/main`에서 확인했습니다. 이 PR은 범위 결정만 완료했습니다.
+    AD-029 구현과 AD-001 실기기 검증, AD-012 다중 디스플레이 우선순위 결정은 미완료입니다.
 - [ ] **AD-029 · 뷰어 크기에 따른 세션 중 영상 해상도 조정 — 대기**
   - 범위: viewer의 유효 표시 크기 변경을 host에 전달하고, host가 macOS 디스플레이 모드는
     바꾸지 않은 채 캡처 출력 크기와 H.264 인코더 크기를 조정합니다. 오래되거나 잘못된
