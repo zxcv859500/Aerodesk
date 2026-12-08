@@ -67,6 +67,8 @@ jobs:
           xcodebuild -version || true
           swift --version
           xcrun --sdk macosx --show-sdk-path
+      - name: Test native client identity Keychain storage
+        run: swift test --package-path macos
       - name: Build Apple Silicon app
         run: ./scripts/build-macos.sh
       - run: go build -o build/aerodesk-engine ./cmd/aerodesk-engine
