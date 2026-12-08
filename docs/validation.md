@@ -275,7 +275,13 @@ Linux에서 교차 컴파일했습니다. 이 결과는 PR #82 head
 [47982443646](https://github.com/zxcv859500/Aerodesk/actions/runs/47982443646)은 Linux·Windows·macOS
 job 모두 성공했습니다. 이 head의 독립 재리뷰는 코드 문제 없이 문서의 Actions 대기 표기만
 지적했습니다([리뷰 기록](https://github.com/zxcv859500/Aerodesk/pull/82#issuecomment-7505397246)).
-현재 수정에서 완료 상태를 반영했으며, 이 문서 변경의 최신 head 재리뷰는 이어서 진행합니다.
+그 뒤 문서 head `b5f5e73ceb43329c19fc848db137fb850566e94a`의 Actions run
+[47983427374](https://github.com/zxcv859500/Aerodesk/actions/runs/47983427374)도 Linux·Windows·macOS
+모두 통과했습니다. 이 run은 구현 head의 [47982443646](https://github.com/zxcv859500/Aerodesk/actions/runs/47982443646)과
+별개이며, 최신 문서 head의 검증 결과로 기록합니다. 같은 리뷰어가 문서 head에 run 기록이 없다고
+추가 지적해([재리뷰](https://github.com/zxcv859500/Aerodesk/pull/82#issuecomment-7505513823),
+[상태 보정](https://github.com/zxcv859500/Aerodesk/pull/82#issuecomment-7505525008)) 이 기록을 보완했습니다.
+코드 문제는 재발견되지 않았고, 이 후속 문서 수정의 최신 head 재리뷰는 이어서 진행합니다.
 
 이는 단일 relay 프로세스의 Go API·파일 저장 가상 검증입니다. native UI, macOS Keychain,
 Windows CNG/자격 증명 저장소, 두 실제 장치 간 pairing, 세션 signaling에 pair 권한 연결,

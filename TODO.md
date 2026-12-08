@@ -918,8 +918,11 @@ AD-001의 Mac 전용 동작과 AD-013의 외부 실측은 실제 기기·외부 
     해당 항목은 head `01adb7c4070e8c8194f0b4a1206cc6b9417b72ac`에서 수정했습니다. 새 head의 Actions
     run [47982443646](https://github.com/zxcv859500/Aerodesk/actions/runs/47982443646)은 Linux·Windows·macOS
     job 모두 성공했습니다. 독립 재리뷰는 코드 발견 사항 없이 문서의 대기 상태만 지적했습니다
-    ([리뷰 기록](https://github.com/zxcv859500/Aerodesk/pull/82#issuecomment-7505397246)); 이 문서 수정 뒤
-    최신 head 재리뷰가 필요합니다. OS 파일 테스트는 macOS Keychain이나 Windows credential store 검증을 뜻하지 않습니다.
+    ([리뷰 기록](https://github.com/zxcv859500/Aerodesk/pull/82#issuecomment-7505397246)). 문서 head
+    `b5f5e73ceb43329c19fc848db137fb850566e94a`의 run [47983427374](https://github.com/zxcv859500/Aerodesk/actions/runs/47983427374)도
+    Linux·Windows·macOS 모두 성공했습니다. 재리뷰는 해당 문서 head의 run 기록 누락을 추가로 지적했고
+    ([리뷰](https://github.com/zxcv859500/Aerodesk/pull/82#issuecomment-7505513823), [최종 상태 보정](https://github.com/zxcv859500/Aerodesk/pull/82#issuecomment-7505525008)),
+    이 문서 수정에서 기록합니다. OS 파일 테스트는 macOS Keychain이나 Windows credential store 검증을 뜻하지 않습니다.
   - 레거시 상태 보완 가상 검증 — 구현 head `01adb7c4070e8c8194f0b4a1206cc6b9417b72ac` (2026-12-08):
     초과 승인 pairing을 읽은 뒤 서명된 revoke가
     저장·재시작 후에도 유지되는지, owner 없는 replay ID가 일반 host quota에 공용 사용량으로
@@ -928,6 +931,11 @@ AD-001의 Mac 전용 동작과 AD-013의 외부 실측은 실제 기기·외부 
     macOS arm64 테스트 바이너리 교차 컴파일이 통과했습니다. Actions run
     [47982443646](https://github.com/zxcv859500/Aerodesk/actions/runs/47982443646)에서도 Linux·Windows·macOS
     job이 성공했습니다. 교차 컴파일은 각 OS 실행 검증이 아닙니다.
+  - 문서 증거 보완 — 대상 head `b5f5e73ceb43329c19fc848db137fb850566e94a`: run
+    [47983427374](https://github.com/zxcv859500/Aerodesk/actions/runs/47983427374)이 Linux·Windows·macOS에서
+    성공했습니다. 이 Actions 결과는 구현 head `01adb7c4070e8c8194f0b4a1206cc6b9417b72ac`의
+    [47982443646](https://github.com/zxcv859500/Aerodesk/actions/runs/47982443646)과 구분해 기록합니다.
+    리뷰어는 문서 증거 누락 외에 코드 문제를 찾지 않았으며, 후속 문서 수정 head의 재리뷰가 필요합니다.
   - 남은 범위: persistent native PC 목록/UI, macOS Keychain·Windows CNG/자격 증명 저장소,
     native client transport와 세션 인증, 두 장치 간 실제 pairing·취소 및 두 OS credential
     store 동작은 미구현·미검증입니다. AD-027은 계속 미완료입니다.
