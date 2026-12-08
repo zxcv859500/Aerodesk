@@ -311,12 +311,15 @@ final class ScreenCapture: NSObject, SCStreamOutput, SCStreamDelegate {
     /// CIImage scaling is used only once per resize; subsequent frames come from ScreenCaptureKit.
     private func resizedPixelBuffer(_ source: CVPixelBuffer, width: Int, height: Int) throws -> CVPixelBuffer {
         var destination: CVPixelBuffer?
+        let attributes: [String: Any] = [
+            kCVPixelBufferIOSurfacePropertiesKey as String: [String: Any](),
+        ]
         let status = CVPixelBufferCreate(
             kCFAllocatorDefault,
             width,
             height,
             kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
-            nil,
+            attributes as CFDictionary,
             &destination
         )
         guard status == kCVReturnSuccess, let destination else {
