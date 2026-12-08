@@ -416,8 +416,14 @@ now uses explicit `self` and verifies that retry requests reuse the same ID.
 Docker Go 1.27.4 verification on this diff passed `go test -race -buildvcs=false ./...`,
 `go vet -buildvcs=false ./...`, and directory/server-client race tests repeated 20 times. Test binaries for
 `internal/directory` and `internal/directoryclient` also cross-compiled for Windows amd64 and macOS arm64. The
-next hosted run for the corrected macOS source and independent re-review of the amended head are pending. Real
-Mac/Windows pairing and external-network behavior remain unverified.
+quota regression fills replay usage through the reserved revoke capacity and verifies that retrying a cached
+redeem returns the original pairing without quota admission. Independent re-review of final head
+`427bebf59067a8041e5e922738b5d61c1b27b9af` found no actionable findings ([review log](https://github.com/zxcv859500/Aerodesk/pull/86#issuecomment-7510412476)).
+Hosted Actions run [48015764269](https://github.com/zxcv859500/Aerodesk/actions/runs/48015764269) passed all Linux,
+Windows, and macOS jobs, including Swift/Keychain tests, Apple Silicon app build, Windows executable builds, and
+direct/TURN synthetic media checks. PR #86 was squash-merged as the feature's single commit; GitHub and
+`origin/main` confirmed merge commit `68a9684a3cb153b3f0360920941c299c930a4af2`. Real Mac/Windows pairing and
+external-network behavior remain unverified, so AD-027 remains incomplete.
 
 ## GitHub Actions 운영체제 검증
 

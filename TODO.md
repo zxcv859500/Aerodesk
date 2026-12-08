@@ -971,10 +971,20 @@ AD-001의 Mac 전용 동작과 AD-013의 외부 실측은 실제 기기·외부 
     통과했고, macOS 앱 컴파일도 통과했지만 Swift API 테스트 mock이 streamed request body를 읽지 못하고
     host key test fixture가 최소 길이보다 짧아 실패했습니다. mock이 body stream을 읽도록 하고 fixture key를
     늘렸습니다. 독립 리뷰가 찾은 redeem 복구·앱 전역 heartbeat 문제도 같은 feature에 반영했습니다.
-    최신 head의 hosted CI와 재리뷰가 끝나기 전까지 완료 근거로 삼지 않습니다.
+    최종 feature head `427bebf59067a8041e5e922738b5d61c1b27b9af`의 독립 재리뷰에서 실행 가능한
+    추가 발견 사항이 없음을 확인했습니다. GitHub Actions run
+    [48015764269](https://github.com/zxcv859500/Aerodesk/actions/runs/48015764269)의 Linux·Windows·macOS
+    job이 모두 통과했습니다. macOS Swift/Keychain 테스트와 Apple Silicon 앱 빌드, Windows 실행 파일,
+    direct/TURN 합성 미디어 검증을 포함합니다.
   - 미완료: 가상 검증과 hosted macOS/Windows CI 결과를 확인한 뒤에도 실제 Mac/Windows 기기 간
     pairing·승인·취소와 외부망 동작은 실제 시험 전까지 미검증입니다. 실제 pairing 결과로 TODO의
     완료 기준을 충족하기 전에는 AD-027 전체를 완료로 표시하지 않습니다.
+  - PR #86 병합 근거 (2026-12-08): 최종 head `427bebf59067a8041e5e922738b5d61c1b27b9af`를
+    독립 리뷰어가 재검토해 실행 가능한 지적 없음으로 확인했습니다 ([리뷰 로그](https://github.com/zxcv859500/Aerodesk/pull/86#issuecomment-7510412476)).
+    Actions run [48015764269](https://github.com/zxcv859500/Aerodesk/actions/runs/48015764269)의 Linux·Windows·macOS가
+    모두 성공했습니다. PR은 feature 단위 한 커밋으로 squash merge됐고, GitHub의 Merged 상태와
+    `origin/main`에서 merge commit `68a9684a3cb153b3f0360920941c299c930a4af2`를 확인했습니다.
+    실제 Mac/Windows 기기 간 pairing과 외부망 검증 전까지 AD-027 전체는 계속 미완료입니다.
 
 - [x] **AD-030 · macOS native client Ed25519 identity의 Keychain 저장 — 완료 (가상 검증)**
   - 선행: AD-027 서버 디렉터리의 client 공개키 등록·서명 계약.
