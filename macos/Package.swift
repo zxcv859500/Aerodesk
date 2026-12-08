@@ -4,15 +4,22 @@ import PackageDescription
 let package = Package(
     name: "AeroDesk",
     platforms: [.macOS(.v14)],
-    products: [.executable(name: "AeroDesk", targets: ["AeroDesk"])],
+    products: [
+        .library(name: "AeroDeskCore", targets: ["AeroDeskCore"]),
+        .executable(name: "AeroDesk", targets: ["AeroDesk"])
+    ],
     targets: [
-        .executableTarget(name: "AeroDesk", linkerSettings: [
+        .target(name: "AeroDeskCore", linkerSettings: [
+            .linkedFramework("Security")
+        ]),
+        .executableTarget(name: "AeroDesk", dependencies: ["AeroDeskCore"], linkerSettings: [
             .linkedFramework("AppKit"),
             .linkedFramework("ScreenCaptureKit"),
             .linkedFramework("VideoToolbox"),
             .linkedFramework("ApplicationServices"),
             .linkedFramework("Security"),
             .linkedFramework("IOKit")
-        ])
+        ]),
+        .testTarget(name: "AeroDeskCoreTests", dependencies: ["AeroDeskCore"])
     ]
 )

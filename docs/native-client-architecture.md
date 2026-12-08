@@ -189,6 +189,19 @@ host별 256개 여유분을 pair 취소 요청에 둡니다. 따라서 한 host�
 backend pairing 계약과 영속성만 제공하며, native PC 목록, pairing UI, 세션 자격 증명 발급,
 Windows/macOS OS 보안 저장소 및 실제 기기 검증은 완료하지 않습니다.
 
+### AD-030 macOS client identity 저장 단계
+
+macOS 네이티브 client의 Ed25519 signing seed를 현재 macOS 사용자의 Keychain에
+비동기화 항목으로 저장하는 adapter를 둡니다. Client `deviceID`는 directory API와 같은
+`SHA-256(publicKey)` 소문자 hex 값으로 계산합니다. Adapter는 identity 생성·재조회·삭제와
+signature 생성을 제공하며, room/token이나 relay bearer를 받거나 저장하지 않습니다.
+
+macOS CI는 격리된 Keychain service 이름으로 생성 직후 저장소 재조회, 동일한 공개키/ID,
+재조회한 identity의 Ed25519 서명 검증, 삭제 후 새 identity 생성을 검사합니다. 테스트는 앱
+프로세스 재시작을 실행하지 않습니다. 이 단계는 persistent PC 목록,
+pairing UI, host/server와의 실제 pairing, session transport, Windows Credential Manager/CNG,
+Keychain backup/restore 및 하드웨어 격리를 검증하지 않습니다. AD-027은 계속 미완료입니다.
+
 ### 3. Signaling과 세션 수명주기
 
 현재 `internal/relay`는 한 room에 host 하나와 viewer 하나만 두며, viewer가

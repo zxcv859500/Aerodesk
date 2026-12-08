@@ -946,6 +946,19 @@ AD-001의 Mac 전용 동작과 AD-013의 외부 실측은 실제 기기·외부 
     native client transport와 세션 인증, 두 장치 간 실제 pairing·취소 및 두 OS credential
     store 동작은 미구현·미검증입니다. AD-027은 계속 미완료입니다.
 
+- [ ] **AD-030 · macOS native client Ed25519 identity의 Keychain 저장 — 진행 중**
+  - 선행: AD-027 서버 디렉터리의 client 공개키 등록·서명 계약.
+  - 범위: macOS 사용자 Keychain에 client signing seed를 비동기화 항목으로 저장하고,
+    안정적인 공개키·`deviceID` 파생, 생성 후 재조회, 명시적 삭제를 제공하는 저장소를 만듭니다.
+    room/token이나 다른 bearer 자격 증명은 저장하지 않습니다.
+  - 가상 검증: macOS CI에서 isolated service 이름을 사용해 생성·재조회·서명 검증·삭제를
+    수행하고 `swift test --package-path macos`를 실행합니다. 저장소 adapter의 테스트는
+    물리 장치나 실제 host/client pairing을 요구하지 않습니다. 앱 프로세스 재시작은 이 테스트에
+    포함하지 않습니다.
+  - 제외: native PC 목록 UI, pairing 승인 화면, 세션 자격 증명·transport 연결, Windows
+    credential store, Keychain backup/restore와 하드웨어 격리는 이 작업에서 확인하지 않습니다.
+    이들은 AD-027의 남은 범위로 유지합니다.
+
 ## 선택 항목 — 우선순위·범위 미확정
 
 - [ ] **AD-020 · 텍스트 클립보드 양방향 전달 — 외부 환경 필요**
