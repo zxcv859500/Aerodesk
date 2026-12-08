@@ -243,6 +243,56 @@ func TestEngineNegotiatesApprovedSessionAndReceivesH264AndControl(t *testing.T) 
 	}
 }
 
+func TestRunPreservesRelayAndInputErrorsButHonorsParentCancellation(t *testing.T) {
+	config := Config{
+		RelayURL: "ws://127.0.0.1:1/ws", SessionID: strings.Repeat("a", 32), Authorization: "header.payload",
+	}
+
+	t.Run("relay connection error", func(t *testing.T) {
+		reader, writer := io.Pipe()
+		defer reader.Close()
+		defer writer.Close()
+		engine, err := New(config, reader, io.Discard)
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = engine.Run(context.Background())
+		if err == nil || !strings.Contains(err.Error(), "relay connection failed") {
+			t.Fatalf("Run() error = %v, want relay connection failure", err)
+		}
+	})
+
+	t.Run("invalid input", func(t *testing.T) {
+		payload := []byte(`{"type":"invalid"}`)
+		packet := make([]byte, 5+len(payload))
+		binary.BigEndian.PutUint32(packet[:4], uint32(len(payload)+1))
+		packet[4] = 2
+		copy(packet[5:], payload)
+		engine, err := New(config, bytes.NewReader(packet), io.Discard)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := engine.Run(context.Background()); err == nil {
+			t.Fatal("Run() returned nil for invalid native input")
+		}
+	})
+
+	t.Run("parent cancellation", func(t *testing.T) {
+		reader, writer := io.Pipe()
+		defer reader.Close()
+		defer writer.Close()
+		engine, err := New(config, reader, io.Discard)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+		if err := engine.Run(ctx); err != nil {
+			t.Fatalf("Run() after parent cancellation = %v, want nil", err)
+		}
+	})
+}
+
 func readNativeTestPackets(reader io.Reader, packets chan<- nativeTestPacket, done chan<- struct{}) {
 	defer close(done)
 	for {

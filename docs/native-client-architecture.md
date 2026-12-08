@@ -280,7 +280,8 @@ approved-session test that exchanged a synthetic H.264 IDR frame and viewer cont
 CoreMedia, UI accessibility, keyboard, and large-text tests still require the macOS test handoff; actual
 screen presentation, OS input/pasteboard permission behavior, and VoiceOver remain platform checks.
 The native client enables input only after the control DataChannel's open event, not the earlier
-PeerConnection connected event, which can arrive before that channel is ready.
+PeerConnection connected event, which can arrive before that channel is ready. The sidecar preserves
+relay and malformed-pipe errors for the app; explicit parent cancellation and input-pipe EOF are clean exits.
 
 ### AD-030 macOS client identity 저장 단계
 

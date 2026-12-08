@@ -137,16 +137,20 @@ func (e *Engine) Run(parent context.Context) error {
 	}()
 	e.status("connecting", "Connecting to approved session")
 	err := e.connect(ctx, commands)
+	parentCancelled := parent.Err() != nil
 	cancel()
-	if errors.Is(err, io.EOF) || ctx.Err() != nil {
-		select {
-		case inputErr := <-inputDone:
-			if inputErr != nil && !errors.Is(inputErr, io.EOF) && ctx.Err() == nil {
-				return inputErr
-			}
-		default:
-		}
+	if parentCancelled {
 		return nil
+	}
+	select {
+	case inputErr := <-inputDone:
+		if errors.Is(inputErr, io.EOF) {
+			return nil
+		}
+		if inputErr != nil {
+			return inputErr
+		}
+	default:
 	}
 	return err
 }
