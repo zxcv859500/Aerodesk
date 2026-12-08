@@ -23,6 +23,7 @@ import (
 )
 
 const (
+	stateVersion       = 2
 	inviteLifetime     = 5 * time.Minute
 	presenceTTL        = 90 * time.Second
 	requestLifetime    = 10 * time.Minute
@@ -46,15 +47,18 @@ var (
 	errConflict     = errors.New("state conflict")
 	errExpired      = errors.New("expired")
 	errCapacity     = errors.New("directory capacity reached")
+	// errNoStateChange marks a read-only idempotent replay, which needs no quota admission or write.
+	errNoStateChange = errors.New("no directory state change")
 )
 
 type state struct {
-	Version      int                   `json:"version"`
-	Hosts        map[string]hostRecord `json:"hosts"`
-	Invites      map[string]invitation `json:"invites"`
-	Pairings     map[string]pairing    `json:"pairings"`
-	Requests     map[string]time.Time  `json:"requests"`
-	RequestHosts map[string]string     `json:"requestHosts,omitempty"`
+	Version      int                     `json:"version"`
+	Hosts        map[string]hostRecord   `json:"hosts"`
+	Invites      map[string]invitation   `json:"invites"`
+	Pairings     map[string]pairing      `json:"pairings"`
+	Requests     map[string]time.Time    `json:"requests"`
+	RequestHosts map[string]string       `json:"requestHosts,omitempty"`
+	Redeems      map[string]redeemRecord `json:"redeems,omitempty"`
 }
 
 type hostRecord struct {
@@ -79,6 +83,23 @@ type pairing struct {
 	State     string    `json:"state"`
 	CreatedAt time.Time `json:"createdAt"`
 	UpdatedAt time.Time `json:"updatedAt"`
+}
+
+type redeemRecord struct {
+	CodeHash string         `json:"codeHash"`
+	ClientID string         `json:"clientId"`
+	Response redeemResponse `json:"response"`
+}
+
+type redeemResponse struct {
+	PairID                  string    `json:"pairId"`
+	HostID                  string    `json:"hostId"`
+	HostPublicKey           string    `json:"hostPublicKey"`
+	HostInvitationRequestID string    `json:"hostInvitationRequestId"`
+	HostInvitationExpiresAt time.Time `json:"hostInvitationExpiresAt"`
+	HostInvitationSignature string    `json:"hostInvitationSignature"`
+	ClientID                string    `json:"clientId"`
+	State                   string    `json:"state"`
 }
 
 // Service is a single-process, durable device directory. Deployments that
@@ -110,7 +131,7 @@ func Open(path, hostKey string) (*Service, error) {
 }
 
 func emptyState() state {
-	return state{Version: 1, Hosts: map[string]hostRecord{}, Invites: map[string]invitation{}, Pairings: map[string]pairing{}, Requests: map[string]time.Time{}, RequestHosts: map[string]string{}}
+	return state{Version: stateVersion, Hosts: map[string]hostRecord{}, Invites: map[string]invitation{}, Pairings: map[string]pairing{}, Requests: map[string]time.Time{}, RequestHosts: map[string]string{}, Redeems: map[string]redeemRecord{}}
 }
 
 // Handler serves the versioned JSON API beneath /v1.
@@ -389,10 +410,21 @@ func (s *Service) redeem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	clientID := deviceID(clientKey)
+	if !ed25519.Verify(clientKey, SigningMessage("redeem-invitation", req.RequestID, req.Code, clientID), sig) {
+		writeServiceError(w, errUnauthorized)
+		return
+	}
 	codeHash := sha256.Sum256([]byte(req.Code))
 	hash := hex.EncodeToString(codeHash[:])
-	var result map[string]any
+	var result redeemResponse
 	err = s.update(func(d *state, now time.Time) error {
+		if prior, ok := d.Redeems[req.RequestID]; ok {
+			if prior.CodeHash != hash || prior.ClientID != clientID {
+				return errConflict
+			}
+			result = prior.Response
+			return errNoStateChange
+		}
 		invite, ok := d.Invites[hash]
 		if !ok {
 			return errNotFound
@@ -403,9 +435,6 @@ func (s *Service) redeem(w http.ResponseWriter, r *http.Request) {
 		}
 		if _, used := d.Requests[req.RequestID]; used {
 			return errConflict
-		}
-		if !ed25519.Verify(clientKey, SigningMessage("redeem-invitation", req.RequestID, req.Code, clientID), sig) {
-			return errUnauthorized
 		}
 		host, ok := d.Hosts[invite.HostID]
 		if !ok {
@@ -428,7 +457,17 @@ func (s *Service) redeem(w http.ResponseWriter, r *http.Request) {
 		d.Pairings[pairID] = pairing{ID: pairID, HostID: invite.HostID, ClientID: clientID, ClientKey: req.ClientPublicKey, State: "pending", CreatedAt: now, UpdatedAt: now}
 		delete(d.Invites, hash)
 		recordRequest(d, req.RequestID, invite.HostID, now)
-		result = map[string]any{"pairId": pairID, "hostId": invite.HostID, "hostPublicKey": host.PublicKey, "hostInvitationRequestId": invite.RequestID, "hostInvitationExpiresAt": invite.ExpiresAt, "hostInvitationSignature": invite.Signature, "clientId": clientID, "state": "pending"}
+		result = redeemResponse{
+			PairID:                  pairID,
+			HostID:                  invite.HostID,
+			HostPublicKey:           host.PublicKey,
+			HostInvitationRequestID: invite.RequestID,
+			HostInvitationExpiresAt: invite.ExpiresAt,
+			HostInvitationSignature: invite.Signature,
+			ClientID:                clientID,
+			State:                   "pending",
+		}
+		d.Redeems[req.RequestID] = redeemRecord{CodeHash: hash, ClientID: clientID, Response: result}
 		return nil
 	})
 	if err != nil {
@@ -626,6 +665,9 @@ func (s *Service) update(change func(*state, time.Time) error, allowRevocationRe
 	copy := cloneState(s.data)
 	pruneState(&copy, now)
 	if err := change(&copy, now); err != nil {
+		if errors.Is(err, errNoStateChange) {
+			return nil
+		}
 		return err
 	}
 	requestLimit := maxRequests - maxPairings
@@ -650,6 +692,9 @@ func (s *Service) update(change func(*state, time.Time) error, allowRevocationRe
 func pruneState(d *state, now time.Time) {
 	for id, expiry := range d.Requests {
 		if !expiry.After(now) {
+			if _, hasRedeemResult := d.Redeems[id]; hasRedeemResult {
+				continue
+			}
 			delete(d.Requests, id)
 			delete(d.RequestHosts, id)
 		}
@@ -662,6 +707,15 @@ func pruneState(d *state, now time.Time) {
 	for id, entry := range d.Pairings {
 		if (entry.State == "revoked" || entry.State == "pending") && !entry.UpdatedAt.After(now.Add(-pairingRetention)) {
 			delete(d.Pairings, id)
+		}
+	}
+	for requestID, redeemed := range d.Redeems {
+		if _, exists := d.Pairings[redeemed.Response.PairID]; !exists {
+			delete(d.Redeems, requestID)
+			if expiry, ok := d.Requests[requestID]; ok && !expiry.After(now) {
+				delete(d.Requests, requestID)
+				delete(d.RequestHosts, requestID)
+			}
 		}
 	}
 	pairedHosts := make(map[string]struct{}, len(d.Hosts))
@@ -732,6 +786,9 @@ func cloneState(source state) state {
 	for id, value := range source.RequestHosts {
 		d.RequestHosts[id] = value
 	}
+	for id, value := range source.Redeems {
+		d.Redeems[id] = value
+	}
 	return d
 }
 
@@ -770,11 +827,15 @@ func (s *Service) load() error {
 	if err := decoder.Decode(&extra); err != io.EOF {
 		return errors.New("directory state has trailing data")
 	}
-	if loaded.Version != 1 || loaded.Hosts == nil || loaded.Invites == nil || loaded.Pairings == nil || loaded.Requests == nil {
+	if (loaded.Version != 1 && loaded.Version != stateVersion) || loaded.Hosts == nil || loaded.Invites == nil || loaded.Pairings == nil || loaded.Requests == nil {
 		return errors.New("unsupported or invalid directory state")
 	}
+	loaded.Version = stateVersion
 	if loaded.RequestHosts == nil {
 		loaded.RequestHosts = map[string]string{}
+	}
+	if loaded.Redeems == nil {
+		loaded.Redeems = map[string]redeemRecord{}
 	}
 	for id, host := range loaded.Hosts {
 		key, err := decodeKey(host.PublicKey)
@@ -816,6 +877,29 @@ func (s *Service) load() error {
 		}
 		if _, exists := loaded.Requests[id]; !exists {
 			return errors.New("directory request owner references an unknown request")
+		}
+	}
+	for requestID, redeemed := range loaded.Redeems {
+		if !validRequestID(requestID) || !validID(redeemed.CodeHash) || !validID(redeemed.ClientID) ||
+			!validRequestID(redeemed.Response.PairID) || !validID(redeemed.Response.HostID) ||
+			!validRequestID(redeemed.Response.HostInvitationRequestID) || redeemed.Response.ClientID != redeemed.ClientID ||
+			redeemed.Response.State != "pending" || redeemed.Response.HostInvitationExpiresAt.IsZero() {
+			return errors.New("directory state contains invalid redemption replay entry")
+		}
+		hostKey, err := decodeKey(redeemed.Response.HostPublicKey)
+		if err != nil || deviceID(hostKey) != redeemed.Response.HostID {
+			return errors.New("directory state contains invalid redemption host identity")
+		}
+		if _, err := decodeSignature(redeemed.Response.HostInvitationSignature); err != nil {
+			return errors.New("directory state contains invalid redemption signature")
+		}
+		pair, ok := loaded.Pairings[redeemed.Response.PairID]
+		if !ok || pair.HostID != redeemed.Response.HostID || pair.ClientID != redeemed.ClientID {
+			return errors.New("directory redemption references an unknown pairing")
+		}
+		host, ok := loaded.Hosts[redeemed.Response.HostID]
+		if !ok || host.PublicKey != redeemed.Response.HostPublicKey {
+			return errors.New("directory redemption references an unknown host")
 		}
 	}
 	s.data = loaded

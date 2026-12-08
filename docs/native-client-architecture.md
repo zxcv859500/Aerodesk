@@ -94,9 +94,9 @@ host와 client 사이의 승인된 기기 페어에 대응합니다. 표시 이�
 사용자 계정, room/token을 디렉터리 정보로 저장하지 않습니다.
 
 현재 브라우저 등록은 호스트가 만든 세션 링크를 사용자가 수동으로 붙여넣는 방식이며,
-브라우저 저장 경계는 그대로 유지합니다. 영구 PC 목록, OS 보안 저장소 연동, pairing UI와
-native client 연결은 [AD-027](../TODO.md) 구현 작업에 남깁니다. AD-027의 첫 서버 단계로
-pairing directory API는 구현 중이며 아직 native UI나 session transport에서 사용하지 않습니다.
+브라우저 저장 경계는 그대로 유지합니다. 서비스 디렉터리와 native pairing 관리 흐름은 아래
+[AD-027](../TODO.md) 절에 정리합니다. 이 pairing 등록 정보는 기존 browser session link와
+아직 연결되지 않았으며, native session transport도 별도 범위입니다.
 
 #### AD-011 인증·페어링 범위 결정
 
@@ -156,14 +156,22 @@ host key는 최초 등록에만 사용하며 디렉터리 파일이나 응답에
 Pair code는 host가 CSPRNG로 만든 24바이트 값의 padding 없는 base64url 문자열입니다.
 host는 최대 5분의 만료와 `create-invitation` 서명을 포함해 `/pairings`에 등록합니다.
 서버는 code의 SHA-256만 저장합니다. Client는 자체 공개키에서 만든 `clientDeviceID`와
-`redeem-invitation` 서명으로 code를 한 번 교환하고, pending 상태의 pair를 만듭니다.
-응답에는 host 공개키와 host가 서명한 invitation transcript가 포함되어 client가
-pairing code로 발견한 host 키를 검증할 수 있습니다. 서버는 host identity 서명으로만
+`redeem-invitation` 서명으로 code를 교환하고 pending 상태의 pair를 만듭니다. 응답에는
+host 공개키와 host가 서명한 invitation transcript가 포함되어 client가 pairing code로
+발견한 host 키를 검증할 수 있습니다. 같은 요청을 복구할 수 있도록 서버는 request ID마다
+code hash, client ID, pair ID와 원래 응답을 함께 보관합니다. Client는 같은 code와 device ID에서
+동일한 redeem request ID를 계산하므로 응답 유실이나 로컬 저장 실패 뒤 다시 입력하면 기존 pair를
+회수합니다. request ID를 다른 code나 client ID에 재사용하면 충돌로 거부합니다. 이 request ID와
+응답은 pair 보존 기간 동안 replay 방지 상태에 남습니다. 캐시된 초대 서명은 원래 만료 시각이
+지나도 검증하지만, 새로운 redeem은 만료된 code를 사용할 수 없습니다.
+서버는 host identity 서명으로만
 pending pair를 승인하거나 승인된 pair를 취소합니다. Client는 자신의 공개키로 pair
 상태를 조회하고, host는 서명된 요청으로 device 목록을 읽습니다.
 
 서명 입력은 UTF-8 문자열 `aerodesk-directory-v1`, action, 각 필드를 LF로 연결합니다.
-Request ID와 pair ID는 16 random bytes를 소문자 hex로 표현합니다. 서명 action과 필드 순서는
+일반 요청 ID와 pair ID는 16 random bytes를 소문자 hex로 표현합니다. Redeem 요청 ID는
+`SHA256("aerodesk-directory-redeem-request-v1\n" + code + "\n" + clientDeviceID)`의
+첫 16바이트를 소문자 hex로 표현해 재시도에서 동일한 값을 만듭니다. 서명 action과 필드 순서는
 `bootstrap-host(requestID, hostDeviceID)`, `create-invitation(hostDeviceID, requestID, code, expiresAt)`,
 `redeem-invitation(requestID, code, clientDeviceID)`, `pairing-approve/revoke(hostDeviceID, pairID, requestID)`,
 `pairing-status(pairID, clientDeviceID, requestID)`, `list-devices(hostDeviceID, requestID)`,
@@ -172,7 +180,9 @@ Request ID와 pair ID는 16 random bytes를 소문자 hex로 표현합니다. �
 목록의 presence를 offline으로 계산합니다.
 
 서비스는 공개키, pair 및 초대 상태, 초대 코드 hash, replay ID와 각 host 소유자 ID,
-presence/lastSeen과 작업 시각만 단일 JSON 파일에 저장합니다. 파일은 임시 파일에
+재시도 가능한 redeem 응답, presence/lastSeen과 작업 시각만 상태 형식 v2의 단일 JSON 파일에
+저장합니다. v1 파일은 읽을 때 v2 메모리 상태로 올리고 이후 저장에서 v2로 기록합니다. 파일은
+임시 파일에
 기록·동기화한 뒤 원자적으로 교체하고,
 POSIX에서는 상위 디렉터리도 동기화하며 Windows에서는 write-through 파일 교체를 사용합니다.
 POSIX 파일 mode는 `0600`입니다. 저장소에는 1,024 host, 전체 4,096 invite(host별 128),
@@ -180,15 +190,41 @@ POSIX 파일 mode는 `0600`입니다. 저장소에는 1,024 host, 전체 4,096 i
 일반 변경은 replay ID를 전체 12,288개 및 host별 768개까지 사용하고, 나머지 4,096개와
 host별 256개 여유분을 pair 취소 요청에 둡니다. 따라서 한 host가 invite나 replay 용량을
 모두 점유해 다른 host의 변경을 막을 수 없습니다. 초대와 만료된 replay ID는 다음 성공한
-변경에서 정리합니다. 30일 지난 pending·revoked pair는 정리하고 승인된 pair는 자동 정리하지
-않습니다. pair가 없는 host는 마지막 활동 이후 180일이 지나면 정리합니다. 상한에 닿은 변경
-요청은 `503`으로 거부됩니다.
+변경에서 정리합니다. 저장된 redeem 응답을 같은 요청 ID로 재전송할 때는 이미 등록된 응답만
+반환하므로 새 replay quota를 차지하지 않고 상태 파일도 다시 쓰지 않습니다. 30일 지난
+pending·revoked pair는 정리하고 승인된 pair는 자동 정리하지 않습니다. pair가 없는 host는 마지막
+활동 이후 180일이 지나면 정리합니다. 상한에 닿은 변경 요청은 `503`으로 거부됩니다.
 
 이 저장소는 단일 relay 프로세스용이며 동시 여러 replica의 잠금·합의나 백업을 제공하지
-않습니다. 다중 replica로 배포하기 전에는 공유 트랜잭션 저장소로 교체해야 합니다. 이 단계는
-backend pairing 계약과 영속성을 제공합니다. AD-030에서 macOS Keychain client identity 저장소
-adapter를 추가하고 macOS CI로 가상 검증했지만, native PC 목록, pairing UI, 세션 자격 증명 발급,
-Windows 보안 저장소 및 실제 기기 검증은 완료하지 않습니다.
+않습니다. 다중 replica로 배포하기 전에는 공유 트랜잭션 저장소로 교체해야 합니다. PR #82는
+backend pairing 계약과 영속성을 제공했고, AD-030·AD-031은 macOS Keychain 및 Windows
+Credential Manager adapter를 각각 검증했습니다. 해당 단계들은 native 앱의 등록 흐름을
+연결하지 않았으며, 통합 흐름은 다음 절에서 설명합니다.
+
+### AD-027 native pairing 관리 feature
+
+`internal/directoryclient`는 `clientidentity.Identity`처럼 OS 보안 저장소에 키를 맡기는
+signer interface를 사용해 host bootstrap, 초대 생성, client 초대 redeem, 명시적 승인·취소,
+pair 상태·device 목록 조회와 presence heartbeat를 호출합니다. 각 요청은 서버의
+`directory.SigningMessage` 계약을 사용합니다. 일반 요청 ID는 16-byte random 값이며 redeem은
+같은 code·client ID에 재사용 가능한 deterministic ID를 사용합니다. 초대 코드는
+24-byte CSPRNG 값이며, 만료는 최대 5분입니다.
+
+Client는 HTTPS endpoint를 요구하고 loopback HTTP만 개발·가상 시험용으로 허용합니다. 상태 변경
+POST의 redirect follow를 막아 요청을 다시 보내지 않고, 자동 재시도도 하지 않습니다. Bootstrap
+bearer는 해당 요청의 Authorization header에만 넣으며, HTTP 오류 응답 본문은 오류에 복사하지
+않습니다. Redeem 결과는 host 공개키에서 host ID를 다시 계산하고 host가 서명한 초대 transcript를
+검증한 뒤에만 반환합니다.
+
+이 API client는 AD-027의 구현 구성요소이며, 별도 PR 단위로 떼지 않습니다. 통합 feature는 macOS
+SwiftUI 기기 화면과 Windows `aerodesk-client.exe` CLI에서 host 초대, client redeem, 명시적 승인·취소,
+로컬 PC 목록 및 상태 조회를 제공합니다. 이 저장소에 Windows 앱 UI가 없어 Windows 관리 화면은
+CLI로 제공합니다. 두 경로는 각각 Keychain 및 Windows Credential Manager identity를 사용합니다.
+macOS 앱 창이 열려 있는 동안 화면 선택과 무관하게 host presence와 요청 목록을 30초 간격으로
+갱신하며, 서버는 heartbeat가 90초 넘게 없으면 host를 오프라인으로 표시합니다. Windows CLI host 명령은 실행 시
+presence를 한 번 갱신합니다. native session signaling/media는 이 등록·관리 feature와 분리합니다.
+가상·운영체제 CI는 실기기 간 pairing이나 외부망 동작을 확인하지 않으므로, 그 검증이 끝날 때까지
+AD-027 전체는 미완료입니다.
 
 ### AD-030 macOS client identity 저장 단계
 

@@ -39,6 +39,8 @@ stages:
             displayName: Create build directory
           - script: go build -o build/aerodesk-engine ./cmd/aerodesk-engine
             displayName: Build engine
+          - script: go build -o build/aerodesk-client ./cmd/aerodesk-client
+            displayName: Build pairing client
           - script: go build -o build/turn-fixture ./scripts/turn-fixture
             displayName: Build TURN fixture
           - script: npm run test:e2e
@@ -80,6 +82,8 @@ stages:
             displayName: Build Apple Silicon app
           - script: go build -o build/aerodesk-engine ./cmd/aerodesk-engine
             displayName: Build engine
+          - script: go build -o build/aerodesk-client ./cmd/aerodesk-client
+            displayName: Build pairing client
           - script: go build -o build/turn-fixture ./scripts/turn-fixture
             displayName: Build TURN fixture
           - script: npm run test:e2e
@@ -119,6 +123,8 @@ stages:
             displayName: Create build directory
           - script: go build -o build/aerodesk-engine.exe ./cmd/aerodesk-engine
             displayName: Build engine
+          - script: go build -o build/aerodesk-client.exe ./cmd/aerodesk-client
+            displayName: Build pairing client
           - script: go build -o build/turn-fixture.exe ./scripts/turn-fixture
             displayName: Build TURN fixture
           - script: npm run test:e2e

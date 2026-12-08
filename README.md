@@ -90,10 +90,37 @@ ad hoc 서명입니다. 타인에게 일반 배포할 때는 Developer ID 서명
 URL에 포함되지 않으며, 브라우저가 읽은 뒤 주소창에서 제거합니다. 링크를 받은
 사람은 활성 세션에 접속할 수 있으므로 필요한 접속자에게만 전달하세요.
 
+### 기기 페어링 및 목록
+
+macOS 앱의 **기기** 화면에서 호스트의 1회 페어링 코드를 만들고, 다른 기기에서 받은 코드를
+입력해 이 Mac의 등록 PC 목록에 추가할 수 있습니다. 호스트는 요청을 명시적으로 승인하거나
+취소합니다. 목록은 이 Mac 사용자 계정의 Application Support에 공개키와 표시 이름만 저장하며,
+개인키는 Keychain에 둡니다. 페어링은 기기 등록·관리 기능이며 기존 원격 세션 링크를 대체하지
+않습니다.
+
+Windows에서는 `aerodesk-client.exe`의 pairing 명령을 사용합니다. 호스트 등록은 환경에
+`AERODESK_HOST_KEY`를 설정한 뒤 실행합니다. 호스트 키는 명령행 인수로 전달하지 않습니다.
+
+```powershell
+$env:AERODESK_HOST_KEY = '<서버 AERODESK_HOST_KEY>'
+.\build\aerodesk-client.exe host invite --directory https://remote.example.com/api/directory
+.\build\aerodesk-client.exe host devices --directory https://remote.example.com/api/directory
+.\build\aerodesk-client.exe host approve --directory https://remote.example.com/api/directory --pair-id '<PAIR_ID>'
+.\build\aerodesk-client.exe host revoke --directory https://remote.example.com/api/directory --pair-id '<PAIR_ID>'
+.\build\aerodesk-client.exe pair --directory https://remote.example.com/api/directory --name "Office Mac"
+.\build\aerodesk-client.exe devices
+.\build\aerodesk-client.exe forget --pair-id '<PAIR_ID>'
+```
+
+`pair` 실행 뒤 코드를 프롬프트에 붙여 넣습니다. Windows private identity는 현재 사용자의
+Credential Manager에 저장되고, PC 목록에는 pair ID·host public key·서버 주소·표시 이름만
+저장됩니다. `forget`은 이 PC의 로컬 목록만 지우며 호스트의 승인 상태를 취소하지 않습니다.
+
 ## 개발 및 검증
 
 ```sh
 go build -o build/aerodesk-engine ./cmd/aerodesk-engine
+go build -o build/aerodesk-client ./cmd/aerodesk-client
 go test -race ./...
 go vet ./...
 npm --prefix web test
@@ -119,9 +146,10 @@ macOS 앱 빌드, 각 운영체제의 합성 WebRTC 경로를 수행하도록 �
 - 기본 배포 예제의 TURN은 UDP/TCP 3478입니다. 443만 허용하는 네트워크에는 별도 TURN/TLS 구성이 필요합니다.
 - TURN 자격 증명은 12시간 유효하며, 긴 세션은 재접속해 갱신해야 합니다.
 - 연결 중개 서버는 신뢰 경계에 포함됩니다. 계정·MFA·독립적인 장치 키 검증·감사 시스템은 없습니다.
-- 장치 목록은 현재 탭 메모리와 일회성 세션 링크를 사용하는 브라우저 MVP입니다.
-  Windows RDP처럼 등록된 장치를 전용 앱에서 선택하는 native client와 장치
-  pairing/auth는 [AD-025 설계](docs/native-client-architecture.md)의 후속 작업입니다.
+- 브라우저 viewer의 PC 목록은 현재 탭 메모리와 일회성 세션 링크를 사용합니다. Native pairing 목록은
+  기기 등록·승인만 관리하며 native remote session 시작과 아직 연결되지 않았습니다.
+- Windows pairing 관리 경로는 CLI입니다. Windows native GUI와 macOS/Windows 공통 PC 목록에서 바로
+  원격 세션을 시작하는 기능은 이후 native client feature로 남아 있습니다.
 
 자세한 내용: [구조와 보안](docs/architecture.md) · [프로토콜](docs/protocol.md) ·
 [인터넷 배포](docs/deployment.md) · [검증 계획](docs/validation.md).

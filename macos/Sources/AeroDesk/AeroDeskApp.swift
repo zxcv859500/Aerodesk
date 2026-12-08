@@ -2,6 +2,11 @@ import AppKit
 import Darwin
 import SwiftUI
 
+private struct HostPresenceConfiguration: Equatable {
+    let relayAddress: String
+    let hostKey: String
+}
+
 @main
 @MainActor
 struct AeroDeskApp: App {
@@ -39,15 +44,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
 private enum HostPage: String, CaseIterable, Identifiable, Hashable {
     case thisMac = "이 Mac"
+    case devices = "기기"
     case settings = "설정"
 
     var id: Self { self }
-    var symbol: String { self == .thisMac ? "desktopcomputer" : "gearshape" }
+    var symbol: String {
+        switch self {
+        case .thisMac: return "desktopcomputer"
+        case .devices: return "laptopcomputer.and.iphone"
+        case .settings: return "gearshape"
+        }
+    }
 }
 
 @MainActor
 private struct HostView: View {
     @ObservedObject var model: HostModel
+    @StateObject private var pairing = PairingManager()
     @State private var selectedPage: HostPage? = .thisMac
 
     var body: some View {
@@ -61,6 +74,12 @@ private struct HostView: View {
             Group {
                 if selectedPage == .settings {
                     settingsView
+                } else if selectedPage == .devices {
+                    PairingManagementView(
+                        model: pairing,
+                        relayAddress: model.relayAddress,
+                        hostKey: model.hostKey
+                    )
                 } else {
                     computerView
                 }
@@ -82,6 +101,10 @@ private struct HostView: View {
         .frame(width: 800, height: 560)
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             model.refreshPermissions()
+        }
+        .onAppear { pairing.loadSavedHosts() }
+        .task(id: HostPresenceConfiguration(relayAddress: model.relayAddress, hostKey: model.hostKey)) {
+            await pairing.maintainHostPresence(relayAddress: model.relayAddress, hostKey: model.hostKey)
         }
     }
 

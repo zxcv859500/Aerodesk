@@ -2,6 +2,7 @@
 
 build:
 	go build -trimpath -o build/aerodesk-engine ./cmd/aerodesk-engine
+	go build -trimpath -o build/aerodesk-client ./cmd/aerodesk-client
 
 test:
 	go test -race ./...

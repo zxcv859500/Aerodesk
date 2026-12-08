@@ -360,6 +360,65 @@ squash merge commit `8dbbb9fd20101672ad27fb4a30cc716a04ec8cd5`로 병합됐고, 
 pairing/session UI를 연결하지 않습니다. Keychain backup/restore, hardware-backed 저장, 실제 Mac
 기기 동작도 검증 범위 밖입니다. AD-027 전체는 계속 미완료입니다.
 
+### AD-027 native pairing management feature 가상 검증 (2026-12-08)
+
+`internal/directoryclient`는 in-process `directory.Service`를 `httptest`로 호출하는 host/client
+통합 시험을 추가했습니다. 시험은 bootstrap, 일회 초대 생성·redeem, host 초대 서명과 공개키/ID
+검증, pending·approved·revoked 상태 조회, device 목록, presence heartbeat를 확인합니다. 추가로
+잘못된 client 서명, 만료 초대, replay된 동일 서명 요청, remote HTTP error body 비노출,
+redirect 미추적, 변조된 host invitation transcript 거부와 endpoint scheme 제한을 검사합니다. TLS
+httptest 서버의 `/api/directory` mount를 통해 bootstrap/presence를 호출하고 bootstrap bearer가
+등록 endpoint에만 전송되는지도 확인합니다.
+
+Linux Docker Go 1.27.4에서 아래 전체 race suite, `go vet -buildvcs=false ./...`, engine/client/TURN
+fixture 빌드, directory client·paired-device store·CLI race 테스트 20회 반복을 통과했습니다.
+
+```sh
+go test -race -buildvcs=false ./...
+go vet -buildvcs=false ./...
+go test -race -count=20 -buildvcs=false ./internal/directoryclient ./internal/devicelist ./cmd/aerodesk-client
+go build -buildvcs=false -o /tmp/aerodesk-engine ./cmd/aerodesk-engine
+go build -buildvcs=false -o /tmp/aerodesk-client ./cmd/aerodesk-client
+go build -buildvcs=false -o /tmp/turn-fixture ./scripts/turn-fixture
+npm --prefix web test
+```
+
+Windows amd64와 macOS arm64에서 `directoryclient`, `devicelist`, `aerodesk-client` test binary
+교차 컴파일이 통과했습니다. 로컬 검증은 Go pairing API·CLI·파일 저장 경로와 기존 브라우저 단위
+테스트(16/16)를 확인합니다. SwiftUI 화면, macOS Keychain에 연결된 앱 흐름, Windows Credential
+Manager를 호출하는 CLI 실행은 이 Linux 환경에서 실행하지 않았습니다. 해당 소스는 push 후
+hosted macOS/Windows CI에서 검증해야 합니다. 두 실제 OS 기기 간 pairing·승인·취소와 외부망 연결,
+native session signaling/media도 확인하지 않았습니다. AD-027 전체는 미완료입니다.
+
+### AD-027 feature PR review follow-up (2026-12-08)
+
+Independent review of PR #86 head `6247bb5efc9bc159a5ac507fbf1477cfba123613` found that a lost redeem response
+could consume the one-time code without leaving the client a recovery path, and that leaving the macOS device page
+canceled host presence heartbeats while the app stayed open. The same head's macOS CI run
+[48008395264](https://github.com/zxcv859500/Aerodesk/actions/runs/48008395264) passed Linux and Windows, but the
+Swift test target did not compile because its request handler omitted explicit `self` references.
+After that test compile fix, run
+[48012226631](https://github.com/zxcv859500/Aerodesk/actions/runs/48012226631) passed Linux and Windows but the
+macOS Swift compile failed because `DirectoryClient.heartbeat()` returns `Date`, while `PairingManager` treated it
+as a presence object. The current feature diff now records a successful heartbeat as online.
+The next run [48012809040](https://github.com/zxcv859500/Aerodesk/actions/runs/48012809040) passed the Linux and
+Windows jobs and compiled the macOS app, but its Swift API tests returned HTTP 400 from the URLProtocol mock, which
+only decoded `httpBody` and did not read a streamed body; the host transition test also supplied a bootstrap key
+shorter than the required 32 bytes. The current test diff reads either body representation and uses a valid key.
+
+The feature diff now derives a stable redeem request ID from the code and client ID, stores the original public
+redemption response with the pairing in directory state v2, and keeps that request ID replay-protected for the
+pair's retention period. Version 1 state files load as version 2 and are written as version 2 on the next update.
+Go and Swift clients can retry after an invitation expires and receive the same pairing. The macOS heartbeat task
+now lives with the app window and is restarted when the relay address or host key changes. The Swift test handler
+now uses explicit `self` and verifies that retry requests reuse the same ID.
+
+Docker Go 1.27.4 verification on this diff passed `go test -race -buildvcs=false ./...`,
+`go vet -buildvcs=false ./...`, and directory/server-client race tests repeated 20 times. Test binaries for
+`internal/directory` and `internal/directoryclient` also cross-compiled for Windows amd64 and macOS arm64. The
+next hosted run for the corrected macOS source and independent re-review of the amended head are pending. Real
+Mac/Windows pairing and external-network behavior remain unverified.
+
 ## GitHub Actions 운영체제 검증
 
 `.github/workflows/ci.yml`은 다음 runner에서 같은 합성 경로와 운영체제별 빌드를

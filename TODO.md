@@ -876,14 +876,17 @@ AD-001의 Mac 전용 동작과 AD-013의 외부 실측은 실제 기기·외부 
   - 가상 구현 1단계: Go 서비스에 영속 공개키 디렉터리와 서명 검증 pairing API를 추가합니다.
     192-bit one-time code는 5분 안에 한 번만 쓸 수 있고, client 공개키 소유 증명과 host의
     명시적 서명 승인·취소를 요구합니다. directory 파일에는 공개키, pairing/초대 상태와
-    code hash, replay ID·host owner ID, presence·시각만 저장하고 private key와 browser
-    session bearer를 받거나 기록하지 않습니다. 단일 relay 프로세스의 원자적 JSON 저장소이며,
+    code hash, replay ID·host owner ID, 재시도 가능한 redeem 응답, presence·시각만 저장하고
+    private key와 browser session bearer를 받거나 기록하지 않습니다. 단일 relay 프로세스의
+    원자적 JSON 저장소이며, v1 파일은 읽을 때 v2 메모리 상태로 올리고 이후 저장에서
+    v2로 기록합니다.
     다중 replica 저장소나 native OS 저장소를 대신하지 않습니다.
     상태는 host 1,024개, 전체 invite 4,096개·host별 128개, 전체 pairing 4,096개·host별
     256개, 전체 replay ID 16,384개·host별 1,024개로 제한합니다. 일반 변경은 replay 용량 중
     전체 12,288개·host별 768개까지 사용하고 나머지 4,096개·host별 256개를 취소 요청에
     예약합니다. 따라서 한 host가 초대/replay 용량을 모두 점유해 다른 host의 변경을 막지
-    못합니다. 30일 지난 pending/revoked pairing과 180일 동안 pair가 없는 비활성 host를
+    못합니다. 성공한 redeem ID와 복구 응답은 연결된 pair가 보존되는 동안 replay quota에
+    계속 포함합니다. 30일 지난 pending/revoked pairing과 180일 동안 pair가 없는 비활성 host를
     정리하며 승인된 pairing은 자동 삭제하지 않습니다. 상한에 도달한 변경은 HTTP 503을
     반환합니다. 이전 버전의 owner 정보 없는 replay ID도 만료 전까지 보존하고, 일반 요청의
     host별 용량 계산에 공용 사용량으로 보수적으로 포함합니다. 이 레거시 ID는 취소 예약
@@ -944,10 +947,34 @@ AD-001의 Mac 전용 동작과 AD-013의 외부 실측은 실제 기기·외부 
     ([리뷰 기록](https://github.com/zxcv859500/Aerodesk/pull/82#issuecomment-7505590077)). PR #82는
     squash merge commit `a5df8c251c8c4751a9dcfbd33af46fa3b8dcb5ab`로 병합됐고 `origin/main`에서 같은 SHA를
     확인했습니다. 이 병합은 AD-027의 서버 디렉터리 단계만 완료하며 전체 AD-027은 계속 미완료입니다.
-  - 남은 범위: persistent native PC 목록/UI, 두 OS 저장소와 앱 흐름을 연결한 credential
-    lifecycle, native client transport와 세션 인증, 두 장치 간 pairing·취소는 미구현·미검증입니다.
-    AD-030은 macOS Keychain adapter, AD-031은 Windows Credential Manager adapter만 각각
-    가상 검증 완료했으며 AD-027 전체는 계속 미완료입니다.
+  - feature PR 범위: 서명 디렉터리 API client, macOS Keychain/Windows Credential Manager identity,
+    host 등록·일회 초대, client redeem, 명시적 승인·취소, 로컬 PC 목록·상태 표시를 하나의
+    사용자 흐름으로 묶습니다. 이 저장소에는 Windows 앱 UI가 없으므로 Windows 관리 경로는
+    `aerodesk-client.exe` CLI로 제공합니다. macOS 호스트에는 SwiftUI 기기 화면을 연결합니다.
+    native session signaling/media는 이 등록·관리 feature의 범위 밖입니다.
+  - Cloud Linux 가상 검증: Docker Go 1.27.4의 `go test -race -buildvcs=false ./...`,
+    `go vet -buildvcs=false ./...`, engine/client/TURN fixture 빌드와 directory client·local store·
+    CLI race 테스트 20회 반복이 통과했습니다. Windows amd64/macOS arm64 test binary 교차 컴파일과
+    브라우저 단위 16/16도 통과했습니다. 이 로컬 결과는 Windows/macOS 네이티브 실행 검증을
+    대체하지 않습니다.
+  - 진행: Go API client, 공개 정보만 저장하는 로컬 PC 목록, Windows CLI와 macOS SwiftUI 흐름을
+    구현했습니다. Windows CLI는 앞서 검증한 Credential Manager identity를 사용하고, macOS 화면은
+    앞서 검증한 Keychain identity를 사용합니다. macOS 앱 창이 열려 있는 동안 화면 선택과 무관하게
+    30초마다 host presence와 요청 목록을 갱신하며, Windows host 명령도 presence를 갱신합니다.
+    서버 presence는 heartbeat가 90초 넘게 없으면 오프라인으로 바뀝니다. PR #86의 run
+    [48008395264](https://github.com/zxcv859500/Aerodesk/actions/runs/48008395264)은 Linux·Windows가
+    통과했고 macOS Swift test 컴파일은 명시적 `self` 누락으로 실패했습니다. 이를 고친 run
+    [48012226631](https://github.com/zxcv859500/Aerodesk/actions/runs/48012226631)은 Linux·Windows가
+    통과했지만 macOS가 `Date.presence` 반환형 오류로 실패했습니다. heartbeat 성공 시 온라인으로 표시하도록
+    추가 수정했습니다. 다음 run
+    [48012809040](https://github.com/zxcv859500/Aerodesk/actions/runs/48012809040)은 Linux·Windows가
+    통과했고, macOS 앱 컴파일도 통과했지만 Swift API 테스트 mock이 streamed request body를 읽지 못하고
+    host key test fixture가 최소 길이보다 짧아 실패했습니다. mock이 body stream을 읽도록 하고 fixture key를
+    늘렸습니다. 독립 리뷰가 찾은 redeem 복구·앱 전역 heartbeat 문제도 같은 feature에 반영했습니다.
+    최신 head의 hosted CI와 재리뷰가 끝나기 전까지 완료 근거로 삼지 않습니다.
+  - 미완료: 가상 검증과 hosted macOS/Windows CI 결과를 확인한 뒤에도 실제 Mac/Windows 기기 간
+    pairing·승인·취소와 외부망 동작은 실제 시험 전까지 미검증입니다. 실제 pairing 결과로 TODO의
+    완료 기준을 충족하기 전에는 AD-027 전체를 완료로 표시하지 않습니다.
 
 - [x] **AD-030 · macOS native client Ed25519 identity의 Keychain 저장 — 완료 (가상 검증)**
   - 선행: AD-027 서버 디렉터리의 client 공개키 등록·서명 계약.
