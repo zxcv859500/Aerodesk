@@ -454,6 +454,19 @@ AD-001의 Mac 전용 동작과 AD-013의 외부 실측은 실제 기기·외부 
   - 미완료: 위 E2E는 합성 송신기가 새 해상도 H.264 스트림을 보내는 시험이며 실제 Mac의
     ScreenCaptureKit 구성 변경, VideoToolbox 하드웨어 인코더 재생성·복구, Retina/외장 화면과
     장시간 반복은 확인하지 않았습니다. 해당 검증은 AD-001 Mac 환경에서 필요합니다.
+  - PR [#81](https://github.com/zxcv859500/Aerodesk/pull/81) 병합 근거 (2026-12-08): 최종
+    head `d1d079b1e395d0b3ec22415d01f46dd69f80c776`의
+    [1차 리뷰](https://github.com/zxcv859500/Aerodesk/pull/81#issuecomment-7501916702)는 정지 화면에서
+    새 해상도 프레임을 보내지 못할 수 있는 P2를 발견했습니다.
+    수정 후 [2차 리뷰](https://github.com/zxcv859500/Aerodesk/pull/81#issuecomment-7502085542)와
+    [3차 리뷰](https://github.com/zxcv859500/Aerodesk/pull/81#issuecomment-7502200003)는 이를 해결했고
+    추가 실행 가능한 지적이 없다고 확인했습니다. GitHub Actions PR run
+    [47963621860](https://github.com/zxcv859500/Aerodesk/actions/runs/47963621860)의 Linux·Windows·macOS
+    job이 모두 성공했습니다. 중복 push run `47963613715`는 quota 절약을 위해 취소했으며 검증으로
+    사용하지 않았습니다. PR은 squash merge commit `581cd3051a7ee0ff47661e629057f4e07c42affa`로
+    병합됐고 GitHub의 Merged 상태 및 `origin/main` head에서 확인했습니다. macOS CI는 앱 빌드와
+    합성 E2E를 확인했을 뿐 실제 ScreenCaptureKit·VideoToolbox 동작을 확인하지 않았습니다.
+    그러므로 AD-029와 AD-001의 실기기 기준은 계속 미완료입니다.
 - [ ] **AD-017 · RDP 리디렉션·관리 기능 우선순위 — 범위 미확정**
   - 클립보드, 오디오, 파일/드라이브, 프린터·장치 리디렉션과 기업형 정책·감사를
     AD-012와 AD-011 초기 인증 범위에서 제외한 관리·감사 기능에서 분리할 후보로 기록했습니다.

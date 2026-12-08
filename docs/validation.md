@@ -48,6 +48,11 @@ fixture 사이를 전환합니다. 직접 연결과 강제 TURN 경로 모두에
 확인했습니다. `npm --prefix web test` 16/16, Docker `go test -race ./...`, `go vet ./...`,
 engine 및 TURN fixture 빌드도 통과했습니다. container 빌드는 Git VCS metadata가 없어
 `-buildvcs=false`를 사용했습니다.
+PR [#81](https://github.com/zxcv859500/Aerodesk/pull/81)의 최종 head
+`d1d079b1e395d0b3ec22415d01f46dd69f80c776`에 대한 Actions run
+[47963621860](https://github.com/zxcv859500/Aerodesk/actions/runs/47963621860)은 Linux·Windows·macOS
+job 모두 성공했습니다. macOS job은 Swift 앱 빌드와 합성 direct/TURN E2E를 통과했지만
+실제 ScreenCaptureKit 및 하드웨어 VideoToolbox 경로는 검증하지 않았습니다.
 
 첫 E2E 실행에서 새 `resolution.js` 모듈이 정적 asset embed 목록과 HTTP allowlist에
 빠진 것을 발견해 수정했습니다. 수정 후 direct와 forced-TURN E2E를 모두 다시 통과했습니다.
