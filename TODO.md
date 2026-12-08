@@ -1335,8 +1335,17 @@ AD-001의 Mac 전용 동작과 AD-013의 외부 실측은 실제 기기·외부 
     direct/TURN 합성 E2E가 통과했고 UI XCTest target도 컴파일됐습니다. headless macOS runner에서는
     접근성·키보드 UI 시험 자체를 실행하지 않았습니다. Carson의 정확한 head 재리뷰는 P2 해결과 남은
     실행 가능한 발견 사항 없음을 확인했습니다 ([PR 기록](https://github.com/zxcv859500/Aerodesk/pull/88#issuecomment-7523970080)).
-    이번 검증·리뷰 근거를 포함하는 문서 head에는 새 CI와 문서 재리뷰가 필요하므로 계속 진행 중입니다.
-    로그인된 Mac의 UI 시험도 남아 있어 AD-033은 미완료입니다.
+    이 검증·리뷰 근거를 포함한 최종 head `02679ee71817deb52ae37fa2bd937dad20fe4d9e`의 Actions run
+    [48109961053](https://github.com/zxcv859500/Aerodesk/actions/runs/48109961053)도 Linux·Windows·macOS
+    모두 통과했습니다. macOS Core 16개, Apple Silicon arm64 앱 빌드, direct/TURN 합성 E2E가 성공했고,
+    headless runner에서 SwiftUI 접근성·키보드 UI 시험을 실행하지 않은 제한은 그대로입니다. Carson의
+    해당 문서 head 재리뷰는 발견 사항 없음을 확인했습니다
+    ([PR 기록](https://github.com/zxcv859500/Aerodesk/pull/88#issuecomment-7524087256)).
+    PR [#88](https://github.com/zxcv859500/Aerodesk/pull/88)은 squash merge commit
+    `198a509a3336a4a0916533cc17d268e0f68304fb`로 병합됐으며, GitHub Merged 상태와 `origin/main`에서
+    같은 SHA를 확인했습니다. 로그인된 Mac UI 시험은
+    `swift test --package-path macos --filter AeroDeskUITests.SessionApprovalAccessibilityTests`로 남아 있고,
+    실제 Mac 권한·입력, 장치 간 pairing과 외부망 검증도 미완료이므로 AD-033은 완료 처리하지 않습니다.
 
 - [ ] **AD-034 · macOS native paired-session client**
   - 선행: AD-033.
