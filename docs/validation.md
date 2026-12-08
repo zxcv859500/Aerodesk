@@ -224,10 +224,27 @@ data directory는 `0700`, state file은 `0600`이며
 Dockerfile `COPY --chmod=0700`을 적용하고 다시 확인했습니다. `docker compose config --quiet`도
 통과했습니다.
 
+PR #82의 첫 독립 리뷰에서 발견된 세 가지 항목을 수정했습니다. 초대 생성은 저장소 mutex를
+얻은 뒤 만료를 다시 확인합니다. host 1,024개, invite 4,096개, 전체 pairing 4,096개·host별
+256개, replay ID 16,384개의 상한을 두고, 30일 지난 pending/revoked pairing과 180일 동안
+pair가 없는 비활성 host를 다음 변경 때 정리합니다. 승인된 pairing은 자동 삭제하지 않습니다.
+일반 요청의 replay 용량 중 4,096개를 revoke에 예약해 일반 변경이 503으로 거부되는 상황에서도
+취소가 가능하도록 했습니다. 상태 파일 교체 뒤 POSIX 상위 디렉터리를 동기화하고, Windows는
+`MoveFileExW(MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH)`를 사용합니다.
+
+추가 가상 검증에서 초대가 mutex 대기 중 만료되는 경로, host·invite·pairing·replay 용량,
+예약된 취소 용량과 만료 기록 정리를 단위/통합 테스트로 확인했습니다. Docker Go 1.27의
+`go test -race ./...`, `go vet ./...`, engine/TURN fixture 정적 빌드와 디렉터리 race
+테스트 20회 반복이 통과했습니다. Windows amd64와 macOS arm64용 directory 테스트 바이너리도
+Linux에서 교차 컴파일했습니다. 브라우저 테스트 16/16, direct E2E 96프레임, forced-TURN E2E
+95프레임, 임시 검증값을 사용한 `docker compose config --quiet`가 통과했습니다. 교차 컴파일은
+대상 OS의 실행 검증이 아닙니다.
+
 이는 단일 relay 프로세스의 Go API·파일 저장 가상 검증입니다. native UI, macOS Keychain,
 Windows CNG/자격 증명 저장소, 두 실제 장치 간 pairing, 세션 signaling에 pair 권한 연결,
 다중 relay replica, 운영 외부망은 이 시험 범위에 포함되지 않습니다. Windows/macOS hosted
-CI 결과가 확인되기 전까지 OS 간 파일 저장 동작도 미검증으로 둡니다.
+CI는 PR #82의 최초 head에서는 성공했지만 이 리뷰 수정 전 결과입니다. 수정된 head의 CI가
+끝나기 전까지 Windows/macOS 파일 교체 경로는 실행 검증으로 표시하지 않습니다.
 
 ## GitHub Actions 운영체제 검증
 

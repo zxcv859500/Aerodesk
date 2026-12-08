@@ -1,11 +1,13 @@
 package directory
 
 import (
+	"bytes"
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -15,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -333,6 +336,166 @@ func TestExpiredInvitationAndInvalidProofAreRejected(t *testing.T) {
 	}, "")
 	if status != http.StatusNotFound {
 		t.Fatalf("expired invitation status %d: %v", status, response)
+	}
+}
+
+func TestInvitationExpiryIsRecheckedAfterWaitingForDirectoryLock(t *testing.T) {
+	start := time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC)
+	service, server := openTestService(t, filepath.Join(t.TempDir(), "directory.json"), start)
+	hostPublic, hostPrivate := testKeys(t)
+	hostID := registerTestHost(t, server, hostPublic, hostPrivate)
+
+	var clock atomic.Int64
+	clock.Store(start.Unix())
+	readClock := make(chan struct{}, 2)
+	service.now = func() time.Time {
+		readClock <- struct{}{}
+		return time.Unix(clock.Load(), 0).UTC()
+	}
+	expires := start.Add(4 * time.Minute)
+	code := testCode(t)
+	requestID := testID(t)
+	expiresAt := expires.Unix()
+	signature := ed25519.Sign(hostPrivate, SigningMessage("create-invitation", hostID, requestID, code, intString(expiresAt)))
+	body, err := json.Marshal(map[string]any{
+		"hostId": hostID, "requestId": requestID, "code": code,
+		"expiresAt": expiresAt, "signature": base64.RawStdEncoding.EncodeToString(signature),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	service.mu.Lock()
+	response := make(chan *httptest.ResponseRecorder, 1)
+	go func() {
+		recorder := httptest.NewRecorder()
+		request := httptest.NewRequest(http.MethodPost, "/v1/pairings", bytes.NewReader(body))
+		service.Handler().ServeHTTP(recorder, request)
+		response <- recorder
+	}()
+	<-readClock // The request passed its initial expiry check and is waiting for update's lock.
+	clock.Store(expiresAt)
+	service.mu.Unlock()
+
+	recorder := <-response
+	if recorder.Code != http.StatusGone {
+		t.Fatalf("expired while waiting invitation status = %d, want %d: %s", recorder.Code, http.StatusGone, recorder.Body)
+	}
+	service.mu.Lock()
+	defer service.mu.Unlock()
+	if len(service.data.Invites) != 0 {
+		t.Fatalf("expired invitation was persisted: %d entries", len(service.data.Invites))
+	}
+}
+
+func TestDirectoryCapacityReservesRevocationAndPrunesRetainedEntries(t *testing.T) {
+	now := time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC)
+	hostID := strings.Repeat("a", 64)
+	requests := make(map[string]time.Time, maxRequests+1)
+	for i := 0; i < maxRequests-maxPairings; i++ {
+		requests[fmt.Sprintf("%032x", i)] = now.Add(time.Hour)
+	}
+	state := emptyState()
+	state.Requests = requests
+	if err := checkCapacity(state, maxRequests-maxPairings); err != nil {
+		t.Fatalf("state at ordinary request limit rejected: %v", err)
+	}
+	state.Requests[fmt.Sprintf("%032x", maxRequests)] = now.Add(time.Hour)
+	if err := checkCapacity(state, maxRequests-maxPairings); err != errCapacity {
+		t.Fatalf("ordinary request over limit error = %v, want capacity", err)
+	}
+	if err := checkCapacity(state, maxRequests); err != nil {
+		t.Fatalf("reserved revocation request rejected: %v", err)
+	}
+	for i := 0; len(state.Requests) <= maxRequests; i++ {
+		state.Requests[fmt.Sprintf("%032x", 100000+i)] = now.Add(time.Hour)
+	}
+	if err := checkCapacity(state, maxRequests); err != errCapacity {
+		t.Fatalf("request beyond hard limit error = %v, want capacity", err)
+	}
+	state.Requests = map[string]time.Time{}
+	for i := 1; i <= maxPairingsHost+1; i++ {
+		id := fmt.Sprintf("%032x", i)
+		state.Pairings[id] = pairing{ID: id, HostID: hostID}
+	}
+	if err := checkCapacity(state, maxRequests); err != errCapacity {
+		t.Fatalf("per-host pairing over limit error = %v, want capacity", err)
+	}
+	totalPairings := emptyState()
+	for i := 0; i <= maxPairings; i++ {
+		id := fmt.Sprintf("%032x", i)
+		totalPairings.Pairings[id] = pairing{ID: id, HostID: fmt.Sprintf("%064x", i)}
+	}
+	if err := checkCapacity(totalPairings, maxRequests); err != errCapacity {
+		t.Fatalf("total pairing over limit error = %v, want capacity", err)
+	}
+	hostLimit := emptyState()
+	for i := 0; i <= maxHosts; i++ {
+		hostLimit.Hosts[fmt.Sprintf("%064x", i)] = hostRecord{CreatedAt: now}
+	}
+	if err := checkCapacity(hostLimit, maxRequests); err != errCapacity {
+		t.Fatalf("host over limit error = %v, want capacity", err)
+	}
+	inviteLimit := emptyState()
+	for i := 0; i <= maxInvites; i++ {
+		inviteLimit.Invites[fmt.Sprintf("%064x", i)] = invitation{CodeHash: fmt.Sprintf("%064x", i)}
+	}
+	if err := checkCapacity(inviteLimit, maxRequests); err != errCapacity {
+		t.Fatalf("invite over limit error = %v, want capacity", err)
+	}
+
+	old := now.Add(-pairingRetention - time.Hour)
+	pruned := emptyState()
+	pruned.Hosts[hostID] = hostRecord{CreatedAt: now.Add(-hostRetention - time.Hour)}
+	pruned.Pairings["revoked"] = pairing{ID: "revoked", HostID: hostID, State: "revoked", UpdatedAt: old}
+	pruned.Pairings["pending"] = pairing{ID: "pending", HostID: hostID, State: "pending", UpdatedAt: old}
+	pruned.Pairings["approved"] = pairing{ID: "approved", HostID: hostID, State: "approved", UpdatedAt: old}
+	pruneState(&pruned, now)
+	if len(pruned.Pairings) != 1 || pruned.Pairings["approved"].ID != "approved" {
+		t.Fatalf("retention should prune stale pending/revoked records and preserve approved records: %#v", pruned.Pairings)
+	}
+	if _, ok := pruned.Hosts[hostID]; !ok {
+		t.Fatal("host with an approved pairing was pruned")
+	}
+}
+
+func TestRevocationStillWorksAtOrdinaryRequestCapacity(t *testing.T) {
+	now := time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC)
+	service, server := openTestService(t, filepath.Join(t.TempDir(), "directory.json"), now)
+	hostPublic, hostPrivate := testKeys(t)
+	clientPublic, clientPrivate := testKeys(t)
+	hostID := registerTestHost(t, server, hostPublic, hostPrivate)
+	code := testCode(t)
+	createTestInvitation(t, server, hostID, hostPrivate, now, code, testID(t), now.Add(4*time.Minute))
+	pairID, _ := redeemTestInvitation(t, server, hostID, hostPublic, code, clientPublic, clientPrivate)
+	hostTransition(t, server, "approve", hostID, pairID, hostPrivate)
+
+	service.mu.Lock()
+	for i := 0; len(service.data.Requests) < maxRequests-maxPairings; i++ {
+		requestID := fmt.Sprintf("%032x", 100000+i)
+		if _, exists := service.data.Requests[requestID]; !exists {
+			service.data.Requests[requestID] = now.Add(time.Hour)
+		}
+	}
+	service.mu.Unlock()
+
+	requestID := testID(t)
+	inviteCode := testCode(t)
+	expiresAt := now.Add(4 * time.Minute).Unix()
+	signature := ed25519.Sign(hostPrivate, SigningMessage("create-invitation", hostID, requestID, inviteCode, intString(expiresAt)))
+	status, response := postJSON(t, server.Client(), server.URL+"/v1/pairings", map[string]any{
+		"hostId": hostID, "requestId": requestID, "code": inviteCode,
+		"expiresAt": expiresAt, "signature": base64.RawStdEncoding.EncodeToString(signature),
+	}, "")
+	if status != http.StatusServiceUnavailable {
+		t.Fatalf("ordinary write at request capacity status = %d, want 503: %v", status, response)
+	}
+
+	hostTransition(t, server, "revoke", hostID, pairID, hostPrivate)
+	service.mu.Lock()
+	defer service.mu.Unlock()
+	if service.data.Pairings[pairID].State != "revoked" {
+		t.Fatal("reserved request capacity did not allow revocation")
 	}
 }
 

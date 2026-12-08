@@ -876,6 +876,12 @@ AD-001의 Mac 전용 동작과 AD-013의 외부 실측은 실제 기기·외부 
     명시적 서명 승인·취소를 요구합니다. directory 파일에는 공개키·상태·시각만 저장하고
     private key와 browser session bearer를 받거나 기록하지 않습니다. 단일 relay 프로세스의
     원자적 JSON 저장소이며, 다중 replica 저장소나 native OS 저장소를 대신하지 않습니다.
+    상태는 host 1,024개, invite 4,096개, 전체 pairing 4,096개·host별 256개,
+    replay ID 16,384개로 제한합니다. 일반 변경은 replay 용량의 12,288개까지만 사용하고,
+    나머지 4,096개를 취소 요청에 예약합니다. 30일 지난 pending/revoked pairing과
+    180일 동안 pair가 없는 비활성 host를 정리하며 승인된 pairing은 자동 삭제하지 않습니다.
+    상한에 도달한 일반 변경은 HTTP 503을 반환합니다. 상태 파일을 교체한 뒤 POSIX 상위
+    디렉터리도 동기화하고 Windows는 write-through 파일 교체를 사용합니다.
   - Cloud Linux 가상 검증 (2026-12-08): Docker Go 1.27에서 `go test -race ./...`,
     `go vet ./...`, engine·TURN fixture 빌드가 통과했습니다. 브라우저 단위 16/16,
     디렉터리 race 통합 테스트 20회 반복, direct E2E `host/host` 90프레임과 강제 TURN
@@ -886,8 +892,16 @@ AD-001의 Mac 전용 동작과 AD-013의 외부 실측은 실제 기기·외부 
     디렉터리 mode `0700`, 파일 mode `0600`·UID/GID `65532:65532`로 생성됐습니다. Compose
     구문 검사도 통과했습니다. 첫 smoke에서 volume 디렉터리가 `0755`인 결함을 발견해
     Dockerfile의 `COPY --chmod=0700`으로 고친 뒤 재검증했습니다. 상세: [AD-027 가상 검증](docs/validation.md#ad-027-디렉터리-api-가상-검증-2026-12-08).
-  - Windows/macOS hosted CI는 이 PR의 결과 대기 중입니다. 해당 Go 테스트는 OS 파일 저장 경로를
-    실행하지만 OS credential store 검증을 의미하지 않습니다.
+  - PR #82 최초 head의 독립 리뷰에서 만료 재검사, 상태 용량/취소 보장, rename 뒤 디렉터리
+    동기화 세 가지 발견 사항이 나왔습니다. 수정 후 Docker Go 1.27에서 `go test -race ./...`,
+    `go vet ./...`, engine·TURN fixture 빌드, directory race 테스트 20회가 통과했습니다.
+    Windows amd64·macOS arm64 directory 테스트 바이너리 교차 컴파일, 브라우저 테스트 16/16,
+    direct E2E 96프레임, forced-TURN E2E 95프레임, Compose 구문 검사도 통과했습니다.
+    리뷰 내역: [PR #82 1차 리뷰](https://github.com/zxcv859500/Aerodesk/pull/82#issuecomment-7503779996).
+    Actions run [47971373638](https://github.com/zxcv859500/Aerodesk/actions/runs/47971373638)은
+    최초 head의 Linux·Windows·macOS job이 성공한 결과이며 리뷰 수정 후 최신 head 검증으로
+    재사용하지 않습니다. 수정된 head CI 및 같은 리뷰어의 재리뷰는 진행 중입니다.
+    Go OS 저장 경로 테스트는 macOS Keychain이나 Windows credential store 검증을 의미하지 않습니다.
   - 남은 범위: persistent native PC 목록/UI, macOS Keychain·Windows CNG/자격 증명 저장소,
     native client transport와 세션 인증, 두 장치 간 실제 pairing·취소 및 두 OS credential
     store 동작은 미구현·미검증입니다. AD-027은 계속 미완료입니다.

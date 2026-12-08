@@ -23,11 +23,18 @@ import (
 )
 
 const (
-	inviteLifetime  = 5 * time.Minute
-	presenceTTL     = 90 * time.Second
-	requestLifetime = 10 * time.Minute
-	maxStateBytes   = 16 << 20
-	maxBodyBytes    = 8 << 10
+	inviteLifetime   = 5 * time.Minute
+	presenceTTL      = 90 * time.Second
+	requestLifetime  = 10 * time.Minute
+	maxStateBytes    = 16 << 20
+	maxBodyBytes     = 8 << 10
+	maxHosts         = 1024
+	maxInvites       = 4096
+	maxPairings      = 4096
+	maxPairingsHost  = 256
+	maxRequests      = 16384
+	pairingRetention = 30 * 24 * time.Hour
+	hostRetention    = 180 * 24 * time.Hour
 )
 
 var (
@@ -36,6 +43,7 @@ var (
 	errNotFound     = errors.New("not found")
 	errConflict     = errors.New("state conflict")
 	errExpired      = errors.New("expired")
+	errCapacity     = errors.New("directory capacity reached")
 )
 
 type state struct {
@@ -217,8 +225,8 @@ func statusFor(err error) int {
 		return http.StatusConflict
 	case errors.Is(err, errExpired):
 		return http.StatusGone
-	case errors.Is(err, errExpired):
-		return http.StatusGone
+	case errors.Is(err, errCapacity):
+		return http.StatusServiceUnavailable
 	default:
 		return http.StatusInternalServerError
 	}
@@ -307,6 +315,9 @@ func (s *Service) createInvitation(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	err = s.update(func(d *state, now time.Time) error {
+		if !expires.After(now) {
+			return errExpired
+		}
 		host, ok := d.Hosts[req.HostID]
 		if !ok {
 			return errNotFound
@@ -382,6 +393,15 @@ func (s *Service) redeem(w http.ResponseWriter, r *http.Request) {
 		if !ok {
 			return errNotFound
 		}
+		count := 0
+		for _, entry := range d.Pairings {
+			if entry.HostID == invite.HostID {
+				count++
+			}
+		}
+		if count >= maxPairingsHost {
+			return errCapacity
+		}
 		pairBytes := make([]byte, 16)
 		if _, err := rand.Read(pairBytes); err != nil {
 			return err
@@ -442,7 +462,7 @@ func (s *Service) transitionPairing(w http.ResponseWriter, r *http.Request, acti
 		d.Pairings[req.PairID] = entry
 		d.Requests[req.RequestID] = now.Add(requestLifetime)
 		return nil
-	})
+	}, next == "revoked")
 	if err != nil {
 		writeServiceError(w, err)
 		return
@@ -581,28 +601,77 @@ func (s *Service) heartbeat(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"hostId": req.HostID, "presence": "online", "lastSeen": issuedAt})
 }
 
-func (s *Service) update(change func(*state, time.Time) error) error {
+func (s *Service) update(change func(*state, time.Time) error, allowRevocationReserve ...bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := s.now().UTC()
 	copy := cloneState(s.data)
-	for id, expiry := range copy.Requests {
-		if !expiry.After(now) {
-			delete(copy.Requests, id)
-		}
-	}
-	for hash, invite := range copy.Invites {
-		if !invite.ExpiresAt.After(now) {
-			delete(copy.Invites, hash)
-		}
-	}
+	pruneState(&copy, now)
 	if err := change(&copy, now); err != nil {
 		return err
 	}
-	if err := s.save(copy); err != nil {
+	requestLimit := maxRequests - maxPairings
+	if len(allowRevocationReserve) > 0 && allowRevocationReserve[0] {
+		requestLimit = maxRequests
+	}
+	if err := checkCapacity(copy, requestLimit); err != nil {
 		return err
 	}
-	s.data = copy
+	committed, err := s.save(copy)
+	if committed {
+		s.data = copy
+	}
+	if err != nil {
+		return err
+	}
+	return nil
+}
+
+func pruneState(d *state, now time.Time) {
+	for id, expiry := range d.Requests {
+		if !expiry.After(now) {
+			delete(d.Requests, id)
+		}
+	}
+	for hash, invite := range d.Invites {
+		if !invite.ExpiresAt.After(now) {
+			delete(d.Invites, hash)
+		}
+	}
+	for id, entry := range d.Pairings {
+		if (entry.State == "revoked" || entry.State == "pending") && !entry.UpdatedAt.After(now.Add(-pairingRetention)) {
+			delete(d.Pairings, id)
+		}
+	}
+	pairedHosts := make(map[string]struct{}, len(d.Hosts))
+	for _, entry := range d.Pairings {
+		pairedHosts[entry.HostID] = struct{}{}
+	}
+	for id, host := range d.Hosts {
+		if _, hasPairing := pairedHosts[id]; hasPairing {
+			continue
+		}
+		lastActivity := host.CreatedAt
+		if host.LastSeen.After(lastActivity) {
+			lastActivity = host.LastSeen
+		}
+		if !lastActivity.After(now.Add(-hostRetention)) {
+			delete(d.Hosts, id)
+		}
+	}
+}
+
+func checkCapacity(d state, requestLimit int) error {
+	if len(d.Hosts) > maxHosts || len(d.Invites) > maxInvites || len(d.Pairings) > maxPairings || len(d.Requests) > requestLimit {
+		return errCapacity
+	}
+	pairingsByHost := make(map[string]int)
+	for _, entry := range d.Pairings {
+		pairingsByHost[entry.HostID]++
+		if pairingsByHost[entry.HostID] > maxPairingsHost {
+			return errCapacity
+		}
+	}
 	return nil
 }
 
@@ -629,7 +698,8 @@ func (s *Service) load() error {
 	}
 	info, err := os.Lstat(s.path)
 	if errors.Is(err, os.ErrNotExist) {
-		return s.save(s.data)
+		_, err := s.save(s.data)
+		return err
 	}
 	if err != nil {
 		return err
@@ -696,40 +766,37 @@ func (s *Service) load() error {
 	return nil
 }
 
-func (s *Service) save(value state) error {
+func (s *Service) save(value state) (bool, error) {
 	if err := os.MkdirAll(filepath.Dir(s.path), 0o700); err != nil {
-		return err
+		return false, err
 	}
 	data, err := json.Marshal(value)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if len(data) > maxStateBytes {
-		return errors.New("directory state exceeds size limit")
+		return false, errors.New("directory state exceeds size limit")
 	}
 	temp, err := os.CreateTemp(filepath.Dir(s.path), ".directory-*.tmp")
 	if err != nil {
-		return err
+		return false, err
 	}
 	name := temp.Name()
 	defer os.Remove(name)
 	if err := temp.Chmod(0o600); err != nil {
 		temp.Close()
-		return err
+		return false, err
 	}
 	if _, err := temp.Write(data); err != nil {
 		temp.Close()
-		return err
+		return false, err
 	}
 	if err := temp.Sync(); err != nil {
 		temp.Close()
-		return err
+		return false, err
 	}
 	if err := temp.Close(); err != nil {
-		return err
+		return false, err
 	}
-	if err := os.Rename(name, s.path); err != nil {
-		return err
-	}
-	return nil
+	return replaceFile(name, s.path)
 }
