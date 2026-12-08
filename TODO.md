@@ -968,6 +968,18 @@ AD-001의 Mac 전용 동작과 AD-013의 외부 실측은 실제 기기·외부 
     같은 SHA를 확인했습니다. 앱 프로세스 재시작, 실제 pairing, 다른 OS credential store 동작은
     이 완료 근거에 포함하지 않습니다.
 
+- [ ] **AD-031 · Windows native client Ed25519 identity의 Credential Manager 저장 — 진행 중**
+  - 선행: AD-027 서버 서명 계약 및 AD-030에서 확정·검증한 32-byte Ed25519 seed, 공개키,
+    `deviceID` 형식.
+  - 범위: Windows 현재 사용자 Credential Manager의 비-roaming generic credential에 seed를
+    저장하고, 동일한 공개키·`deviceID` 파생, 서명, 조회, 삭제를 제공합니다. room/token과
+    bearer 자격 증명은 저장하지 않습니다. concurrent first launch에서도 하나의 identity만
+    생성되도록 OS mutex로 저장소 작업을 직렬화합니다.
+  - 가상 검증: `windows-latest`에서 Credential Manager API를 사용해 생성·재조회·서명·삭제,
+    별도 프로세스 재실행 뒤 동일 identity 조회, 동시 첫 실행의 identity 일치를 검사합니다.
+  - 제외: Windows UI, PC 목록·pairing 흐름, session transport, macOS·Linux credential store,
+    Windows profile 이동·backup 및 실기기 간 연결은 이 작업에서 검증하지 않습니다.
+
 ## 선택 항목 — 우선순위·범위 미확정
 
 - [ ] **AD-020 · 텍스트 클립보드 양방향 전달 — 외부 환경 필요**

@@ -205,6 +205,15 @@ Keychain backup/restore 및 하드웨어 격리를 검증하지 않습니다. PR
 [`docs/validation.md`](validation.md#ad-030-macos-keychain-client-identity-가상-검증-2026-12-08)에
 기록했습니다. AD-027은 계속 미완료입니다.
 
+### AD-031 Windows client identity 저장 단계
+
+Windows adapter는 현재 사용자 Credential Manager의 local-machine persistence generic
+credential에 Ed25519 seed를 저장하며, seed로부터 공개키·directory 호환 `deviceID`를 다시
+파생합니다. named mutex로 동시 첫 실행의 load/create/delete를 직렬화하고, bearer credential은
+저장하지 않습니다. Windows CI에서 프로세스를 다시 실행해도 같은 키가 열리는지 검증합니다.
+이 단계는 Windows UI, PC 목록·pairing, session transport, profile 이동·backup 또는 실제
+장치 간 연결을 구현·검증하지 않습니다.
+
 ### 3. Signaling과 세션 수명주기
 
 현재 `internal/relay`는 한 room에 host 하나와 viewer 하나만 두며, viewer가
