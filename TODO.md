@@ -1360,6 +1360,10 @@ AD-001의 Mac 전용 동작과 AD-013의 외부 실측은 실제 기기·외부 
     viewer sidecar가 loopback approved session에서 합성 H.264 IDR과 `clipboard-set` control을
     주고받는 통합 시험, H.264 single-NAL/STAP-A/FU-A·Annex-B와 8 KiB 경계 단위 시험,
     relay direct/TURN E2E도 통과했습니다. Windows 교차 빌드는 Go 공통 엔진만 확인합니다.
+    2026-12-08 추가 코드 점검에서는 PeerConnection 연결 알림이 control DataChannel 준비보다
+    먼저 도착할 수 있어 입력 버튼이 너무 일찍 활성화될 경로를 제거했습니다. DataChannel의
+    실제 open 이벤트만 viewer 입력 준비 상태로 보고, 수정 뒤 Go 전체·race 테스트, vet,
+    Windows amd64 교차 빌드와 `git diff --check`를 다시 통과했습니다.
   - Mac 검증 대기: Linux runner에는 Swift/macOS SDK가 없어 Swift API/CoreMedia/UI 시험과 앱 빌드를
     실행하지 않았습니다. 이 브랜치가 push되면 이 채팅의 Mac에서 아래 순서로 빌드·시험하고 결과를
     회신해야 합니다: `./scripts/build-macos.sh`; `swift test --package-path macos --filter AeroDeskCoreTests`;

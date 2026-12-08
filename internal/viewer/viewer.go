@@ -353,8 +353,6 @@ func (e *Engine) newPeer(ctx context.Context, ice []webrtc.ICEServer) (*webrtc.P
 	channel.OnClose(func() { e.status("disconnected", "Host control channel closed") })
 	pc.OnConnectionStateChange(func(state webrtc.PeerConnectionState) {
 		switch state {
-		case webrtc.PeerConnectionStateConnected:
-			e.status("connected", "Connected to host")
 		case webrtc.PeerConnectionStateDisconnected:
 			e.status("disconnected", "Host connection interrupted")
 		case webrtc.PeerConnectionStateFailed:
