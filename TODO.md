@@ -467,10 +467,17 @@ AD-001의 Mac 전용 동작과 AD-013의 외부 실측은 실제 기기·외부 
     병합됐고 GitHub의 Merged 상태 및 `origin/main` head에서 확인했습니다. macOS CI는 앱 빌드와
     합성 E2E를 확인했을 뿐 실제 ScreenCaptureKit·VideoToolbox 동작을 확인하지 않았습니다.
     그러므로 AD-029와 AD-001의 실기기 기준은 계속 미완료입니다.
-- [ ] **AD-017 · RDP 리디렉션·관리 기능 우선순위 — 범위 미확정**
-  - 클립보드, 오디오, 파일/드라이브, 프린터·장치 리디렉션과 기업형 정책·감사를
-    AD-012와 AD-011 초기 인증 범위에서 제외한 관리·감사 기능에서 분리할 후보로 기록했습니다.
-    요구사항 확정 전 구현하지 않습니다.
+- [x] **AD-017 · RDP 리디렉션·관리 기능 우선순위 — 완료 (범위 결정만)**
+  - AD-012의 순서를 따릅니다: paired session 기본 흐름, 명시적 텍스트 클립보드,
+    다중 디스플레이, 단방향 host 오디오 순입니다. 파일·드라이브·프린터·USB 리디렉션과
+    중앙 계정·역할·정책·기업형 감사는 v1에서 제외합니다. 운영 로그는 감사 기능과 동등하지 않습니다.
+  - 관리 기능은 대상 조직·배포 방식·관리자 역할·로그 보존/개인정보 요구가 정해지면 별도 검토합니다.
+    장치 리디렉션은 사용자 요구·위협 모델·매번의 명시적 동의·전송 제한을 먼저 결정합니다.
+  - 네이티브 세션 UI의 접근성 기준은 키보드만으로 PC 선택·요청·승인·취소·종료가 가능하고,
+    컨트롤 이름/역할과 세션 상태 변경을 OS 접근성 트리에 제공하며 시스템 글자 크기를 따르는 것입니다.
+    AD-033~AD-035 가상 완료 기준에 host 승인/client 화면의 접근성 트리·키보드 탐색·
+    상태 알림·큰 글자 검사를 추가합니다.
+    VoiceOver/Narrator 실제 사용감은 플랫폼 검증으로 남으며 가상 트리 검사만으로 완료 처리하지 않습니다.
 - [ ] **AD-018 · 그래픽·텍스트 품질 및 코덱 전략 — 대기**
   - H.264 4:2:0과 RDP 그래픽 코덱의 차이를 기록했습니다. AD-005의 동일 조건
     가독성·대역폭·지연 측정 후 개선안을 결정하며, 측정 전 완료 처리하지 않습니다.
@@ -1134,8 +1141,87 @@ AD-001의 Mac 전용 동작과 AD-013의 외부 실측은 실제 기기·외부 
   - 제외: RDP 계정 로그인·NLA·MFA·기업형 정책/감사와의 동등성은 범위 밖이며, 무인 접속은
     AD-012에서 별도로 결정합니다. 이 항목은 설계 결정만 완료하며 구현·실기기 검증은 AD-027에 남깁니다.
   - PR #79 병합 근거 (2026-12-08): 최종 head `8e43e901e0d8c6306899a8b3e053ad2601d9388f`의 [3차 독립 재리뷰](https://github.com/zxcv859500/Aerodesk/pull/79#issuecomment-7500313272)는 host 승인과 one-time pairing code의 필수 결합, client 로컬 metadata와 서버 pair directory 경계를 확인해 실행 가능한 발견 사항이 없다고 기록했습니다. 1·2차 발견 사항과 수정은 [1차 리뷰](https://github.com/zxcv859500/Aerodesk/pull/79#issuecomment-7500215196) 및 [2차 리뷰](https://github.com/zxcv859500/Aerodesk/pull/79#issuecomment-7500286624)에 남겼습니다. GitHub Actions PR run [47950772404](https://github.com/zxcv859500/Aerodesk/actions/runs/47950772404)의 Linux·macOS·Windows job이 모두 성공했고, 중복 push run `47950762827`은 취소해 검증으로 사용하지 않았습니다. PR #79는 squash merge commit `5a2ff0d362195ced4cbc0b897c181b4bfae32641`로 병합됐으며 GitHub의 Merged 상태를 확인했습니다.
-- [ ] **AD-012 · 부가 기능:** 오디오, 클립보드, 파일 전송, 무인 접속, 다중 화면의
-  필요성과 순서를 정한 뒤 각각 별도 작업으로 나눕니다.
+- [x] **AD-012 · 부가 기능 필요성·우선순위 결정 — 완료 (범위 결정만)**
+  - 결정: 기본 제품은 paired native client에서 호스트가 매 세션을 승인하는 화면·입력 흐름입니다.
+    영구 무인 접속은 이 보안 모델과 맞지 않아 v1에서 제외합니다.
+  - 우선순위: 1) pairing 뒤 실제 세션 요청·승인·signaling 연결(AD-033~AD-035),
+    2) 사용자가 명시적으로 실행하는 텍스트 클립보드(브라우저 구현은 AD-020, native 연결은
+    AD-034·AD-035), 3) 여러 디스플레이를 동시에 보여 주는 기능(AD-036),
+    4) 호스트→클라이언트 시스템 오디오 재생(AD-037).
+  - 텍스트 클립보드는 자동 동기화·백그라운드 감시 없이 명시적 사용자 동작만 허용하고,
+    AD-020의 UTF-8 8 KiB 제한을 유지합니다. 이미지 클립보드는 v1에서 지원하지 않습니다.
+  - 오디오는 호스트 시스템 출력의 단방향 재생만 후보로 둡니다. 원격 마이크·녹음은 v1에서
+    제외합니다. 오디오 구현은 native session 전송 기반을 먼저 갖춘 뒤 별도 작업으로 합니다.
+  - 여러 디스플레이는 별도 P2 작업으로 진행하되, macOS 디스플레이 모드 변경과 동시 무인 접속은
+    포함하지 않습니다. AD-001의 실제 화면·배율 확인 전에는 가상 시험만으로 완료 처리하지 않습니다.
+  - 파일/드라이브/프린터/USB 장치 리디렉션은 데이터 반출과 권한 표면이 커 v1 범위에서 제외합니다.
+    다시 고려할 때는 사용자 요구, 위협 모델, 사용자의 매번 명시적 선택, 파일 크기·경로 제한을
+    먼저 별도 결정합니다. 이 결정은 미래 요구사항을 영구 금지하지 않습니다.
+  - 의존 순서와 코드 작업: native session 제어 계약(AD-033), macOS native session client(AD-034),
+    Windows native session client(AD-035), 다중 화면(AD-036), 오디오 출력(AD-037).
+    AD-033~AD-037의 합성 입력·가상 네트워크 검증은 가능하지만 OS 권한·실제 디스플레이·오디오
+    장치 검증은 해당 외부 작업에서 별도로 남깁니다.
+
+- [ ] **AD-033 · Pairing 기반 세션 요청·호스트 승인·relay authorization**
+  - 선행: AD-027 pairing directory와 AD-030/AD-031 device identity.
+  - 범위: 승인된 pairing에서 client 서명 세션 요청, host 승인/거절, 취소·만료·세션 종료를
+    처리합니다. 세션은 client·host·pairing ID에 바인딩하고, 한 host는 한 번에 한 viewer만
+    허용합니다. relay credential은 짧은 수명의 세션 전용 권한으로 발급하며 상태 파일·로그에
+    bearer secret을 남기지 않습니다. 브라우저의 Origin 검사와 기존 일회성 공유 링크는 유지합니다.
+  - 상호 인증 계약: [native-client-architecture.md](docs/native-client-architecture.md)의
+    session authentication 절차를 그대로 구현합니다. client 서명에는 client ID, pairing ID,
+    session ID, fresh nonce와 만료 시각을 묶습니다. host는 승인된 pairing ID와 서버 서명
+    authorization을 검증한 뒤 fresh challenge에 host device key로 서명해 possession을 증명합니다.
+    승인된 pairing은 세션 요청 자격만 부여하며, host는 매 세션 요청을 별도로 승인해야 합니다.
+    서버는 client/host의 fresh nonce와 session ID를 서로 바인딩하고, 해당 pending session의 host
+    승인이 끝난 뒤에만 세션·TURN credential을 발급합니다. 서버 서명 authorization은 session ID,
+    client/host ID, pairing ID, 양쪽 fresh nonce, 승인 상태와 만료 시각을 함께 보호합니다.
+    pairing 취소나 세션 종료는 이미
+    발급된 session authorization을 즉시 무효화합니다.
+  - 가상 완료 기준: Go 통합 시험에서 host challenge 생략/위조, 다른 pairing·client·host 키,
+    서버 authorization 서명 위조와 pairing·client·host·양쪽 nonce·session ID·만료 claim 변조,
+    nonce/session 재사용, 만료·취소·종료 뒤 재사용, 승인된 pairing만으로 요청한 세션에는 credential이
+    발급되지 않고 해당 pending session을 host가 승인한 뒤에만 발급되는지, revoke 뒤 활성 relay
+    teardown, busy 상태와 오류·취소 경로를 확인합니다. macOS CI의 host session-approval UI 시험에서
+    키보드만으로 승인·거절하고 이름/역할·상태 변경이 접근성 트리에 노출되며 큰 글자에서도 조작 가능한지
+    검사합니다. 이후 합성 peer direct/TURN 연결을 검사합니다.
+  - 외부 검증: 실제 Mac host 승인 UI, native OS 입력 해제와 네트워크 전환은 AD-001/AD-002/AD-004에 남깁니다.
+
+- [ ] **AD-034 · macOS native paired-session client**
+  - 선행: AD-033.
+  - 범위: Keychain identity로 paired host를 선택해 세션을 요청하고 승인 대기/취소/종료 상태를
+    표시하며, 합의된 native transport에서 영상을 표시하고 입력·텍스트 클립보드를 연결합니다.
+  - 가상 완료 기준: Swift 상태 모델·UI 구성 테스트, API/signaling mock, macOS CI 빌드와
+    합성 미디어 계약을 검증합니다. clipboard adapter 시험은 명시적 사용자 동작만 전송하고
+    UTF-8 8,192바이트를 허용하며 8,193바이트는 pasteboard를 변경하지 않고 거부하는지 확인합니다.
+    접근성 트리의 이름/역할·상태 알림, 키보드만으로의 주요 흐름 이동·실행, 큰 글자 레이아웃도
+    확인합니다. 실제 화면 표시·키보드/포인터 및 pasteboard 권한, VoiceOver 실제 사용감은
+    별도 플랫폼 검증으로 남깁니다.
+
+- [ ] **AD-035 · Windows native paired-session client**
+  - 선행: AD-033.
+  - 범위: Credential Manager identity를 사용해 paired host를 선택하고 세션 요청·상태·취소를
+    처리하는 Windows client UI를 제공합니다. 현재 관리 CLI는 유지합니다.
+  - 가상 완료 기준: Windows CI에서 앱 빌드와 API/signaling·세션 상태 테스트를 수행하고,
+    합성 H.264 decode path와 입력/텍스트 clipboard protocol 계약을 검증합니다. 실제 장치 입력은
+    별도 검증으로 남깁니다. UI 접근성 트리의 이름/역할·상태 알림, 키보드만으로의 주요 흐름
+    이동·실행과 큰 글자 레이아웃을 자동 검사합니다. Narrator 실제 사용감은 별도 플랫폼 검증으로 남깁니다.
+
+- [ ] **AD-036 · 다중 디스플레이 세션 지원**
+  - 구현 선행: AD-034와 AD-035. AD-001은 실제 디스플레이/배율 검증 선행 조건이며,
+    합성 화면을 사용한 가상 구현·검증은 실제 장비 시험을 기다리지 않고 진행할 수 있습니다.
+  - 범위: 사용자가 승인한 화면만 세션에 포함하고 화면별 크기·배율·포인터 좌표를 분리합니다.
+    macOS 디스플레이 모드는 변경하지 않습니다.
+  - 가상 완료 기준: 두 개 이상의 합성 화면·track을 direct/TURN으로 보내고 선택·추가·제거,
+    좌표 경계와 화면 변경 중 재협상을 검사합니다. 실제 외장/Retina 화면은 AD-001에서 확인합니다.
+
+- [ ] **AD-037 · 호스트 시스템 오디오 재생**
+  - 선행: AD-033~AD-035.
+  - 범위: 호스트 시스템 출력 오디오를 viewer로 전송하는 단방향 재생만 지원합니다.
+    원격 마이크/녹음 및 OS 전체 오디오 장치 리디렉션은 제외합니다.
+  - 가상 완료 기준: 결정한 오디오 포맷·전송·mute·세션 종료 계약을 합성 PCM으로 시험하고,
+    패킷 손실·재연결·영상과의 동기화 동작을 가상 경로에서 검사합니다. 실제 오디오 장치·지연은
+    별도 Mac/Windows 검증으로 남깁니다.
 
 WindowServer 그리기 명령 전송, 별도 로그인 세션, FileVault 부팅 전 접속은
 **현재 설계 범위 밖**입니다. 커널 드라이버를 추가한다고 이 기능들이 자동으로
