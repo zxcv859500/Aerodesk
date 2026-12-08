@@ -23,18 +23,20 @@ import (
 )
 
 const (
-	inviteLifetime   = 5 * time.Minute
-	presenceTTL      = 90 * time.Second
-	requestLifetime  = 10 * time.Minute
-	maxStateBytes    = 16 << 20
-	maxBodyBytes     = 8 << 10
-	maxHosts         = 1024
-	maxInvites       = 4096
-	maxPairings      = 4096
-	maxPairingsHost  = 256
-	maxRequests      = 16384
-	pairingRetention = 30 * 24 * time.Hour
-	hostRetention    = 180 * 24 * time.Hour
+	inviteLifetime     = 5 * time.Minute
+	presenceTTL        = 90 * time.Second
+	requestLifetime    = 10 * time.Minute
+	maxStateBytes      = 16 << 20
+	maxBodyBytes       = 8 << 10
+	maxHosts           = 1024
+	maxInvites         = 4096
+	maxInvitesPerHost  = 128
+	maxPairings        = 4096
+	maxPairingsHost    = 256
+	maxRequests        = 16384
+	maxRequestsPerHost = 1024
+	pairingRetention   = 30 * 24 * time.Hour
+	hostRetention      = 180 * 24 * time.Hour
 )
 
 var (
@@ -47,11 +49,12 @@ var (
 )
 
 type state struct {
-	Version  int                   `json:"version"`
-	Hosts    map[string]hostRecord `json:"hosts"`
-	Invites  map[string]invitation `json:"invites"`
-	Pairings map[string]pairing    `json:"pairings"`
-	Requests map[string]time.Time  `json:"requests"`
+	Version      int                   `json:"version"`
+	Hosts        map[string]hostRecord `json:"hosts"`
+	Invites      map[string]invitation `json:"invites"`
+	Pairings     map[string]pairing    `json:"pairings"`
+	Requests     map[string]time.Time  `json:"requests"`
+	RequestHosts map[string]string     `json:"requestHosts,omitempty"`
 }
 
 type hostRecord struct {
@@ -107,7 +110,7 @@ func Open(path, hostKey string) (*Service, error) {
 }
 
 func emptyState() state {
-	return state{Version: 1, Hosts: map[string]hostRecord{}, Invites: map[string]invitation{}, Pairings: map[string]pairing{}, Requests: map[string]time.Time{}}
+	return state{Version: 1, Hosts: map[string]hostRecord{}, Invites: map[string]invitation{}, Pairings: map[string]pairing{}, Requests: map[string]time.Time{}, RequestHosts: map[string]string{}}
 }
 
 // Handler serves the versioned JSON API beneath /v1.
@@ -333,7 +336,7 @@ func (s *Service) createInvitation(w http.ResponseWriter, r *http.Request) {
 		if _, exists := d.Invites[hex.EncodeToString(codeHash[:])]; exists {
 			return errConflict
 		}
-		d.Requests[req.RequestID] = now.Add(requestLifetime)
+		recordRequest(d, req.RequestID, req.HostID, now)
 		d.Invites[hex.EncodeToString(codeHash[:])] = invitation{HostID: req.HostID, CodeHash: hex.EncodeToString(codeHash[:]), RequestID: req.RequestID, ExpiresAt: expires, Signature: req.Signature}
 		return nil
 	})
@@ -409,7 +412,7 @@ func (s *Service) redeem(w http.ResponseWriter, r *http.Request) {
 		pairID := hex.EncodeToString(pairBytes)
 		d.Pairings[pairID] = pairing{ID: pairID, HostID: invite.HostID, ClientID: clientID, ClientKey: req.ClientPublicKey, State: "pending", CreatedAt: now, UpdatedAt: now}
 		delete(d.Invites, hash)
-		d.Requests[req.RequestID] = now.Add(requestLifetime)
+		recordRequest(d, req.RequestID, invite.HostID, now)
 		result = map[string]any{"pairId": pairID, "hostId": invite.HostID, "hostPublicKey": host.PublicKey, "hostInvitationRequestId": invite.RequestID, "hostInvitationExpiresAt": invite.ExpiresAt, "hostInvitationSignature": invite.Signature, "clientId": clientID, "state": "pending"}
 		return nil
 	})
@@ -460,7 +463,7 @@ func (s *Service) transitionPairing(w http.ResponseWriter, r *http.Request, acti
 		}
 		entry.State, entry.UpdatedAt = next, now
 		d.Pairings[req.PairID] = entry
-		d.Requests[req.RequestID] = now.Add(requestLifetime)
+		recordRequest(d, req.RequestID, req.HostID, now)
 		return nil
 	}, next == "revoked")
 	if err != nil {
@@ -589,7 +592,7 @@ func (s *Service) heartbeat(w http.ResponseWriter, r *http.Request) {
 		if _, used := d.Requests[req.RequestID]; used {
 			return errConflict
 		}
-		d.Requests[req.RequestID] = now.Add(requestLifetime)
+		recordRequest(d, req.RequestID, req.HostID, now)
 		host.LastSeen = issuedAt
 		d.Hosts[req.HostID] = host
 		return nil
@@ -611,10 +614,12 @@ func (s *Service) update(change func(*state, time.Time) error, allowRevocationRe
 		return err
 	}
 	requestLimit := maxRequests - maxPairings
+	requestHostLimit := maxRequestsPerHost - maxPairingsHost
 	if len(allowRevocationReserve) > 0 && allowRevocationReserve[0] {
 		requestLimit = maxRequests
+		requestHostLimit = maxRequestsPerHost
 	}
-	if err := checkCapacity(copy, requestLimit); err != nil {
+	if err := checkCapacity(copy, requestLimit, requestHostLimit); err != nil {
 		return err
 	}
 	committed, err := s.save(copy)
@@ -631,6 +636,7 @@ func pruneState(d *state, now time.Time) {
 	for id, expiry := range d.Requests {
 		if !expiry.After(now) {
 			delete(d.Requests, id)
+			delete(d.RequestHosts, id)
 		}
 	}
 	for hash, invite := range d.Invites {
@@ -661,14 +667,31 @@ func pruneState(d *state, now time.Time) {
 	}
 }
 
-func checkCapacity(d state, requestLimit int) error {
+func checkCapacity(d state, requestLimit, requestHostLimit int) error {
 	if len(d.Hosts) > maxHosts || len(d.Invites) > maxInvites || len(d.Pairings) > maxPairings || len(d.Requests) > requestLimit {
 		return errCapacity
+	}
+	invitationsByHost := make(map[string]int)
+	for _, invite := range d.Invites {
+		invitationsByHost[invite.HostID]++
+		if invitationsByHost[invite.HostID] > maxInvitesPerHost {
+			return errCapacity
+		}
 	}
 	pairingsByHost := make(map[string]int)
 	for _, entry := range d.Pairings {
 		pairingsByHost[entry.HostID]++
 		if pairingsByHost[entry.HostID] > maxPairingsHost {
+			return errCapacity
+		}
+	}
+	requestsByHost := make(map[string]int)
+	for requestID, hostID := range d.RequestHosts {
+		if _, exists := d.Requests[requestID]; !exists {
+			return errCapacity
+		}
+		requestsByHost[hostID]++
+		if requestsByHost[hostID] > requestHostLimit {
 			return errCapacity
 		}
 	}
@@ -689,7 +712,15 @@ func cloneState(source state) state {
 	for id, value := range source.Requests {
 		d.Requests[id] = value
 	}
+	for id, value := range source.RequestHosts {
+		d.RequestHosts[id] = value
+	}
 	return d
+}
+
+func recordRequest(d *state, requestID, hostID string, now time.Time) {
+	d.Requests[requestID] = now.Add(requestLifetime)
+	d.RequestHosts[requestID] = hostID
 }
 
 func (s *Service) load() error {
@@ -725,6 +756,9 @@ func (s *Service) load() error {
 	if loaded.Version != 1 || loaded.Hosts == nil || loaded.Invites == nil || loaded.Pairings == nil || loaded.Requests == nil {
 		return errors.New("unsupported or invalid directory state")
 	}
+	if loaded.RequestHosts == nil {
+		loaded.RequestHosts = map[string]string{}
+	}
 	for id, host := range loaded.Hosts {
 		key, err := decodeKey(host.PublicKey)
 		if err != nil || deviceID(key) != id || host.CreatedAt.IsZero() {
@@ -757,6 +791,14 @@ func (s *Service) load() error {
 	for id, expiry := range loaded.Requests {
 		if !validRequestID(id) || expiry.IsZero() {
 			return errors.New("directory state contains invalid request replay entry")
+		}
+	}
+	for id, hostID := range loaded.RequestHosts {
+		if !validRequestID(id) || !validID(hostID) {
+			return errors.New("directory state contains invalid request owner")
+		}
+		if _, exists := loaded.Requests[id]; !exists {
+			return errors.New("directory request owner references an unknown request")
 		}
 	}
 	s.data = loaded

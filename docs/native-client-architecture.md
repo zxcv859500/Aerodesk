@@ -171,15 +171,18 @@ Request ID와 pair ID는 16 random bytes를 소문자 hex로 표현합니다. �
 요구하고 90초보다 오래된 서명 시각은 거부합니다. 마지막 heartbeat가 90초보다 오래되면
 목록의 presence를 offline으로 계산합니다.
 
-서비스는 공개키, pair 및 초대 상태, 초대 코드 hash, presence/lastSeen과 작업 시각만
-단일 JSON 파일에 저장합니다. 파일은 임시 파일에 기록·동기화한 뒤 원자적으로 교체하고,
+서비스는 공개키, pair 및 초대 상태, 초대 코드 hash, replay ID와 각 host 소유자 ID,
+presence/lastSeen과 작업 시각만 단일 JSON 파일에 저장합니다. 파일은 임시 파일에
+기록·동기화한 뒤 원자적으로 교체하고,
 POSIX에서는 상위 디렉터리도 동기화하며 Windows에서는 write-through 파일 교체를 사용합니다.
-POSIX 파일 mode는 `0600`입니다. 저장소에는 1,024 host, 4,096 invite, 전체 4,096 pair
-(host별 256), replay ID 16,384개 상한이 있습니다. 일반 요청은 replay ID 12,288개까지
-허용하고 나머지 4,096개 여유분은 pair 취소 요청을 위해 둡니다. 초대와 만료된 replay ID는
-다음 성공한 변경에서 정리합니다. 30일 지난 pending·revoked pair는 정리하고 승인된 pair는
-자동 정리하지 않습니다. pair가 없는 host는 마지막 활동 이후 180일이 지나면 정리합니다.
-상한에 닿은 변경 요청은 `503`으로 거부됩니다.
+POSIX 파일 mode는 `0600`입니다. 저장소에는 1,024 host, 전체 4,096 invite(host별 128),
+전체 4,096 pair(host별 256), 전체 replay ID 16,384개(host별 1,024) 상한이 있습니다.
+일반 변경은 replay ID를 전체 12,288개 및 host별 768개까지 사용하고, 나머지 4,096개와
+host별 256개 여유분을 pair 취소 요청에 둡니다. 따라서 한 host가 invite나 replay 용량을
+모두 점유해 다른 host의 변경을 막을 수 없습니다. 초대와 만료된 replay ID는 다음 성공한
+변경에서 정리합니다. 30일 지난 pending·revoked pair는 정리하고 승인된 pair는 자동 정리하지
+않습니다. pair가 없는 host는 마지막 활동 이후 180일이 지나면 정리합니다. 상한에 닿은 변경
+요청은 `503`으로 거부됩니다.
 
 이 저장소는 단일 relay 프로세스용이며 동시 여러 replica의 잠금·합의나 백업을 제공하지
 않습니다. 다중 replica로 배포하기 전에는 공유 트랜잭션 저장소로 교체해야 합니다. 이 단계는

@@ -305,6 +305,32 @@ func TestPairingLifecyclePersistsApprovalAndRevocation(t *testing.T) {
 	}
 }
 
+func TestOpenMigratesLegacyReplayRecordsWithoutHostOwners(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "directory.json")
+	requestID := testID(t)
+	legacy := emptyState()
+	legacy.RequestHosts = nil
+	legacy.Requests[requestID] = time.Now().Add(requestLifetime)
+	data, err := json.Marshal(legacy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	service, err := Open(path, testHostKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if service.data.RequestHosts == nil {
+		t.Fatal("legacy request-owner map was not initialized")
+	}
+	if _, ok := service.data.Requests[requestID]; !ok {
+		t.Fatal("legacy replay entry was not preserved")
+	}
+}
+
 func TestExpiredInvitationAndInvalidProofAreRejected(t *testing.T) {
 	now := time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC)
 	service, server := openTestService(t, filepath.Join(t.TempDir(), "directory.json"), now)
@@ -397,28 +423,54 @@ func TestDirectoryCapacityReservesRevocationAndPrunesRetainedEntries(t *testing.
 	}
 	state := emptyState()
 	state.Requests = requests
-	if err := checkCapacity(state, maxRequests-maxPairings); err != nil {
+	if err := checkCapacity(state, maxRequests-maxPairings, maxRequestsPerHost-maxPairingsHost); err != nil {
 		t.Fatalf("state at ordinary request limit rejected: %v", err)
 	}
 	state.Requests[fmt.Sprintf("%032x", maxRequests)] = now.Add(time.Hour)
-	if err := checkCapacity(state, maxRequests-maxPairings); err != errCapacity {
+	if err := checkCapacity(state, maxRequests-maxPairings, maxRequestsPerHost-maxPairingsHost); err != errCapacity {
 		t.Fatalf("ordinary request over limit error = %v, want capacity", err)
 	}
-	if err := checkCapacity(state, maxRequests); err != nil {
+	if err := checkCapacity(state, maxRequests, maxRequestsPerHost); err != nil {
 		t.Fatalf("reserved revocation request rejected: %v", err)
 	}
 	for i := 0; len(state.Requests) <= maxRequests; i++ {
 		state.Requests[fmt.Sprintf("%032x", 100000+i)] = now.Add(time.Hour)
 	}
-	if err := checkCapacity(state, maxRequests); err != errCapacity {
+	if err := checkCapacity(state, maxRequests, maxRequestsPerHost); err != errCapacity {
 		t.Fatalf("request beyond hard limit error = %v, want capacity", err)
 	}
 	state.Requests = map[string]time.Time{}
+	perHostRequests := emptyState()
+	for i := 0; i < maxRequestsPerHost-maxPairingsHost; i++ {
+		id := fmt.Sprintf("%032x", 200000+i)
+		perHostRequests.Requests[id] = now.Add(time.Hour)
+		perHostRequests.RequestHosts[id] = hostID
+	}
+	if err := checkCapacity(perHostRequests, maxRequests-maxPairings, maxRequestsPerHost-maxPairingsHost); err != nil {
+		t.Fatalf("state at ordinary per-host request limit rejected: %v", err)
+	}
+	perHostRequests.Requests[fmt.Sprintf("%032x", 300000)] = now.Add(time.Hour)
+	perHostRequests.RequestHosts[fmt.Sprintf("%032x", 300000)] = hostID
+	if err := checkCapacity(perHostRequests, maxRequests-maxPairings, maxRequestsPerHost-maxPairingsHost); err != errCapacity {
+		t.Fatalf("ordinary per-host request over limit error = %v, want capacity", err)
+	}
+	if err := checkCapacity(perHostRequests, maxRequests, maxRequestsPerHost); err != nil {
+		t.Fatalf("per-host revocation reserve rejected: %v", err)
+	}
+	for i := len(perHostRequests.RequestHosts); i <= maxRequestsPerHost; i++ {
+		id := fmt.Sprintf("%032x", 400000+i)
+		perHostRequests.Requests[id] = now.Add(time.Hour)
+		perHostRequests.RequestHosts[id] = hostID
+	}
+	if err := checkCapacity(perHostRequests, maxRequests, maxRequestsPerHost); err != errCapacity {
+		t.Fatalf("request beyond per-host hard limit error = %v, want capacity", err)
+	}
+
 	for i := 1; i <= maxPairingsHost+1; i++ {
 		id := fmt.Sprintf("%032x", i)
 		state.Pairings[id] = pairing{ID: id, HostID: hostID}
 	}
-	if err := checkCapacity(state, maxRequests); err != errCapacity {
+	if err := checkCapacity(state, maxRequests, maxRequestsPerHost); err != errCapacity {
 		t.Fatalf("per-host pairing over limit error = %v, want capacity", err)
 	}
 	totalPairings := emptyState()
@@ -426,22 +478,37 @@ func TestDirectoryCapacityReservesRevocationAndPrunesRetainedEntries(t *testing.
 		id := fmt.Sprintf("%032x", i)
 		totalPairings.Pairings[id] = pairing{ID: id, HostID: fmt.Sprintf("%064x", i)}
 	}
-	if err := checkCapacity(totalPairings, maxRequests); err != errCapacity {
+	if err := checkCapacity(totalPairings, maxRequests, maxRequestsPerHost); err != errCapacity {
 		t.Fatalf("total pairing over limit error = %v, want capacity", err)
 	}
 	hostLimit := emptyState()
 	for i := 0; i <= maxHosts; i++ {
 		hostLimit.Hosts[fmt.Sprintf("%064x", i)] = hostRecord{CreatedAt: now}
 	}
-	if err := checkCapacity(hostLimit, maxRequests); err != errCapacity {
+	if err := checkCapacity(hostLimit, maxRequests, maxRequestsPerHost); err != errCapacity {
 		t.Fatalf("host over limit error = %v, want capacity", err)
 	}
 	inviteLimit := emptyState()
 	for i := 0; i <= maxInvites; i++ {
-		inviteLimit.Invites[fmt.Sprintf("%064x", i)] = invitation{CodeHash: fmt.Sprintf("%064x", i)}
+		codeHash := fmt.Sprintf("%064x", i)
+		inviteLimit.Invites[codeHash] = invitation{HostID: fmt.Sprintf("%064x", i), CodeHash: codeHash}
 	}
-	if err := checkCapacity(inviteLimit, maxRequests); err != errCapacity {
+	if err := checkCapacity(inviteLimit, maxRequests, maxRequestsPerHost); err != errCapacity {
 		t.Fatalf("invite over limit error = %v, want capacity", err)
+	}
+	perHostInvites := emptyState()
+	for i := 0; i < maxInvitesPerHost; i++ {
+		codeHash := fmt.Sprintf("%064x", i)
+		perHostInvites.Invites[codeHash] = invitation{HostID: hostID, CodeHash: codeHash}
+	}
+	otherHostInvite := fmt.Sprintf("%064x", maxInvitesPerHost)
+	perHostInvites.Invites[otherHostInvite] = invitation{HostID: strings.Repeat("b", 64), CodeHash: otherHostInvite}
+	if err := checkCapacity(perHostInvites, maxRequests, maxRequestsPerHost); err != nil {
+		t.Fatalf("other host invitation rejected at a host's invite limit: %v", err)
+	}
+	perHostInvites.Invites[fmt.Sprintf("%064x", maxInvitesPerHost+1)] = invitation{HostID: hostID, CodeHash: fmt.Sprintf("%064x", maxInvitesPerHost+1)}
+	if err := checkCapacity(perHostInvites, maxRequests, maxRequestsPerHost); err != errCapacity {
+		t.Fatalf("per-host invite over limit error = %v, want capacity", err)
 	}
 
 	old := now.Add(-pairingRetention - time.Hour)
@@ -459,44 +526,78 @@ func TestDirectoryCapacityReservesRevocationAndPrunesRetainedEntries(t *testing.
 	}
 }
 
-func TestRevocationStillWorksAtOrdinaryRequestCapacity(t *testing.T) {
+func TestPerHostLimitsIsolateRequestsAndReserveRevocation(t *testing.T) {
 	now := time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC)
 	service, server := openTestService(t, filepath.Join(t.TempDir(), "directory.json"), now)
-	hostPublic, hostPrivate := testKeys(t)
+	firstHostPublic, firstHostPrivate := testKeys(t)
+	secondHostPublic, secondHostPrivate := testKeys(t)
 	clientPublic, clientPrivate := testKeys(t)
-	hostID := registerTestHost(t, server, hostPublic, hostPrivate)
+	firstHostID := registerTestHost(t, server, firstHostPublic, firstHostPrivate)
+	secondHostID := registerTestHost(t, server, secondHostPublic, secondHostPrivate)
 	code := testCode(t)
-	createTestInvitation(t, server, hostID, hostPrivate, now, code, testID(t), now.Add(4*time.Minute))
-	pairID, _ := redeemTestInvitation(t, server, hostID, hostPublic, code, clientPublic, clientPrivate)
-	hostTransition(t, server, "approve", hostID, pairID, hostPrivate)
+	createTestInvitation(t, server, firstHostID, firstHostPrivate, now, code, testID(t), now.Add(4*time.Minute))
+	pairID, _ := redeemTestInvitation(t, server, firstHostID, firstHostPublic, code, clientPublic, clientPrivate)
+	hostTransition(t, server, "approve", firstHostID, pairID, firstHostPrivate)
 
 	service.mu.Lock()
-	for i := 0; len(service.data.Requests) < maxRequests-maxPairings; i++ {
+	for i := 0; requestCountForHost(service.data, firstHostID) < maxRequestsPerHost-maxPairingsHost; i++ {
 		requestID := fmt.Sprintf("%032x", 100000+i)
 		if _, exists := service.data.Requests[requestID]; !exists {
 			service.data.Requests[requestID] = now.Add(time.Hour)
+			service.data.RequestHosts[requestID] = firstHostID
 		}
 	}
 	service.mu.Unlock()
 
+	secondRequestID := testID(t)
+	secondCode := testCode(t)
+	secondExpires := now.Add(4 * time.Minute).Unix()
+	secondSignature := ed25519.Sign(secondHostPrivate, SigningMessage("create-invitation", secondHostID, secondRequestID, secondCode, intString(secondExpires)))
+	status, response := postJSON(t, server.Client(), server.URL+"/v1/pairings", map[string]any{
+		"hostId": secondHostID, "requestId": secondRequestID, "code": secondCode,
+		"expiresAt": secondExpires, "signature": base64.RawStdEncoding.EncodeToString(secondSignature),
+	}, "")
+	if status != http.StatusCreated {
+		t.Fatalf("second host invitation at first host's request limit status = %d: %v", status, response)
+	}
+
 	requestID := testID(t)
 	inviteCode := testCode(t)
 	expiresAt := now.Add(4 * time.Minute).Unix()
-	signature := ed25519.Sign(hostPrivate, SigningMessage("create-invitation", hostID, requestID, inviteCode, intString(expiresAt)))
-	status, response := postJSON(t, server.Client(), server.URL+"/v1/pairings", map[string]any{
-		"hostId": hostID, "requestId": requestID, "code": inviteCode,
+	signature := ed25519.Sign(firstHostPrivate, SigningMessage("create-invitation", firstHostID, requestID, inviteCode, intString(expiresAt)))
+	status, response = postJSON(t, server.Client(), server.URL+"/v1/pairings", map[string]any{
+		"hostId": firstHostID, "requestId": requestID, "code": inviteCode,
 		"expiresAt": expiresAt, "signature": base64.RawStdEncoding.EncodeToString(signature),
 	}, "")
 	if status != http.StatusServiceUnavailable {
-		t.Fatalf("ordinary write at request capacity status = %d, want 503: %v", status, response)
+		t.Fatalf("first host write at its request limit status = %d, want 503: %v", status, response)
 	}
 
-	hostTransition(t, server, "revoke", hostID, pairID, hostPrivate)
+	hostTransition(t, server, "revoke", firstHostID, pairID, firstHostPrivate)
 	service.mu.Lock()
 	defer service.mu.Unlock()
 	if service.data.Pairings[pairID].State != "revoked" {
-		t.Fatal("reserved request capacity did not allow revocation")
+		t.Fatal("per-host reserved request capacity did not allow revocation")
 	}
+	secondHostInvites := 0
+	for _, invite := range service.data.Invites {
+		if invite.HostID == secondHostID {
+			secondHostInvites++
+		}
+	}
+	if secondHostInvites != 1 {
+		t.Fatalf("second host invitation was not preserved, found %d", secondHostInvites)
+	}
+}
+
+func requestCountForHost(d state, hostID string) int {
+	count := 0
+	for _, owner := range d.RequestHosts {
+		if owner == hostID {
+			count++
+		}
+	}
+	return count
 }
 
 func TestPresenceTransitionsToOfflineAfterStaleHeartbeat(t *testing.T) {
