@@ -12,6 +12,10 @@ import (
 const MinBitrate = 500_000
 const MaxBitrate = 20_000_000
 const MaxClipboardText = 8 * 1024
+const MinResizeWidth = 320
+const MinResizeHeight = 180
+const MaxResizeWidth = 3840
+const MaxResizeHeight = 2160
 
 // Input uses pointers so missing required values cannot silently become coordinates (0,0).
 type Input struct {
@@ -24,6 +28,8 @@ type Input struct {
 	DX           *float64 `json:"dx,omitempty"`
 	DY           *float64 `json:"dy,omitempty"`
 	Bitrate      *int     `json:"bitrate,omitempty"`
+	Width        *int     `json:"width,omitempty"`
+	Height       *int     `json:"height,omitempty"`
 	ID           *float64 `json:"id,omitempty"`
 	RTPTimeStamp *uint32  `json:"rtpTimestamp,omitempty"`
 	Text         string   `json:"text,omitempty"`
@@ -74,6 +80,11 @@ func ParseInput(data []byte) (Input, error) {
 		}
 	case "frame-presented":
 		if in.RTPTimeStamp == nil {
+			return Input{}, bad
+		}
+	case "resize":
+		if in.Width == nil || *in.Width < MinResizeWidth || *in.Width > MaxResizeWidth ||
+			in.Height == nil || *in.Height < MinResizeHeight || *in.Height > MaxResizeHeight {
 			return Input{}, bad
 		}
 	case "clipboard-get":

@@ -253,37 +253,40 @@ async function selectedCandidate(page) {
 
 try {
   await mkdir(artifacts, { recursive: true });
-  const fixture = join(temp, "pattern.h264");
-  execFileSync("ffmpeg", [
-    "-hide_banner",
-    "-loglevel",
-    "error",
-    "-f",
-    "lavfi",
-    "-i",
-    "testsrc2=size=640x360:rate=30",
-    "-t",
-    "3",
-    "-an",
-    "-c:v",
-    "libx264",
-    "-profile:v",
-    "baseline",
-    "-level",
-    "3.1",
-    "-pix_fmt",
-    "yuv420p",
-    "-preset",
-    "ultrafast",
-    "-tune",
-    "zerolatency",
-    "-x264-params",
-    "aud=1:repeat-headers=1:keyint=30:scenecut=0",
-    "-f",
-    "h264",
-    fixture,
-  ]);
-  const frames = accessUnits(await readFile(fixture));
+  const framesBySize = new Map();
+  for (const [name, size] of [["small", "640x360"], ["large", "1280x720"]]) {
+    const fixture = join(temp, `pattern-${name}.h264`);
+    execFileSync("ffmpeg", [
+      "-hide_banner",
+      "-loglevel",
+      "error",
+      "-f",
+      "lavfi",
+      "-i",
+      `testsrc2=size=${size}:rate=30`,
+      "-t",
+      "3",
+      "-an",
+      "-c:v",
+      "libx264",
+      "-profile:v",
+      "baseline",
+      "-level",
+      "3.1",
+      "-pix_fmt",
+      "yuv420p",
+      "-preset",
+      "ultrafast",
+      "-tune",
+      "zerolatency",
+      "-x264-params",
+      "aud=1:repeat-headers=1:keyint=30:scenecut=0",
+      "-f",
+      "h264",
+      fixture,
+    ]);
+    framesBySize.set(name, accessUnits(await readFile(fixture)));
+  }
   const port = await unusedPort();
   const base = `http://127.0.0.1:${port}`;
   const hostKey = randomBytes(32).toString("hex");
@@ -323,6 +326,8 @@ try {
     AERODESK_FORCE_RELAY: forceTURN ? "1" : "0",
   });
   const events = hostEvents;
+  const resizeRequests = [];
+  let activeFrameSet = "small";
   let partial = "";
   host.stdout.on("data", (chunk) => {
     partial += chunk;
@@ -330,7 +335,16 @@ try {
     partial = lines.pop();
     for (const line of lines) {
       try {
-        events.push({ ...JSON.parse(line), observedAt: Date.now() });
+        const event = { ...JSON.parse(line), observedAt: Date.now() };
+        events.push(event);
+        if (event.type === "resize") {
+          resizeRequests.push(event);
+          const nextFrameSet = event.width >= 800 ? "large" : "small";
+          if (nextFrameSet !== activeFrameSet) {
+            activeFrameSet = nextFrameSet;
+            frame = 0;
+          }
+        }
       } catch {
         throw new Error("Non-JSON engine stdout");
       }
@@ -345,6 +359,7 @@ try {
   let writePending = false;
   frameTimer = setInterval(() => {
     if (writePending || host.stdin.destroyed) return;
+    const frames = framesBySize.get(activeFrameSet);
     const sample = frames[frame++ % frames.length];
     const packet = Buffer.alloc(33 + sample.length);
     packet.writeUInt32BE(29 + sample.length, 0);
@@ -600,6 +615,42 @@ try {
     "viewer must start view-only",
   );
   await page.locator("#control-toggle").check();
+  let resizeIndex = resizeRequests.length;
+  await page.setViewportSize({ width: 600, height: 900 });
+  await until(
+    () => resizeRequests.slice(resizeIndex).some((event) => event.width < 800),
+    "viewer sends a bounded resize request after the stage shrinks",
+  );
+  await page.waitForFunction(() => {
+    const video = document.querySelector("#remote-video");
+    return video.videoWidth === 640 && video.videoHeight === 360;
+  });
+  resizeIndex = resizeRequests.length;
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await until(
+    () => resizeRequests.slice(resizeIndex).some((event) => event.width >= 800),
+    "viewer sends a larger resize request after the stage grows",
+  );
+  await page.waitForFunction(() => {
+    const video = document.querySelector("#remote-video");
+    return video.videoWidth === 1280 && video.videoHeight === 720;
+  });
+  const mappedPoint = await video.evaluate((video) => {
+    const rect = video.getBoundingClientRect();
+    const scale = Math.min(rect.width / video.videoWidth, rect.height / video.videoHeight);
+    const width = video.videoWidth * scale;
+    const height = video.videoHeight * scale;
+    return {
+      x: rect.left + (rect.width - width) / 2 + width * 0.25,
+      y: rect.top + (rect.height - height) / 2 + height * 0.65,
+    };
+  });
+  await page.mouse.move(mappedPoint.x, mappedPoint.y);
+  await until(
+    () => events.some((event) => event.type === "pointer" && event.action === "move" &&
+      Math.abs(event.x - 0.25) < 0.03 && Math.abs(event.y - 0.65) < 0.03),
+    "pointer mapping follows the new decoded video size",
+  );
   await page.locator("#session-options > summary").click();
   const clipboardText = "virtual clipboard 가\nline two";
   await page.evaluate((text) => {
@@ -707,7 +758,7 @@ try {
     height: video.videoHeight,
     frames: video.getVideoPlaybackQuality().totalVideoFrames,
   }));
-  assert.equal(decoded.width, 640);
+  assert.deepEqual({ width: decoded.width, height: decoded.height }, { width: 1280, height: 720 });
   assert.ok(decoded.frames > 10);
   const correlatedFrames = await page.evaluate(() =>
     window.__aerodeskDiagnostics().events.filter(
@@ -1160,6 +1211,7 @@ try {
           "oversized host clipboard command rejected before browser delivery",
           "clipboard actions disabled after disconnect",
           "keyboard/pointer/wheel",
+          "viewer resize switches synthetic H.264 geometry and pointer mapping",
           "release on blur",
           "disconnect/reconnect",
           "automatic recovery after viewer signaling socket closes",

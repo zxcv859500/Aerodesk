@@ -68,6 +68,7 @@ func TestControlInputValidation(t *testing.T) {
 		`{"type":"pointer","action":"move","x":0.5,"y":0.5,"button":0,"telemetryId":42}`,
 		`{"type":"release"}`, `{"type":"quality","bitrate":500000}`, `{"type":"ping","id":0}`,
 		`{"type":"clipboard-get"}`, `{"type":"clipboard-set","text":"hello"}`,
+		`{"type":"resize","width":320,"height":180}`, `{"type":"resize","width":3840,"height":2160}`,
 	}
 	for _, s := range valid {
 		if _, err := ParseInput([]byte(s)); err != nil {
@@ -86,6 +87,9 @@ func TestControlInputValidation(t *testing.T) {
 		`{"type":"ping","id":1e99}`, `{"type":"release","command":"anything"}`, `{"type":"release"}{}`,
 		`{"type":"clipboard-set","text":""}`,
 		`{"type":"key","action":"down","code":"KeyA","telemetryId":0}`,
+		`{"type":"resize"}`, `{"type":"resize","width":319,"height":180}`,
+		`{"type":"resize","width":320,"height":179}`, `{"type":"resize","width":3841,"height":2160}`,
+		`{"type":"resize","width":320,"height":2161}`, `{"type":"resize","width":320.5,"height":180}`,
 	}
 	for _, s := range invalid {
 		if _, err := ParseInput([]byte(s)); err == nil {

@@ -36,6 +36,7 @@ final class HostModel: ObservableObject {
     private var lastFrameTimingSummaryNs = DispatchTime.now().uptimeNanoseconds
     private var engine: EngineBridge?
     private var capture: ScreenCapture?
+    private var pendingViewerResolution: (width: Int, height: Int)?
     private var captureRecoveryTask: Task<Void, Never>?
     private var sleepAssertion: IOPMAssertionID?
     private var generation = UUID()
@@ -128,6 +129,7 @@ final class HostModel: ObservableObject {
                 return
             }
             isSharing = true
+            applyPendingViewerResolution()
             viewerLink = link
             linkCopied = false
             refreshPermissions()
@@ -146,6 +148,7 @@ final class HostModel: ObservableObject {
         generation = stoppedGeneration
         captureRecoveryTask?.cancel()
         captureRecoveryTask = nil
+        pendingViewerResolution = nil
         isBusy = true
         defer {
             isStopping = false
@@ -248,6 +251,13 @@ final class HostModel: ObservableObject {
                 await self.stop()
             }
         }
+        capture.onResolutionFailure = { [weak self, weak capture] message in
+            Task { @MainActor in
+                guard let self, let capture, self.capture === capture,
+                      self.generation == expectedGeneration else { return }
+                self.errorMessage = message
+            }
+        }
         capture.onStreamFailure = { [weak self, weak capture] message in
             Task { @MainActor in
                 guard let self, let capture, self.capture === capture,
@@ -257,6 +267,13 @@ final class HostModel: ObservableObject {
         }
         engine.onKeyframeNeeded = { [weak capture] in capture?.requestKeyframe() }
         return capture
+    }
+
+    private func applyPendingViewerResolution() {
+        guard isSharing, isConnected, let capture, capture.isRunning,
+              let requested = pendingViewerResolution else { return }
+        pendingViewerResolution = nil
+        capture.requestResolution(width: requested.width, height: requested.height)
     }
 
     private func recoverCapture(after message: String, generation expectedGeneration: UUID) {
@@ -318,6 +335,7 @@ final class HostModel: ObservableObject {
                 }
                 errorMessage = nil
                 status = isConnected ? "원격 사용자 연결됨" : "접속 대기 중"
+                applyPendingViewerResolution()
                 return
             } catch {
                 if Task.isCancelled { return }
@@ -343,6 +361,8 @@ final class HostModel: ObservableObject {
             case "ready":
                 status = "접속 대기 중"
                 isConnected = false
+                pendingViewerResolution = nil
+                capture?.cancelPendingResolution()
                 allowControl = false
                 input.releaseAll()
             case "connected":
@@ -352,11 +372,15 @@ final class HostModel: ObservableObject {
             case "disconnected":
                 status = "접속 대기 중 · 연결 종료됨"
                 isConnected = false
+                pendingViewerResolution = nil
+                capture?.cancelPendingResolution()
                 allowControl = false
                 input.releaseAll()
             case "error":
                 status = "연결 오류"
                 isConnected = false
+                pendingViewerResolution = nil
+                capture?.cancelPendingResolution()
                 allowControl = false
                 input.releaseAll()
                 errorMessage = event["message"] as? String ?? "중계 서버 연결 상태를 확인하세요."
@@ -367,6 +391,15 @@ final class HostModel: ObservableObject {
             if let bps = event["bps"] as? Int, (500_000...20_000_000).contains(bps) {
                 targetBitrate = bps
                 capture?.updateBitrate(bps)
+            }
+        case "resize":
+            guard isConnected,
+                  let width = event["width"] as? Int,
+                  let height = event["height"] as? Int else { return }
+            if isSharing, let capture, capture.isRunning {
+                capture.requestResolution(width: width, height: height)
+            } else {
+                pendingViewerResolution = (width, height)
             }
         case "release": input.releaseAll()
         case "frame-sent": recordFrameTiming(event)

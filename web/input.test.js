@@ -4,6 +4,28 @@ import { readFileSync } from 'node:fs';
 import { calculateMetrics, isSupportedKeyCode, keyReleaseEvent, mapPointer, normalizeWheel, parseSessionLink, validateClipboardText, validateSession } from './input.js';
 import { recoveryDecision, shouldRetryRelayError } from './recovery.js';
 import { createTelemetry, setBoundedMapEntry, summarizeTelemetry } from './telemetry.js';
+import { MAX_RESOLUTION_HEIGHT, MAX_RESOLUTION_WIDTH, MIN_RESOLUTION_HEIGHT, MIN_RESOLUTION_WIDTH, resolutionRequest } from './resolution.js';
+
+test('resolution requests use backing pixels and stay inside protocol bounds', () => {
+  assert.deepEqual(resolutionRequest(640, 360, 2), { width: 1280, height: 720 });
+  assert.deepEqual(resolutionRequest(6000, 3000, 1), { width: 3840, height: 1920 });
+  assert.deepEqual(resolutionRequest(100, 100, 1), { width: 320, height: 180 });
+  assert.equal(resolutionRequest(0, 100), null);
+  assert.equal(resolutionRequest(100, 100, Infinity), null);
+});
+
+test('viewer resize bounds match the host protocol', () => {
+  const protocol = readFileSync(new URL('../internal/protocol/input.go', import.meta.url), 'utf8');
+  for (const [name, expected] of [
+    ['MinResizeWidth', MIN_RESOLUTION_WIDTH],
+    ['MinResizeHeight', MIN_RESOLUTION_HEIGHT],
+    ['MaxResizeWidth', MAX_RESOLUTION_WIDTH],
+    ['MaxResizeHeight', MAX_RESOLUTION_HEIGHT],
+  ]) {
+    const value = protocol.match(new RegExp(`const ${name} = ([0-9_]+)`))?.[1];
+    assert.equal(Number(value?.replaceAll('_', '')), expected, name);
+  }
+});
 
 test('supports only keys understood by both host protocol and native Mac input', () => {
   const protocol = readFileSync(new URL('../internal/protocol/input.go', import.meta.url), 'utf8');
