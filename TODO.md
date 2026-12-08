@@ -991,6 +991,16 @@ AD-001의 Mac 전용 동작과 AD-013의 외부 실측은 실제 기기·외부 
   - 제외: Windows UI, PC 목록·pairing 흐름, session transport, macOS·Linux credential store,
     Windows profile 이동·backup 및 두 실기기 간 연결은 이 작업에서 검증하지 않습니다.
 
+- [ ] **AD-032 · macOS Keychain client identity의 별도 프로세스 지속성 검증 — 진행 중**
+  - 선행: AD-030 Keychain adapter 구현.
+  - 범위: 격리된 Keychain service/account에 한 프로세스가 identity를 생성하고 종료한 뒤,
+    새 프로세스가 같은 item에서 Ed25519 공개키와 `deviceID`를 다시 파생하는지 hosted macOS
+    runner에서 검사합니다. seed나 서명 키 원문은 테스트 출력에 쓰지 않습니다.
+  - 완료 기준: 프로세스 간 재조회가 성공하고 첫 실행·재실행의 `deviceID`가 일치하며,
+    테스트 item 삭제와 기존 Keychain 테스트·macOS 앱 빌드가 통과합니다.
+  - 제외: 앱 UI와 identity store의 앱 연결, 실제 PC pairing/session, Keychain 백업/복구,
+    hardware-backed 저장, Mac 실기기 검증은 이 작업에서 다루지 않습니다.
+
 ## 선택 항목 — 우선순위·범위 미확정
 
 - [ ] **AD-020 · 텍스트 클립보드 양방향 전달 — 외부 환경 필요**
