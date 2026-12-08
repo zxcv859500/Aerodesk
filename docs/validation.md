@@ -262,8 +262,7 @@ per-host quota 적용 전 head `36fd73553f4cd5cce35d12e3b79434d763a71fe8`의 Act
 [47975538643](https://github.com/zxcv859500/Aerodesk/actions/runs/47975538643)과 per-host quota
 head `912f8cdbbc115cf5451943f25de3cd7ef8576370`의 run
 [47979181716](https://github.com/zxcv859500/Aerodesk/actions/runs/47979181716)은 Linux·Windows·macOS
-job 모두 성공했습니다. 각 run은 해당 head의 OS별 파일 교체 경로를 실행했습니다. 두 run은 현재
-진행 중인 레거시 상태 마이그레이션 수정을 포함하지 않으며, 새 head에는 별도 CI가 필요합니다.
+job 모두 성공했습니다. 각 run은 해당 head의 OS별 파일 교체 경로를 실행했습니다.
 
 3차 리뷰에서 발견된 레거시 상태 문제를 보완했습니다. host별 승인 pairing 상한보다 많은
 구버전 JSON을 열고 유효한 host signature로 pairing을 취소한 뒤, 저장 파일을 다시 열어
@@ -271,8 +270,12 @@ job 모두 성공했습니다. 각 run은 해당 head의 OS별 파일 교체 경
 일반 host quota에 공용 사용량으로 계산하며, 취소 reserve 계산에서는 제외하는 경계를 테스트합니다.
 Docker Go 1.27에서 `go test -race ./...`, `go vet ./...`, `go test -race -count=20
 ./internal/directory`가 통과했습니다. Windows amd64와 macOS arm64 directory 테스트 바이너리도
-Linux에서 교차 컴파일했습니다. 이 결과는 현재 수정 중인 로컬 변경에 해당하며, 새 head의
-GitHub Actions와 독립 재리뷰는 아직 실행 전입니다.
+Linux에서 교차 컴파일했습니다. 이 결과는 PR #82 head
+`01adb7c4070e8c8194f0b4a1206cc6b9417b72ac`의 로컬 변경에 해당합니다. 같은 head의 Actions run
+[47982443646](https://github.com/zxcv859500/Aerodesk/actions/runs/47982443646)은 Linux·Windows·macOS
+job 모두 성공했습니다. 이 head의 독립 재리뷰는 코드 문제 없이 문서의 Actions 대기 표기만
+지적했습니다([리뷰 기록](https://github.com/zxcv859500/Aerodesk/pull/82#issuecomment-7505397246)).
+현재 수정에서 완료 상태를 반영했으며, 이 문서 변경의 최신 head 재리뷰는 이어서 진행합니다.
 
 이는 단일 relay 프로세스의 Go API·파일 저장 가상 검증입니다. native UI, macOS Keychain,
 Windows CNG/자격 증명 저장소, 두 실제 장치 간 pairing, 세션 signaling에 pair 권한 연결,
