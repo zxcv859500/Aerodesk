@@ -687,9 +687,36 @@ final class DirectoryClientTests: XCTestCase {
         }
 
         let client = try makeClient(identity: identity)
+        let mismatchedHostID = (hostID.first == "0" ? "1" : "0") + String(hostID.dropFirst())
+        do {
+            _ = try await client.requestSession(
+                pairID: pairID,
+                expectedHostID: mismatchedHostID,
+                expectedHostPublicKey: hostPublicKey
+            )
+            XCTFail("A pairing redirected to a different host ID must be rejected before requesting a session")
+        } catch DirectoryClientError.invalidArgument {
+        }
+        var mismatchedHostKeyBytes = Array(hostPublicKey)
+        mismatchedHostKeyBytes[0] ^= 1
+        do {
+            _ = try await client.requestSession(
+                pairID: pairID,
+                expectedHostID: hostID,
+                expectedHostPublicKey: Data(mismatchedHostKeyBytes)
+            )
+            XCTFail("A pairing redirected to a different host key must be rejected before requesting a session")
+        } catch DirectoryClientError.invalidArgument {
+        }
+        XCTAssertFalse(checkedChallenge, "The client must verify the saved host before creating a session request")
+
         let pending: DirectoryViewerSession
         do {
-            pending = try await client.requestSession(pairID: pairID)
+            pending = try await client.requestSession(
+                pairID: pairID,
+                expectedHostID: hostID,
+                expectedHostPublicKey: hostPublicKey
+            )
             XCTFail("A lost accepted-session response must preserve an uncertain session handle")
         } catch let DirectoryClientError.sessionRequestOutcomeUnknown(uncertain) {
             pending = uncertain

@@ -8,6 +8,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"io"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -263,17 +264,58 @@ func TestRunPreservesRelayAndInputErrorsButHonorsParentCancellation(t *testing.T
 	})
 
 	t.Run("invalid input", func(t *testing.T) {
+		ready := make(chan struct{})
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			connection, err := (&websocket.Upgrader{CheckOrigin: func(*http.Request) bool { return true }}).Upgrade(w, r, nil)
+			if err != nil {
+				return
+			}
+			defer connection.Close()
+			var joined signalMessage
+			if connection.ReadJSON(&joined) != nil || joined.Type != "session" {
+				return
+			}
+			if connection.WriteJSON(signalMessage{Type: "ready"}) != nil {
+				return
+			}
+			close(ready)
+			for {
+				if _, _, err := connection.ReadMessage(); err != nil {
+					return
+				}
+			}
+		}))
+		defer server.Close()
+		config.RelayURL = "ws" + strings.TrimPrefix(server.URL, "http") + "/ws"
+		reader, writer := io.Pipe()
+		defer reader.Close()
+		defer writer.Close()
+		engine, err := New(config, reader, io.Discard)
+		if err != nil {
+			t.Fatal(err)
+		}
+		runDone := make(chan error, 1)
+		go func() { runDone <- engine.Run(context.Background()) }()
+		select {
+		case <-ready:
+		case <-time.After(5 * time.Second):
+			t.Fatal("viewer did not establish signaling before invalid input")
+		}
 		payload := []byte(`{"type":"invalid"}`)
 		packet := make([]byte, 5+len(payload))
 		binary.BigEndian.PutUint32(packet[:4], uint32(len(payload)+1))
 		packet[4] = 2
 		copy(packet[5:], payload)
-		engine, err := New(config, bytes.NewReader(packet), io.Discard)
-		if err != nil {
-			t.Fatal(err)
+		if _, err := writer.Write(packet); err != nil {
+			t.Fatalf("write invalid input: %v", err)
 		}
-		if err := engine.Run(context.Background()); err == nil {
-			t.Fatal("Run() returned nil for invalid native input")
+		select {
+		case err := <-runDone:
+			if err == nil || err.Error() != "invalid control event" {
+				t.Fatalf("Run() error = %v, want invalid control event", err)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("viewer did not stop after invalid native input")
 		}
 	})
 

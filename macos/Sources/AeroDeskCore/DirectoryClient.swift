@@ -464,10 +464,20 @@ public struct DirectoryClient {
     }
 
     /// Creates the client challenge and signed request for one approved pairing.
-    public func requestSession(pairID: String) async throws -> DirectoryViewerSession {
-        guard Self.validHex(pairID, byteCount: 16) else { throw DirectoryClientError.invalidArgument }
+    public func requestSession(
+        pairID: String,
+        expectedHostID: String,
+        expectedHostPublicKey: Data
+    ) async throws -> DirectoryViewerSession {
+        guard Self.validHex(pairID, byteCount: 16), Self.validHex(expectedHostID, byteCount: 32),
+              expectedHostPublicKey.count == 32 else {
+            throw DirectoryClientError.invalidArgument
+        }
         let pairing = try await pairingStatus(pairID: pairID)
-        guard pairing.state == "approved" else { throw DirectoryClientError.invalidArgument }
+        guard pairing.state == "approved", pairing.hostID == expectedHostID,
+              pairing.hostPublicKey == expectedHostPublicKey else {
+            throw DirectoryClientError.invalidArgument
+        }
 
         let clientNonce = try randomHex(byteCount: 32)
         let issuedAt = Int64(Date().timeIntervalSince1970)

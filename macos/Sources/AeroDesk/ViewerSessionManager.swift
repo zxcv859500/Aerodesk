@@ -74,7 +74,11 @@ final class ViewerSessionManager: ObservableObject {
                 requested = try await requestOperation(host)
             } else {
                 let client = try makeClient(for: host)
-                requested = try await client.requestSession(pairID: host.pairID)
+                requested = try await client.requestSession(
+                    pairID: host.pairID,
+                    expectedHostID: host.hostID,
+                    expectedHostPublicKey: host.hostPublicKey
+                )
             }
             guard requested.pairID == host.pairID, requested.hostID == host.hostID,
                   requested.state == "pending" else {

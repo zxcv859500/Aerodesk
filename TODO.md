@@ -1374,6 +1374,13 @@ AD-001의 Mac 전용 동작과 AD-013의 외부 실측은 실제 기기·외부 
     복구하도록 했습니다. sequence gap·timestamp reset·sequence wrap·50ms duration과 오류/
     취소 회귀를 추가했습니다. Docker Go 전체·race 테스트, vet, Windows amd64 교차 빌드와
     `git diff --check`가 통과했습니다. Swift/CoreMedia/macOS UI 시험은 여전히 Mac에서 실행해야 합니다.
+    후속 독립 리뷰에서는 pairing 응답이 저장된 host ID나 공개키와 다를 때 세션 challenge를
+    만들기 전에 거부해야 한다는 P2를 발견했습니다. 선택한 `PairedHost`의 ID·공개키를 요청
+    경계까지 전달해 비교하고, 둘 중 하나라도 바뀐 pairing은 `/sessions/challenge`에 도달하지
+    않는 Core 테스트를 추가했습니다. 추가 리뷰에서 지적된 malformed input 시험이 relay 접속
+    실패를 잘못 통과로 볼 수 있던 점도 고쳤습니다. 이제 loopback WebSocket relay가 `ready`를
+    응답한 뒤 잘못된 입력을 보내고 정확한 `invalid control event` 오류를 확인합니다. 두 수정 뒤
+    Docker Go 전체·race 테스트, vet, Windows amd64 교차 빌드와 `git diff --check`가 통과했습니다.
   - Mac 검증 대기: Linux runner에는 Swift/macOS SDK가 없어 Swift API/CoreMedia/UI 시험과 앱 빌드를
     실행하지 않았습니다. 이 브랜치가 push되면 이 채팅의 Mac에서 아래 순서로 빌드·시험하고 결과를
     회신해야 합니다: `./scripts/build-macos.sh`; `swift test --package-path macos --filter AeroDeskCoreTests`;

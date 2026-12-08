@@ -8,6 +8,18 @@ GitHub Actions 저장공간을 사용할 수 없는 경우에는 저장소의
 
 ## 실행한 검증
 
+### AD-034 macOS paired-session viewer 후속 가상 검증 (2026-12-08)
+
+독립 리뷰에서 나온 pairing host ID/공개키 불일치와 malformed viewer input 오류 검증 문제를
+수정한 뒤, Cloud Linux의 Docker Go 1.27 runner에서 `go test -count=1 ./...`,
+`go test -race -count=1 ./...`, `go vet ./...`,
+`GOOS=windows GOARCH=amd64 go build -buildvcs=false ./...` 및 `git diff --check`가 통과했습니다.
+Core 테스트에는 저장된 host ID나 공개키와 다른 pairing을 `/sessions/challenge` 전에 거부하는
+검증을 추가했습니다. Viewer 회귀 시험은 loopback WebSocket relay가 `ready`를 보낸 뒤 malformed
+input을 전달해 `invalid control event`를 정확히 확인합니다. Windows 교차 빌드는 공통 Go 코드를
+검사하며 Windows 앱을 빌드하지 않습니다. 이 실행은 로컬 Docker 결과이며 GitHub status check가
+아닙니다. Swift/macOS 빌드와 Core/UI 테스트는 Linux에서 실행할 수 없어 Mac 검증으로 남아 있습니다.
+
 초기 구현 작업에서 다음 항목을 실행해 통과했습니다.
 
 - Go 1.27: `go test -race ./...`, `go vet ./...`.

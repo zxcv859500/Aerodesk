@@ -280,6 +280,9 @@ Both paths enforce the 8 KiB UTF-8 limit.
 If the directory accepts a session request but its response is lost, the client retains the challenge's
 session ID and polls signed status. A missing or expired session clears the uncertain request so the user
 can retry or cancel without stranding a hidden pending session.
+Before creating a challenge, the client also compares the directory pairing's host ID and public key
+with the selected Keychain-backed `PairedHost`; a pairing that has changed identity is rejected before
+it can create a session at an unexpected host.
 
 Linux/Docker verification passed `go test -count=1 ./...`, `go test -race -count=1 ./...`,
 `go vet ./...`, and a Windows/amd64 Go cross-build. The viewer sidecar also completed a loopback
