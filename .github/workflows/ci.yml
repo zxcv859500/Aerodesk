@@ -2,6 +2,7 @@ name: Build and test
 
 on:
   push:
+    branches: [main]
   pull_request:
   workflow_dispatch:
 
@@ -20,7 +21,7 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: '1.27.x'
-          cache: true
+          cache: false
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -28,7 +29,9 @@ jobs:
       - run: go test -race ./...
       - run: npm --prefix web test
       - run: npm ci
-      - run: npx playwright install --with-deps chromium
+      - name: Install Chromium and browser dependencies
+        timeout-minutes: 10
+        run: npx playwright install --with-deps chromium
       - run: sudo apt-get update && sudo apt-get install -y ffmpeg
       - run: go build -o build/aerodesk-engine ./cmd/aerodesk-engine
       - run: go build -o build/aerodesk-client ./cmd/aerodesk-client
@@ -47,13 +50,13 @@ jobs:
           AERODESK_TEST_TURN_TLS_PORT: '443'
 
   macos-build:
-    runs-on: macos-15
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
           go-version: '1.27.x'
-          cache: true
+          cache: false
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -61,15 +64,75 @@ jobs:
       - run: go test ./...
       - run: npm --prefix web test
       - run: npm ci
-      - run: npx playwright install chromium
+      - name: Install Chromium
+        timeout-minutes: 10
+        run: npx playwright install chromium
       - run: brew install ffmpeg
       - name: Report macOS toolchain and SDK
         run: |
           xcodebuild -version || true
           swift --version
           xcrun --sdk macosx --show-sdk-path
-      - name: Test native client identity Keychain storage
-        run: swift test --package-path macos
+      - name: Test native identity and session contracts
+        id: swift-tests
+        timeout-minutes: 3
+        run: swift test --package-path macos --filter AeroDeskCoreTests
+      - name: Report macOS test crash details
+        if: failure() && steps.swift-tests.outcome == 'failure'
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import glob
+          import json
+          import os
+          import time
+
+          candidates = sorted(
+              glob.glob(os.path.expanduser("~/Library/Logs/DiagnosticReports/*.ips")),
+              key=os.path.getmtime,
+          )
+          reports = [
+              path for path in candidates
+              if time.time() - os.path.getmtime(path) < 15 * 60
+          ][-5:]
+          if not reports:
+              print("No recent .ips crash reports were found.")
+          for path in reports:
+              print(f"--- {path} ---")
+              contents = ""
+              try:
+                  with open(path, encoding="utf-8") as report_file:
+                      contents = report_file.read()
+                  decoder = json.JSONDecoder()
+                  objects = []
+                  offset = 0
+                  while offset < len(contents):
+                      while offset < len(contents) and contents[offset].isspace():
+                          offset += 1
+                      if offset == len(contents):
+                          break
+                      report, offset = decoder.raw_decode(contents, offset)
+                      objects.append(report)
+                  if not objects:
+                      raise ValueError("no JSON objects in crash report")
+                  report = objects[-1]
+                  faulting_thread = report.get("faultingThread")
+                  threads = report.get("threads", [])
+                  relevant_threads = [
+                      thread for thread in threads
+                      if thread.get("triggered") or thread.get("id") == faulting_thread
+                  ] or threads[:3]
+                  print(json.dumps({
+                      "procName": report.get("procName"),
+                      "exception": report.get("exception"),
+                      "termination": report.get("termination"),
+                      "faultingThread": faulting_thread,
+                      "threads": relevant_threads,
+                  }, indent=2)[:30000])
+              except Exception as error:
+                  print(f"Could not parse crash report: {error}")
+                  print(contents[:10000])
+          PY
       - name: Build Apple Silicon app
         run: ./scripts/build-macos.sh
       - run: go build -o build/aerodesk-engine ./cmd/aerodesk-engine
@@ -82,12 +145,16 @@ jobs:
         env:
           E2E_TURN: '1'
       - name: Archive local-development app
+        if: github.event_name == 'workflow_dispatch'
         run: ditto -c -k --sequesterRsrc --keepParent dist/AeroDesk.app dist/AeroDesk-macos-arm64.zip
       - uses: actions/upload-artifact@v4
+        if: github.event_name == 'workflow_dispatch'
         with:
           name: AeroDesk-macos-arm64-development
           path: dist/AeroDesk-macos-arm64.zip
+          retention-days: 1
       - name: Capture native host UI when a desktop is available
+        if: github.event_name == 'workflow_dispatch'
         continue-on-error: true
         timeout-minutes: 1
         run: |
@@ -95,12 +162,13 @@ jobs:
           sleep 3
           screencapture -x dist/host-ui.png
       - name: Upload optional native UI screenshot
-        if: always()
+        if: always() && github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@v4
         with:
           name: AeroDesk-native-ui
           path: dist/host-ui.png
           if-no-files-found: ignore
+          retention-days: 1
       # Compilation does not test ScreenCaptureKit, TCC permissions, hardware
       # VideoToolbox encoding, CGEvent delivery, or end-to-end desktop latency.
 
@@ -111,7 +179,7 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: '1.27.x'
-          cache: true
+          cache: false
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -119,7 +187,9 @@ jobs:
       - run: go test -race ./...
       - run: npm --prefix web test
       - run: npm ci
-      - run: npx playwright install chromium
+      - name: Install Chromium
+        timeout-minutes: 10
+        run: npx playwright install chromium
       - name: Install ffmpeg
         shell: pwsh
         run: choco install ffmpeg -y --no-progress

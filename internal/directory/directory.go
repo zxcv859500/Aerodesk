@@ -106,11 +106,16 @@ type redeemResponse struct {
 // need multiple relay replicas must replace this file store with a shared
 // transactional store before scaling out.
 type Service struct {
-	mu          sync.Mutex
-	path        string
-	hostKeyHash [sha256.Size]byte
-	data        state
-	now         func() time.Time
+	mu                  sync.Mutex
+	path                string
+	hostKeyHash         [sha256.Size]byte
+	data                state
+	now                 func() time.Time
+	sessionKey          ed25519.PrivateKey
+	sessionChallenges   map[string]sessionChallenge
+	sessions            map[string]*sessionRecord
+	seenSessionRequests map[string]time.Time
+	sessionInvalidator  func(string)
 }
 
 // Open loads or initializes a directory file. The file contains public keys,
@@ -122,7 +127,15 @@ func Open(path, hostKey string) (*Service, error) {
 	if path == "" {
 		return nil, errors.New("directory path is required")
 	}
-	s := &Service{path: path, hostKeyHash: sha256.Sum256([]byte(hostKey)), now: time.Now}
+	sessionKey, err := loadSessionSigningKey(path + ".session-key")
+	if err != nil {
+		return nil, fmt.Errorf("load session signing key: %w", err)
+	}
+	s := &Service{
+		path: path, hostKeyHash: sha256.Sum256([]byte(hostKey)), now: time.Now,
+		sessionKey: sessionKey, sessionChallenges: make(map[string]sessionChallenge),
+		sessions: make(map[string]*sessionRecord), seenSessionRequests: make(map[string]time.Time),
+	}
 	s.data = emptyState()
 	if err := s.load(); err != nil {
 		return nil, err
@@ -185,6 +198,12 @@ func decodeSignature(value string) ([]byte, error) {
 func (s *Service) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
+	if r.URL.Path == "/v1/session-key" && r.Method == http.MethodGet {
+		writeJSON(w, http.StatusOK, map[string]string{
+			"publicKey": base64.RawStdEncoding.EncodeToString(s.sessionKey.Public().(ed25519.PublicKey)),
+		})
+		return
+	}
 	if r.Method != http.MethodPost {
 		writeError(w, http.StatusMethodNotAllowed, errInvalid)
 		return
@@ -211,6 +230,20 @@ func (s *Service) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		s.listDevices(w, r)
 	case "/v1/presence":
 		s.heartbeat(w, r)
+	case "/v1/sessions/challenge":
+		s.createSessionChallenge(w, r)
+	case "/v1/sessions/request":
+		s.requestSession(w, r)
+	case "/v1/sessions/pending":
+		s.pendingSessions(w, r)
+	case "/v1/sessions/active":
+		s.activeHostSessions(w, r)
+	case "/v1/sessions/decision":
+		s.decideSession(w, r)
+	case "/v1/sessions/status":
+		s.sessionStatus(w, r)
+	case "/v1/sessions/end":
+		s.endSession(w, r)
 	default:
 		writeError(w, http.StatusNotFound, errNotFound)
 	}
@@ -523,6 +556,9 @@ func (s *Service) transitionPairing(w http.ResponseWriter, r *http.Request, acti
 	if err != nil {
 		writeServiceError(w, err)
 		return
+	}
+	if next == "revoked" {
+		s.invalidatePairingSessions(req.PairID)
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"pairId": req.PairID, "state": next})
 }

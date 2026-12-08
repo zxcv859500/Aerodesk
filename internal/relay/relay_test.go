@@ -1,18 +1,27 @@
 package relay
 
 import (
+	"crypto/ed25519"
 	"crypto/hmac"
+	"crypto/rand"
 	"crypto/sha1"
 	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/gorilla/websocket"
+	"github.com/pion/turn/v5"
+	"github.com/pion/webrtc/v4"
+	"github.com/zxcv859500/Aerodesk/internal/sessionauth"
 )
 
 const testKey = "0123456789abcdef0123456789abcdef"
@@ -470,6 +479,343 @@ func TestAuthenticationTimeoutAndMessageBounds(t *testing.T) {
 		closed(t, viewer)
 		read(t, host, "peer-left")
 	})
+}
+
+func TestNativeSessionAuthorizationAndSyntheticWebRTC(t *testing.T) {
+	for _, forceTURN := range []bool{false, true} {
+		name := "direct"
+		if forceTURN {
+			name = "TURN"
+		}
+		t.Run(name, func(t *testing.T) {
+			runNativeSessionWebRTC(t, forceTURN)
+		})
+	}
+}
+
+func TestNativeSessionAuthorizationExpiryClosesIdleRelayPeer(t *testing.T) {
+	serverPublic, serverPrivate, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	claims := sessionauth.Claims{
+		Version: 1, Audience: "host", SessionID: strings.Repeat("a", 32),
+		ClientID: strings.Repeat("b", 64), HostID: strings.Repeat("c", 64), PairID: strings.Repeat("d", 32),
+		ClientNonce: strings.Repeat("e", 64), ServerNonce: strings.Repeat("f", 64), HostNonce: strings.Repeat("1", 64),
+		Approval: "approved", IssuedAt: time.Now().Unix(), ExpiresAt: time.Now().Add(3 * time.Second).Unix(),
+	}
+	token, err := sessionauth.Sign(serverPrivate, claims)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := setup(t, func(c *Config) {
+		c.SessionPublicKey = serverPublic
+		c.SessionActive = func(string) bool { return true }
+	})
+	host := h.dial(t, false)
+	send(t, host, message{Type: "session", Role: "host", Room: claims.SessionID, Authorization: token})
+	read(t, host, "ready")
+
+	_ = host.SetReadDeadline(time.Unix(claims.ExpiresAt, 0).Add(2 * time.Second))
+	if _, _, err := host.ReadMessage(); err == nil {
+		t.Fatal("relay peer remained connected after its session authorization expired")
+	} else if timeout, ok := err.(interface{ Timeout() bool }); ok && timeout.Timeout() {
+		t.Fatal("relay did not close the peer at session authorization expiry")
+	}
+	h.server.mu.Lock()
+	_, roomStillActive := h.server.rooms["session:"+claims.SessionID]
+	h.server.mu.Unlock()
+	if roomStillActive {
+		t.Fatal("expired native session remained in the relay room map")
+	}
+}
+
+func runNativeSessionWebRTC(t *testing.T, forceTURN bool) {
+	serverPublic, serverPrivate, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	active := atomic.Bool{}
+	active.Store(true)
+	claims := sessionauth.Claims{
+		Version: 1, SessionID: strings.Repeat("1", 32), ClientID: strings.Repeat("2", 64),
+		HostID: strings.Repeat("3", 64), PairID: strings.Repeat("4", 32),
+		ClientNonce: strings.Repeat("5", 64), ServerNonce: strings.Repeat("6", 64),
+		HostNonce: strings.Repeat("7", 64), Approval: "approved",
+		IssuedAt: time.Now().Unix(), ExpiresAt: time.Now().Add(2 * time.Minute).Unix(),
+	}
+	claims.Audience = "host"
+	hostToken, err := sessionauth.Sign(serverPrivate, claims)
+	if err != nil {
+		t.Fatal(err)
+	}
+	claims.Audience = "viewer"
+	viewerToken, err := sessionauth.Sign(serverPrivate, claims)
+	if err != nil {
+		t.Fatal(err)
+	}
+	secret := strings.Repeat("s", 32)
+	turnURL := ""
+	closeTURN := func() {}
+	if forceTURN {
+		turnURL, closeTURN = startSessionTURN(t, secret)
+	}
+	defer closeTURN()
+	h := setup(t, func(c *Config) {
+		c.SessionPublicKey = serverPublic
+		c.SessionActive = func(string) bool { return active.Load() }
+		if forceTURN {
+			c.TURNSecret = secret
+			c.TURNURLs = []string{turnURL}
+			c.CredentialTTL = time.Hour
+		}
+	})
+
+	// The native session endpoint rejects credentials while approval is absent,
+	// before disclosing any ICE or TURN information.
+	active.Store(false)
+	unauthorized := h.dial(t, false)
+	send(t, unauthorized, message{Type: "session", Role: "viewer", Room: claims.SessionID, Authorization: viewerToken})
+	if failure := read(t, unauthorized, "error"); failure.Message != "authentication failed" || len(failure.ICEServers) != 0 {
+		t.Fatalf("unapproved session disclosed relay details: %+v", failure)
+	}
+	closed(t, unauthorized)
+	active.Store(true)
+	for _, credentials := range []struct{ role, token, room string }{
+		{"viewer", hostToken, claims.SessionID},
+		{"viewer", viewerToken + "x", claims.SessionID},
+		{"viewer", viewerToken, strings.Repeat("8", 32)},
+	} {
+		c := h.dial(t, false)
+		send(t, c, message{Type: "session", Role: credentials.role, Room: credentials.room, Authorization: credentials.token})
+		if failure := read(t, c, "error"); failure.Message != "authentication failed" || len(failure.ICEServers) != 0 {
+			t.Fatalf("invalid session grant disclosed relay details: %+v", failure)
+		}
+		closed(t, c)
+	}
+
+	hostWS := h.dial(t, false)
+	send(t, hostWS, message{Type: "session", Role: "host", Room: claims.SessionID, Authorization: hostToken})
+	hostReady := read(t, hostWS, "ready")
+	duplicateHost := h.dial(t, false)
+	send(t, duplicateHost, message{Type: "session", Role: "host", Room: claims.SessionID, Authorization: hostToken})
+	if failure := read(t, duplicateHost, "error"); failure.Message != "session unavailable" {
+		t.Fatalf("duplicate host was not rejected: %+v", failure)
+	}
+	closed(t, duplicateHost)
+	wrongPairClaims := claims
+	wrongPairClaims.Audience = "viewer"
+	wrongPairClaims.PairID = strings.Repeat("8", 32)
+	wrongPairToken, err := sessionauth.Sign(serverPrivate, wrongPairClaims)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wrongPair := h.dial(t, false)
+	send(t, wrongPair, message{Type: "session", Role: "viewer", Room: claims.SessionID, Authorization: wrongPairToken})
+	if failure := read(t, wrongPair, "error"); failure.Message != "authentication failed" {
+		t.Fatalf("grant from another pairing joined an existing session: %+v", failure)
+	}
+	closed(t, wrongPair)
+	viewerWS := h.dial(t, false)
+	send(t, viewerWS, message{Type: "session", Role: "viewer", Room: claims.SessionID, Authorization: viewerToken})
+	viewerReady := read(t, viewerWS, "ready")
+	hostJoined := read(t, hostWS, "peer-joined")
+	if hostJoined.Session == "" || (forceTURN && (len(hostReady.ICEServers) == 0 || len(viewerReady.ICEServers) == 0)) {
+		t.Fatalf("session peers did not receive signaling configuration: host=%+v viewer=%+v joined=%+v", hostReady, viewerReady, hostJoined)
+	}
+	if forceTURN {
+		for _, ready := range []message{hostReady, viewerReady} {
+			if len(ready.ICEServers) != 1 {
+				t.Fatalf("expected one TURN server, got %+v", ready.ICEServers)
+			}
+			// Credential expiry is bounded to the session grant and can round down
+			// by one second while JSON crosses the wire.
+			expires, parseErr := strconv.ParseInt(strings.SplitN(ready.ICEServers[0].Username, ":", 2)[0], 10, 64)
+			if parseErr != nil || expires > claims.ExpiresAt || expires < time.Now().Add(time.Minute).Unix() {
+				t.Fatalf("TURN credentials outlive session authorization: %+v", ready.ICEServers)
+			}
+		}
+	}
+
+	icePolicy := webrtc.ICETransportPolicyAll
+	if forceTURN {
+		icePolicy = webrtc.ICETransportPolicyRelay
+	}
+	toICEServers := func(input []iceServer) []webrtc.ICEServer {
+		out := make([]webrtc.ICEServer, 0, len(input))
+		for _, item := range input {
+			out = append(out, webrtc.ICEServer{URLs: item.URLs, Username: item.Username, Credential: item.Credential})
+		}
+		return out
+	}
+	hostPC, err := webrtc.NewPeerConnection(webrtc.Configuration{ICEServers: toICEServers(hostReady.ICEServers), ICETransportPolicy: icePolicy})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer hostPC.Close()
+	viewerPC, err := webrtc.NewPeerConnection(webrtc.Configuration{ICEServers: toICEServers(viewerReady.ICEServers), ICETransportPolicy: icePolicy})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer viewerPC.Close()
+	viewerChannel, err := viewerPC.CreateDataChannel("session-auth-probe", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	acknowledged := make(chan struct{}, 1)
+	viewerChannel.OnOpen(func() { _ = viewerChannel.SendText("approved session probe") })
+	viewerChannel.OnMessage(func(data webrtc.DataChannelMessage) {
+		if string(data.Data) == "approved session acknowledged" {
+			select {
+			case acknowledged <- struct{}{}:
+			default:
+			}
+		}
+	})
+	hostPC.OnDataChannel(func(channel *webrtc.DataChannel) {
+		channel.OnMessage(func(data webrtc.DataChannelMessage) {
+			if string(data.Data) == "approved session probe" {
+				_ = channel.SendText("approved session acknowledged")
+			}
+		})
+	})
+
+	hostSignalErr := make(chan error, 1)
+	go func() {
+		_, payload, readErr := hostWS.ReadMessage()
+		if readErr != nil {
+			hostSignalErr <- readErr
+			return
+		}
+		var offer message
+		if readErr = json.Unmarshal(payload, &offer); readErr != nil || offer.Type != "offer" {
+			hostSignalErr <- fmt.Errorf("expected session offer, got %s: %w", payload, readErr)
+			return
+		}
+		if readErr = hostPC.SetRemoteDescription(webrtc.SessionDescription{Type: webrtc.SDPTypeOffer, SDP: offer.SDP}); readErr != nil {
+			hostSignalErr <- readErr
+			return
+		}
+		answer, answerErr := hostPC.CreateAnswer(nil)
+		if answerErr != nil {
+			hostSignalErr <- answerErr
+			return
+		}
+		gathered := webrtc.GatheringCompletePromise(hostPC)
+		if answerErr = hostPC.SetLocalDescription(answer); answerErr != nil {
+			hostSignalErr <- answerErr
+			return
+		}
+		select {
+		case <-gathered:
+		case <-time.After(12 * time.Second):
+			hostSignalErr <- fmt.Errorf("host ICE gathering timed out")
+			return
+		}
+		answer = *hostPC.LocalDescription()
+		hostSignalErr <- hostWS.WriteJSON(message{Type: "answer", SDP: answer.SDP, Session: offer.Session})
+	}()
+
+	offer, err := viewerPC.CreateOffer(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gathered := webrtc.GatheringCompletePromise(viewerPC)
+	if err := viewerPC.SetLocalDescription(offer); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-gathered:
+	case <-time.After(12 * time.Second):
+		t.Fatal("viewer ICE gathering timed out")
+	}
+	offer = *viewerPC.LocalDescription()
+	if err := viewerWS.WriteJSON(message{Type: "offer", SDP: offer.SDP}); err != nil {
+		t.Fatal(err)
+	}
+	answerMessage := make(chan message, 1)
+	answerErr := make(chan error, 1)
+	go func() {
+		_, payload, readErr := viewerWS.ReadMessage()
+		if readErr != nil {
+			answerErr <- readErr
+			return
+		}
+		var answer message
+		if readErr = json.Unmarshal(payload, &answer); readErr != nil {
+			answerErr <- readErr
+			return
+		}
+		if answer.Type != "answer" {
+			answerErr <- fmt.Errorf("expected answer, got %s", answer.Type)
+			return
+		}
+		answerMessage <- answer
+	}()
+	select {
+	case err := <-hostSignalErr:
+		if err != nil {
+			t.Fatalf("host signaling: %v", err)
+		}
+	case <-time.After(15 * time.Second):
+		t.Fatal("host did not answer session offer")
+	}
+	var answer message
+	select {
+	case answer = <-answerMessage:
+	case err := <-answerErr:
+		t.Fatalf("viewer signaling: %v", err)
+	case <-time.After(15 * time.Second):
+		t.Fatal("viewer did not receive session answer")
+	}
+	if err := viewerPC.SetRemoteDescription(webrtc.SessionDescription{Type: webrtc.SDPTypeAnswer, SDP: answer.SDP}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-acknowledged:
+	case <-time.After(18 * time.Second):
+		if state := viewerPC.ConnectionState(); state != webrtc.PeerConnectionStateConnected {
+			t.Fatalf("synthetic peer connection did not connect over %s: %s", map[bool]string{true: "TURN", false: "direct"}[forceTURN], state)
+		}
+		t.Fatal("approved session data channel did not exchange a probe")
+	}
+
+	active.Store(false)
+	h.server.CloseSession(claims.SessionID)
+	closed(t, hostWS)
+	closed(t, viewerWS)
+}
+
+func startSessionTURN(t *testing.T, secret string) (string, func()) {
+	t.Helper()
+	listener, err := net.ListenPacket("udp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	turnServer, err := turn.NewServer(turn.ServerConfig{
+		Realm: "aerodesk.test",
+		AuthHandler: func(request *turn.RequestAttributes) (string, []byte, bool) {
+			expires, parseErr := strconv.ParseInt(strings.SplitN(request.Username, ":", 2)[0], 10, 64)
+			if parseErr != nil || expires < time.Now().Unix() {
+				return "", nil, false
+			}
+			mac := hmac.New(sha1.New, []byte(secret))
+			_, _ = mac.Write([]byte(request.Username))
+			password := base64.StdEncoding.EncodeToString(mac.Sum(nil))
+			return request.Username, turn.GenerateAuthKey(request.Username, request.Realm, password), true
+		},
+		PacketConnConfigs: []turn.PacketConnConfig{{
+			PacketConn:            listener,
+			RelayAddressGenerator: &turn.RelayAddressGeneratorStatic{RelayAddress: net.ParseIP("127.0.0.1"), Address: "127.0.0.1"},
+			PermissionHandler:     func(_ net.Addr, peerIP net.IP) bool { return peerIP.IsLoopback() },
+		}},
+	})
+	if err != nil {
+		_ = listener.Close()
+		t.Fatal(err)
+	}
+	port := listener.LocalAddr().(*net.UDPAddr).Port
+	return fmt.Sprintf("turn:127.0.0.1:%d?transport=udp", port), func() { _ = turnServer.Close() }
 }
 
 func TestShutdownClosesUnauthenticatedAndAuthenticatedSockets(t *testing.T) {

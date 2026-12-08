@@ -66,6 +66,100 @@ public struct DirectoryInvitation: Equatable {
     public let state: String
 }
 
+public struct DirectorySessionApprovalChallenge: Codable, Equatable, Identifiable {
+    public let sessionID: String
+    public let clientID: String
+    public let hostID: String
+    public let pairID: String
+    public let clientNonce: String
+    public let serverNonce: String
+    public let hostNonce: String
+    public let state: String
+    public let expiresAt: Int64
+    public let signature: String
+
+    public var id: String { sessionID }
+
+    public init(
+        sessionID: String,
+        clientID: String,
+        hostID: String,
+        pairID: String,
+        clientNonce: String,
+        serverNonce: String,
+        hostNonce: String,
+        state: String,
+        expiresAt: Int64,
+        signature: String
+    ) {
+        self.sessionID = sessionID
+        self.clientID = clientID
+        self.hostID = hostID
+        self.pairID = pairID
+        self.clientNonce = clientNonce
+        self.serverNonce = serverNonce
+        self.hostNonce = hostNonce
+        self.state = state
+        self.expiresAt = expiresAt
+        self.signature = signature
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case sessionID = "sessionId"
+        case clientID = "clientId"
+        case hostID = "hostId"
+        case pairID = "pairId"
+        case clientNonce
+        case serverNonce
+        case hostNonce
+        case state
+        case expiresAt
+        case signature
+    }
+}
+
+public struct DirectorySessionDecision: Equatable {
+    public let sessionID: String
+    public let state: String
+    public let expiresAt: Int64?
+    /// Short-lived session credential. Keep it in memory and never include it in diagnostics.
+    public let authorization: String?
+
+    public init(sessionID: String, state: String, expiresAt: Int64?, authorization: String?) {
+        self.sessionID = sessionID
+        self.state = state
+        self.expiresAt = expiresAt
+        self.authorization = authorization
+    }
+}
+
+public struct DirectoryActiveHostSession: Decodable, Equatable, Identifiable {
+    public let sessionID: String
+    public let pairID: String
+    public let clientID: String
+    public let expiresAt: Int64
+    /// Short-lived host credential. Keep it in memory and never include it in diagnostics.
+    public let authorization: String
+
+    public var id: String { sessionID }
+
+    public init(sessionID: String, pairID: String, clientID: String, expiresAt: Int64, authorization: String) {
+        self.sessionID = sessionID
+        self.pairID = pairID
+        self.clientID = clientID
+        self.expiresAt = expiresAt
+        self.authorization = authorization
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case sessionID = "sessionId"
+        case pairID = "pairId"
+        case clientID = "clientId"
+        case expiresAt
+        case authorization
+    }
+}
+
 public struct DirectoryClient {
     private let baseURL: URL
     private let identity: ClientDeviceIdentity
@@ -252,6 +346,113 @@ public struct DirectoryClient {
         return response.lastSeen
     }
 
+    public func pendingSessionApprovals() async throws -> [DirectorySessionApprovalChallenge] {
+        let issuedAt = Int64(Date().timeIntervalSince1970)
+        let requestID = try randomHex(byteCount: 16)
+        let request = PendingSessionsRequest(
+            hostId: identity.deviceID,
+            requestId: requestID,
+            issuedAt: issuedAt,
+            signature: try sign("session-pending", identity.deviceID, requestID, String(issuedAt))
+        )
+        let response: PendingSessionsResponse = try await post("/v1/sessions/pending", body: request)
+        guard response.hostId == identity.deviceID else { throw DirectoryClientError.invalidResponse }
+        let keyResponse: SessionKeyResponse = try await get("/v1/session-key")
+        guard let serverKey = Self.decodeRawBase64(keyResponse.publicKey), serverKey.count == 32 else {
+            throw DirectoryClientError.invalidResponse
+        }
+        return try response.sessions.map { challenge in
+            try Self.verifySessionChallenge(challenge, serverKey: serverKey, expectedHostID: identity.deviceID, now: Date())
+            return challenge
+        }
+    }
+
+    public func activeHostSessions() async throws -> [DirectoryActiveHostSession] {
+        let issuedAt = Int64(Date().timeIntervalSince1970)
+        let requestID = try randomHex(byteCount: 16)
+        let request = PendingSessionsRequest(
+            hostId: identity.deviceID,
+            requestId: requestID,
+            issuedAt: issuedAt,
+            signature: try sign("session-active", identity.deviceID, requestID, String(issuedAt))
+        )
+        let response: ActiveHostSessionsResponse = try await post("/v1/sessions/active", body: request)
+        guard response.hostId == identity.deviceID else { throw DirectoryClientError.invalidResponse }
+        let now = Int64(Date().timeIntervalSince1970)
+        return try response.sessions.map { session in
+            guard Self.validHex(session.sessionID, byteCount: 16),
+                  Self.validHex(session.pairID, byteCount: 16),
+                  Self.validHex(session.clientID, byteCount: 32),
+                  session.expiresAt > now, !session.authorization.isEmpty,
+                  session.authorization.utf8.count <= 8192 else {
+                throw DirectoryClientError.invalidResponse
+            }
+            return session
+        }
+    }
+
+    public func decideSession(
+        _ challenge: DirectorySessionApprovalChallenge,
+        approve: Bool
+    ) async throws -> DirectorySessionDecision {
+        let keyResponse: SessionKeyResponse = try await get("/v1/session-key")
+        guard let serverKey = Self.decodeRawBase64(keyResponse.publicKey), serverKey.count == 32 else {
+            throw DirectoryClientError.invalidResponse
+        }
+        try Self.verifySessionChallengeSignature(challenge, serverKey: serverKey, expectedHostID: identity.deviceID)
+        let decision = approve ? "approve" : "deny"
+        let requestID = Self.sessionDecisionRequestID(
+            sessionID: challenge.sessionID,
+            hostID: identity.deviceID,
+            decision: decision
+        )
+        let signature = Self.rawBase64(try identity.sign(Self.sessionDecisionMessage(challenge, decision: decision)))
+        let response: SessionDecisionResponse = try await post(
+            "/v1/sessions/decision",
+            body: SessionDecisionRequest(
+                requestId: requestID,
+                decision: decision,
+                challenge: challenge,
+                hostSignature: signature
+            )
+        )
+        let expectedState = approve ? "approved" : "denied"
+        guard response.sessionId == challenge.sessionID, response.state == expectedState,
+              approve ? (response.authorization?.isEmpty == false && response.expiresAt != nil) : response.authorization == nil else {
+            throw DirectoryClientError.invalidResponse
+        }
+        return DirectorySessionDecision(
+            sessionID: response.sessionId,
+            state: response.state,
+            expiresAt: response.expiresAt,
+            authorization: response.authorization
+        )
+    }
+
+    public func endSession(sessionID: String, pairID: String, actorRole: String) async throws {
+        guard Self.validHex(sessionID, byteCount: 16), Self.validHex(pairID, byteCount: 16),
+              actorRole == "host" || actorRole == "viewer" else {
+            throw DirectoryClientError.invalidArgument
+        }
+        let requestID = try randomHex(byteCount: 16)
+        let issuedAt = Int64(Date().timeIntervalSince1970)
+        let request = EndSessionRequest(
+            sessionId: sessionID,
+            pairId: pairID,
+            actorId: identity.deviceID,
+            actorRole: actorRole,
+            requestId: requestID,
+            issuedAt: issuedAt,
+            signature: try sign(
+                "session-end", sessionID, pairID, actorRole, identity.deviceID, requestID, String(issuedAt)
+            )
+        )
+        let response: EndSessionResponse = try await post("/v1/sessions/end", body: request)
+        guard response.sessionId == sessionID, response.state == "ended" else {
+            throw DirectoryClientError.invalidResponse
+        }
+    }
+
     private func transition(pairID: String, endpoint: String, action: String, state: String) async throws {
         guard Self.validHex(pairID, byteCount: 16) else { throw DirectoryClientError.invalidArgument }
         let requestID = try randomHex(byteCount: 16)
@@ -265,6 +466,90 @@ public struct DirectoryClient {
         guard response.pairId == pairID, response.state == state else {
             throw DirectoryClientError.invalidResponse
         }
+    }
+
+    private func get<Response: Decodable>(_ endpoint: String) async throws -> Response {
+        guard endpoint.hasPrefix("/v1/"),
+              var components = URLComponents(url: baseURL, resolvingAgainstBaseURL: false) else {
+            throw DirectoryClientError.invalidEndpoint
+        }
+        let mount = baseURL.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        components.path = "/" + (mount.isEmpty ? "" : mount + "/") + String(endpoint.dropFirst())
+        guard let url = components.url else { throw DirectoryClientError.invalidEndpoint }
+        var request = URLRequest(url: url)
+        request.httpMethod = "GET"
+        request.timeoutInterval = 15
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        let (bytes, response) = try await session.bytes(for: request)
+        guard let http = response as? HTTPURLResponse else { throw DirectoryClientError.invalidResponse }
+        guard (200..<300).contains(http.statusCode) else { throw DirectoryClientError.httpStatus(http.statusCode) }
+        var data = Data()
+        for try await byte in bytes {
+            guard data.count < maximumDirectoryResponseBytes else { throw DirectoryClientError.invalidResponse }
+            data.append(byte)
+        }
+        do {
+            return try JSONDecoder().decode(Response.self, from: data)
+        } catch {
+            throw DirectoryClientError.invalidResponse
+        }
+    }
+
+    private static func verifySessionChallenge(
+        _ challenge: DirectorySessionApprovalChallenge,
+        serverKey: Data,
+        expectedHostID: String,
+        now: Date
+    ) throws {
+        let current = Int64(now.timeIntervalSince1970)
+        try verifySessionChallengeSignature(challenge, serverKey: serverKey, expectedHostID: expectedHostID)
+        guard challenge.expiresAt > current, challenge.expiresAt <= current + 45 else {
+            throw DirectoryClientError.invalidResponse
+        }
+    }
+
+    private static func verifySessionChallengeSignature(
+        _ challenge: DirectorySessionApprovalChallenge,
+        serverKey: Data,
+        expectedHostID: String
+    ) throws {
+        guard validHex(challenge.sessionID, byteCount: 16),
+              validHex(challenge.clientID, byteCount: 32),
+              challenge.hostID == expectedHostID, validHex(challenge.hostID, byteCount: 32),
+              validHex(challenge.pairID, byteCount: 16),
+              validHex(challenge.clientNonce, byteCount: 32),
+              validHex(challenge.serverNonce, byteCount: 32),
+              validHex(challenge.hostNonce, byteCount: 32),
+              challenge.state == "pending", challenge.expiresAt > 0,
+              let signature = decodeRawBase64(challenge.signature), signature.count == 64,
+              let key = try? Curve25519.Signing.PublicKey(rawRepresentation: serverKey),
+              key.isValidSignature(signature, for: sessionChallengeMessage(challenge)) else {
+            throw DirectoryClientError.invalidResponse
+        }
+    }
+
+    private static func sessionDecisionRequestID(sessionID: String, hostID: String, decision: String) -> String {
+        let message = "aerodesk-session-decision-request-v1\n\(sessionID)\n\(hostID)\n\(decision)"
+        return SHA256.hash(data: Data(message.utf8)).prefix(16).map { String(format: "%02x", $0) }.joined()
+    }
+
+    private static func sessionChallengeMessage(_ challenge: DirectorySessionApprovalChallenge) -> Data {
+        Data([
+            "aerodesk-session-host-challenge-v1", challenge.sessionID, challenge.clientID,
+            challenge.hostID, challenge.pairID, challenge.clientNonce, challenge.serverNonce,
+            challenge.hostNonce, challenge.state, String(challenge.expiresAt)
+        ].joined(separator: "\n").utf8)
+    }
+
+    private static func sessionDecisionMessage(
+        _ challenge: DirectorySessionApprovalChallenge,
+        decision: String
+    ) -> Data {
+        Data([
+            "aerodesk-session-host-decision-v1", challenge.sessionID, challenge.clientID,
+            challenge.hostID, challenge.pairID, challenge.clientNonce, challenge.serverNonce,
+            challenge.hostNonce, challenge.state, String(challenge.expiresAt), decision
+        ].joined(separator: "\n").utf8)
     }
 
     private func sign(_ action: String, _ fields: String...) throws -> String {
@@ -444,3 +729,29 @@ private struct DeviceListResponse: Decodable {
 private struct DeviceResponse: Decodable { let pairId: String; let clientId: String; let clientPublicKey: String; let state: String; let createdAt: Date; let updatedAt: Date }
 private struct HeartbeatRequest: Encodable { let hostId: String; let requestId: String; let issuedAt: Int64; let signature: String }
 private struct HeartbeatResponse: Decodable { let hostId: String; let presence: String; let lastSeen: Date }
+private struct SessionKeyResponse: Decodable { let publicKey: String }
+private struct PendingSessionsRequest: Encodable { let hostId: String; let requestId: String; let issuedAt: Int64; let signature: String }
+private struct PendingSessionsResponse: Decodable { let hostId: String; let sessions: [DirectorySessionApprovalChallenge] }
+private struct ActiveHostSessionsResponse: Decodable { let hostId: String; let sessions: [DirectoryActiveHostSession] }
+private struct SessionDecisionRequest: Encodable {
+    let requestId: String
+    let decision: String
+    let challenge: DirectorySessionApprovalChallenge
+    let hostSignature: String
+}
+private struct SessionDecisionResponse: Decodable {
+    let sessionId: String
+    let state: String
+    let expiresAt: Int64?
+    let authorization: String?
+}
+private struct EndSessionRequest: Encodable {
+    let sessionId: String
+    let pairId: String
+    let actorId: String
+    let actorRole: String
+    let requestId: String
+    let issuedAt: Int64
+    let signature: String
+}
+private struct EndSessionResponse: Decodable { let sessionId: String; let state: String }

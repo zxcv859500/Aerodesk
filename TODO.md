@@ -1169,7 +1169,7 @@ AD-001의 Mac 전용 동작과 AD-013의 외부 실측은 실제 기기·외부 
     AD-033~AD-037의 합성 입력·가상 네트워크 검증은 가능하지만 OS 권한·실제 디스플레이·오디오
     장치 검증은 해당 외부 작업에서 별도로 남깁니다.
 
-- [ ] **AD-033 · Pairing 기반 세션 요청·호스트 승인·relay authorization**
+- [ ] **AD-033 · Pairing 기반 세션 요청·호스트 승인·relay authorization — 진행 중**
   - 선행: AD-027 pairing directory와 AD-030/AD-031 device identity.
   - 범위: 승인된 pairing에서 client 서명 세션 요청, host 승인/거절, 취소·만료·세션 종료를
     처리합니다. 세션은 client·host·pairing ID에 바인딩하고, 한 host는 한 번에 한 viewer만
@@ -1193,6 +1193,150 @@ AD-001의 Mac 전용 동작과 AD-013의 외부 실측은 실제 기기·외부 
     키보드만으로 승인·거절하고 이름/역할·상태 변경이 접근성 트리에 노출되며 큰 글자에서도 조작 가능한지
     검사합니다. 이후 합성 peer direct/TURN 연결을 검사합니다.
   - 외부 검증: 실제 Mac host 승인 UI, native OS 입력 해제와 네트워크 전환은 AD-001/AD-002/AD-004에 남깁니다.
+  - 가상 검증 (2026-12-08): 세션 전용 persistent signing key, nonce/pair/session 바인딩 API,
+    매번 host 서명 승인을 요구하는 audience별 grant, revoke/end/expiry 시 relay 종료와 Swift host 승인 UI를
+    구현했습니다. Docker Go 1.27.4의 `go test -race ./...`, `go vet ./...`, Linux build와 Windows amd64·
+    macOS arm64 engine 교차 빌드가 통과했습니다. direct·강제 local TURN synthetic WebRTC data-channel
+    검증과 grant 만료 peer 종료 시험 5회 반복도 통과했습니다. macOS CI에서 이름/역할·키보드 승인·상태
+    알림·busy 상태 동작·큰 글자 UI 테스트를 실행해야 합니다. 최초 PR run `48039033927`은 Swift
+    `DirectoryClient.endSession` 누락으로 실패했습니다. 수정 head `c61913c`의 PR run `48040060939`은
+    세션 종료 클라이언트 테스트까지 통과했지만 접근성 테스트의 구식 API와 잘못된 NSButton cast로
+    실패했습니다. 독립 리뷰의 다섯 지적을 반영한 head `58e0ebe`의 PR run `48046644852`는 Linux job이
+    통과했고, macOS는 테스트의 프로토콜 타입·SwiftUI import 오류로, Windows는 elevated runner에서 새
+    키 파일의 기본 owner가 사용자 SID와 달라 ACL 검사가 실패했습니다. head `5b0ffe0`의 PR run
+    `48049376575`에서 Windows·Linux는 통과했고 macOS Swift 컴파일도 통과했습니다. macOS 시험은 기존
+    서명 transcript 기대값 오류, disabled-state 접근성 탐색 및 synthetic key event 미실행으로 실패했습니다.
+    이전 재리뷰에서 두 차례 승인 응답 재시도, 종료 클라이언트 서명, 키보드 승인·거절, Windows 사용자
+    전용 DACL과 cache 비활성화를 수정했습니다. 최신 재리뷰 head `5a1edce`는 paired host 시작이
+    legacy room 값을 보내 항상 거부되는 P1, 앱 재시작 뒤 host grant를 되찾을 방법이 없는 P2, 종료 API
+    오류 뒤 재시도할 UI가 없는 P2를 찾았습니다. 이를 수정해 native 시작 시 legacy room을 비우고,
+    호스트 서명 `/v1/sessions/active` API가 살아 있는 승인 grant를 반환하도록 했습니다. macOS UI는
+    복구된 세션을 다시 시작하거나 종료하고, 종료 실패 시 다시 시도할 수 있습니다. 새 directory API
+    시험은 Docker Go 1.27.4 `go test -race ./...`, `go vet ./...`와 Windows amd64·macOS arm64
+    교차 빌드에서 통과했습니다. 선행 head `5a1edce`의 run `48050677639`는 macOS Swift UI busy-state
+    시험에서 안내 문구를 접근성 트리에서 찾지 못해 실패했습니다. 안내와 비활성화된 버튼을 공유하는
+    `SessionApprovalActions`를 직접 시험하도록 UI를 옮겨 수정했습니다. 최신 working tree의 macOS CI와
+    독립 재리뷰는 아직 실행 전이므로 AD-033은 완료로 판정하지 않습니다.
+    재리뷰 head `bffd1eb`는 busy-state test가 승인/거절 버튼을 optional lookup해 둘 다 접근성 트리에서
+    빠져도 통과할 수 있다는 P2를 추가로 찾았습니다. 두 버튼을 필수 unwrap하고 disabled press가 decision을
+    호출하지 않는지 검사하도록 수정했습니다. 그 다음 head `91cfb3d`의 CI run `48056254644`에서는
+    Swift 컴파일은 통과했으나 macOS UI 시험에서 disabled 버튼이 접근성 트리에 없어 필수 unwrap이
+    실패했고, Tab+Space 승인도 실행되지 않았습니다. 버튼을 접근성 트리에 유지하도록 명시하고 test key
+    event에 실제 window 번호·key-up을 포함해 수정했습니다. 독립 재리뷰 head `429857c`는 남은 발견 사항
+    없음을 확인했고 PR 대화에 기록했습니다. run `48057139655`에서 Linux·Windows는 통과했고 macOS는
+    runner 배정 대기 중입니다. PR branch push의 중복 검증을 막도록 workflow push trigger를 `main`으로
+    제한했습니다. 독립 리뷰어는 head `5b42ad7`에서 추가 발견 사항이 없다고 확인했지만,
+    PR run `48058159762`의 Linux·Windows job은 성공했고 macOS UI 시험 두 건은 실패했습니다. SwiftUI가 disabled approve/deny
+    버튼을 접근성 트리에서 제거했고 CI의 합성 Tab+Space 이벤트가 버튼을 활성화하지 못했습니다.
+    버튼은 접근성 트리에 두고, busy 상태에서 누르면 원인 메시지를 화면·접근성 초점으로 알리도록
+    수정했습니다. 각 대기 요청의 첫 9개 행에는 서로 다른 승인/거절 키보드 단축키를 표시하고
+    SwiftUI에 연결했습니다. Docker Go 1.27.4에서 전체 race 테스트·vet 및 Windows amd64/macOS arm64
+    engine 교차 빌드는 통과했습니다. Cloud workspace에는 Swift/Xcode가 없어 수정된 macOS UI 시험은
+    hosted macOS CI에서 확인해야 합니다. 다음 head `63df822`의 run `48061113385`은 Linux·Windows가
+    성공했으나 macOS의 Tab+Space 시험이 계속 실패했습니다. 같은 head 재리뷰에서 busy 버튼을 눌렀을 때
+    아무 피드백이 없다는 P2도 확인됐습니다. 각 요청 행별 숫자 단축키와 busy 원인 메시지·접근성 초점을
+    추가했고 UI 시험을 이에 맞췄습니다. head `9ee8634`의 run `48063176566`은 Linux·Windows 성공,
+    macOS Swift 컴파일 뒤 키보드 승인 테스트에서 SIGSEGV로 끝났습니다. 합성 키 입력을 `NSApp`에서
+    창으로 직접 전달하도록 바꿨고, 원인은 단정하지 않았습니다. 같은 리뷰어는 head `4111232`에서
+    busy 메시지가 host idle 뒤에도 남는 P2와 두 행의 단축키 실제 라우팅 테스트가 없다는 P3를 찾았습니다.
+    busy 상태 변경 때 메시지/접근성 초점을 갱신하고 idle 복구를 검사하며, PairingManagementView의
+    두 요청 행에서 서로 다른 shortcut으로 정확한 요청이 승인·거절되는 통합 시험을 추가했습니다.
+    head `4111232` run `48064035293`의 Linux·Windows는 통과했고 macOS는 이후 실패했으며, P2/P3 수정은
+    그 run에 포함되지 않았습니다. 다음 head `70f23c3`의 run `48066464033`은 Swift 컴파일 뒤 keyboard
+    approval test에서 다시 SIGSEGV로 끝났습니다. 테스트는 NSEvent를 `sendEvent`로 보내지 않고
+    `NSWindow.performKeyEquivalent`로 바로 전달하도록 바꿨습니다. 바쁜 상태 복구·두 요청 라우팅 테스트와
+    이 키 경로를 포함한 새 head CI 및 같은 리뷰어의 재리뷰가 남아 AD-033은 미완료입니다.
+    head `123e094` run `48067077729`에서 Linux와 Windows의 race/vet, 직접 WebRTC 및 TURN 경로가
+    통과했습니다. macOS Swift 코드는 컴파일됐고 Keychain 4개·DirectoryClient 8개·paired store 3개
+    시험도 통과했지만 UI 시험에서 SIGSEGV가 발생했습니다. head `60d9e99`의 재리뷰는 발견 사항 없음으로
+    끝났고 Linux·Windows 검증도 통과했으나, run `48069153765`의 macOS `swift test`는 UI 접근성 트리에서
+    승인/거절 컨트롤을 찾지 못한 뒤 signal 11로 종료했습니다. 테스트 창을 세션 영역까지 실제 스크롤하고
+    활성화하도록 고쳤으며, 실패 시 접근성 ID와 최근 `.ips` crash report를 출력하도록 추가했습니다.
+    head `d27502c` run `48071690343`에서는 Linux·Windows race/vet, 빌드와 직접/TURN E2E가 통과했지만,
+    macOS 테스트는 `scrollToBottom: Bool` 인자가 같은 이름의 메서드를 가려 컴파일 단계에서 실패했습니다.
+    같은 리뷰어의 재검토는 이 P1과 `.ips`의 metadata/report 두 JSON 객체를 한 번에 읽지 못하는 진단기 P2를
+    기록했습니다. 인자를 `scrollSessionAreaToBottom`으로 바꾸고 crash report를 연속 JSON decode하도록
+    수정했습니다. Head `31978586e5b184b31f25523cca716d0cd12d2f10`은 추가 발견 사항 없음으로 재리뷰됐습니다
+    ([PR comment](https://github.com/zxcv859500/Aerodesk/pull/88#issuecomment-7518867137)). Run
+    `48072707405`에서 Linux·Windows는 통과했지만 macOS UI 테스트가 SwiftUI 접근성 ID를 찾지 못해
+    실패했습니다. 테스트가 window 대신 `NSHostingView`에서 접근성 트리를 시작하고 ignored 접근성
+    자식들을 펼치도록 했으며, assertion 실패 때 창을 정리하고 컨트롤을 찾은 뒤 기대값을 만들도록
+    수정했습니다. Carson의 head `233de0634f6166e5a70e4d93f7a481eed526fb97` 재리뷰는 복구 세션 및
+    두 행 키보드 테스트도 컨트롤 탐색 전에 expectation을 생성한다는 P3를 찾았습니다. 세 테스트 모두
+    필수 컨트롤을 찾은 뒤 expectation을 만들도록 수정했으며, run `48074447826`에서 Linux는 통과했고
+    macOS는 대기, Windows는 실행 중이어서 새 head 검증으로 대체합니다. 새 hosted CI와 동일 리뷰어의
+    재리뷰는 head `968f656e402d9d950e0bff37f7d1ea6e89ea1e39`에서 완료됐고 추가 발견 사항은 없었습니다
+    ([PR comment](https://github.com/zxcv859500/Aerodesk/pull/88#issuecomment-7519222811)). 해당 head의
+    run `48075432245`는 macOS Swift 컴파일에서 구식 `NSAccessibilityUnignoredChildren` API를 사용해
+    실패했으며 UI 시험은 실행되지 않았습니다. SDK 대체 API `NSAccessibility.unignoredChildren(from:)`로
+    고쳤습니다. 다음 head `ac4f06857c19e004953bc42ea8e8d7bddac8ec28`의 run `48076214906`에서는
+    Linux·Windows 전체 job이 성공했고 macOS Swift 코드는 컴파일됐습니다. Keychain 4개, directory 8개,
+    paired store 3개 시험은 통과했지만 첫 SwiftUI 테스트가 빈 접근성 ID 목록으로 승인 컨트롤을 찾지
+    못했고 프로세스는 signal 11로 종료됐습니다. crash report는 생성되지 않았습니다. 현재 수정에서는
+    NSWindow와 `NSHostingView` 양쪽 AX 트리를 조회하고, 테스트 중 AppKit run loop를 펌프하며,
+    AX 노드 수·역할·이름을 실패 진단에 추가합니다. 이 새 수정의 hosted CI와 같은 리뷰어 재검토가
+    끝날 때까지 AD-033은 미완료입니다. Head `28db637c211549985103850fca32e47dc26e67f0`의 PR run
+    `48077504275`에서는 Linux·Windows 전체 job이 통과했고 macOS Swift 빌드와 Keychain 4개,
+    DirectoryClient 8개, paired store 3개 시험도 통과했습니다. 첫 UI 시험에서 승인 컨트롤 ID를
+    찾지 못했으며 AX tree는 빈 AXGroup 두 개만 반환했습니다. `.ips` 보고서는 생성되지 않았고
+    `swift test`는 signal 11로 종료했습니다. macOS runner 대기 중 취소된 첫 attempt는 검증으로 세지
+    않으며, 재실행 attempt의 실패 결과입니다. 후속 수정은 XCTest에서 NSApp activation policy를
+    regular로 설정하고 창을 앞으로 표시하며, 기대한 AX identifier가 나타날 때까지 5초 동안
+    AppKit 이벤트 루프·레이아웃을 반복 처리하고 창 상태를 실패 진단에 남깁니다. 새 head의 macOS
+    CI와 같은 리뷰어 재검토가 끝날 때까지 AD-033은 미완료입니다.
+    Head `9d9fc62f9c119d2fa91f1b57fdf9fb787f5ae03c`의 run `48082484049` attempt 1은 macOS runner를
+    15분 배정받지 못해 자동 취소됐고 Linux·Windows는 통과했습니다. attempt 2에서 macOS Swift 빌드와
+    Core 테스트 15개는 통과했지만 UI 시험은 동일한 빈 AX tree와 signal 11로 실패했습니다. 진단에서
+    `NSWindow.isVisible == true`, `isKeyWindow == false`, `NSApp.isActive == false`, activation policy
+    `regular`가 확인됐습니다. XCTest 시작 시 `NSApp.finishLaunching()`을 호출하고 activation 뒤 창을
+    key/main으로 설정하는 수정과 새 hosted 검증·재리뷰가 남아 AD-033은 미완료입니다.
+
+    Head `067d3c2053016d25a9a075170d8f47f9e0a1f71a`의 run `48086899342`도 macOS runner를
+    15분 배정받지 못해 자동 취소됐습니다. Linux·Windows job은 통과했습니다. 후속 head
+    `630adf4`의 run `48093646482`에서는 macos-14 label이 지원되지 않아 macOS job이 즉시 취소됐습니다.
+    공식 runner label `macos-15`로 복구했으며 새 hosted 검증과 같은 리뷰어 재검토가 남았습니다.
+
+    Head `d29be6f`의 run `48094226647`은 macOS 15.8.2 arm64에서 Swift 컴파일과 Core 테스트 15개가
+    통과했지만 첫 접근성 UI 시험에서 앱이 비활성 상태이고 빈 AXGroup만 보여 실패했습니다. Linux·Windows는
+    통과했습니다. `.ips` crash report는 없었습니다. XCTest 안에서 `NSApplication.run()`을 잠시 실행해
+    AppKit 활성화 이벤트를 처리하고, 실패 진단에 `isRunning`도 추가했습니다. 새 CI·재리뷰가 남아 있습니다.
+    Head `862c9b2`의 run `48096568347`에서 활성화는 해결되어 `NSApp.isActive`와 창 key 상태가 모두 true였지만,
+    접근성 트리에는 여전히 빈 AXGroup만 있었고 signal 11로 끝났습니다. Linux·Windows는 통과했습니다.
+    XCTest의 `NSHostingView` 대신 실제 창의 `NSHostingController`를 통해 SwiftUI root를 host하도록 바꿨습니다.
+    새 macOS CI와 같은 리뷰어 재검토가 남았습니다.
+    Head `b1ed742`의 run `48097687856`에서도 Linux·Windows와 macOS Core 15개는 통과했습니다. UI 시험은
+    controller view 높이가 0인 것을 진단했고 접근성 요소를 찾지 못해 signal 11로 끝났습니다. 테스트 창의
+    원래 콘텐츠 크기를 controller의 preferred size와 hosted view frame에 명시하고 자동 size 변경을 끕니다.
+    새 macOS CI와 같은 리뷰어 재검토가 남았습니다.
+
+    Head `c2553c2`의 run `48098789231`에서 Linux·Windows는 통과했습니다. macOS Swift 빌드는 끝났으나
+    XCTest가 결과를 내지 않고 6분 이상 진행되어 run을 취소했고, 정리 단계에서 `xctest`가 종료됐습니다.
+    새 controller와 함께 사용한 `NSApplication.run()` 호출을 제거하고 Swift test step에 3분 제한을 둡니다.
+    새 hosted 검증과 같은 리뷰어 재검토가 남았습니다.
+    Head `275e444`의 run `48100880117`에서는 macOS Core 15개가 통과했지만 XCTest 창은 900×700이어도
+    앱 비활성·비 key 상태였고 SwiftUI AX tree가 비어 UI 시험이 실패했습니다. Windows는 통과했고 Linux job은
+    새 head로 대체될 당시 진행 중이라 결과로 세지 않습니다. GitHub runner에서 앱이 비활성이면 UI 테스트가
+    안전하게 skip되지 않아 signal 11로 종료했습니다. 따라서 hosted CI에서는 Core 테스트만 선택 실행하고,
+    재시도·세션 모델 시험을 Core target으로 이동했습니다. 접근성·키보드 UI 확인은 로그인된 Mac 세션에
+    남겨 AD-033은 미완료로 둡니다.
+    Head `bcc6627`의 run `48102806127`에서는 Linux·Windows와 macOS Core 테스트 15개가 통과했지만,
+    첫 SwiftUI UI test가 다시 signal 11로 실패했습니다. `swift test`가 Core target만 실행하도록 필터링하고
+    UI test target은 로그인된 Mac의 별도 검증용으로 남겼습니다. 가상 Core 테스트는 16개로 실행합니다.
+    Head `0684d55`의 run `48104315511`은 macos-15 ARM capacity 제한으로 macOS job이 대기 상태였습니다.
+    공식 `macos-15-intel` runner로 변경하고 앱의 arm64 cross-build는 유지합니다.
+    Head `3bb2aaf5febfa2e62ec3bfdc68c21b7649a60e01`의 run `48105067444`에서는 Linux·Windows·macOS job이
+    모두 성공했습니다. macOS Core 테스트 16개와 Apple Silicon 앱 cross-build, 합성 direct/TURN 시험이
+    통과했지만, headless runner에서는 SwiftUI 접근성·키보드 UI target을 실행하지 않았습니다. Carson의
+    재리뷰는 기존 테스트가 실제 창에 붙지 않은 별도 `NSHostingView`의 접근성 트리도 함께 조회해,
+    실제 창 UI가 아니라 중복 테스트 뷰만으로 assertion을 통과할 수 있다는 P2를 찾았습니다.
+    테스트가 동일한 `NSHostingView`를 창의 `contentView`로 사용하고 `hostingView.window` 연결을 단언하도록
+    고쳤습니다. 이 수정 head의 Actions run [48107366510](https://github.com/zxcv859500/Aerodesk/actions/runs/48107366510)은
+    Linux·Windows·macOS job 모두 성공했습니다. Swift contract 16개, Apple Silicon arm64 앱 빌드,
+    direct/TURN 합성 E2E가 통과했고 UI XCTest target도 컴파일됐습니다. headless macOS runner에서는
+    접근성·키보드 UI 시험 자체를 실행하지 않았습니다. Carson의 정확한 head 재리뷰는 P2 해결과 남은
+    실행 가능한 발견 사항 없음을 확인했습니다 ([PR 기록](https://github.com/zxcv859500/Aerodesk/pull/88#issuecomment-7523970080)).
+    이번 검증·리뷰 근거를 포함하는 문서 head에는 새 CI와 문서 재리뷰가 필요하므로 계속 진행 중입니다.
+    로그인된 Mac의 UI 시험도 남아 있어 AD-033은 미완료입니다.
 
 - [ ] **AD-034 · macOS native paired-session client**
   - 선행: AD-033.

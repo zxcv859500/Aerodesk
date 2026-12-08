@@ -3,6 +3,7 @@
 package relay
 
 import (
+	"crypto/ed25519"
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha1"
@@ -22,6 +23,7 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
+	"github.com/zxcv859500/Aerodesk/internal/sessionauth"
 )
 
 const maxMessageSize = 128 << 10
@@ -29,16 +31,18 @@ const maxMessageSize = 128 << 10
 // Config configures a relay. Put the HTTP handler behind a trusted HTTPS
 // reverse proxy. Forwarded client-IP headers are deliberately not trusted.
 type Config struct {
-	HostKey        string
-	TURNSecret     string
-	TURNURLs       []string
-	STUNURLs       []string
-	MaxRooms       int
-	MaxConnections int
-	AuthTimeout    time.Duration
-	IdleTimeout    time.Duration
-	PingInterval   time.Duration
-	CredentialTTL  time.Duration
+	HostKey          string
+	TURNSecret       string
+	TURNURLs         []string
+	STUNURLs         []string
+	MaxRooms         int
+	MaxConnections   int
+	AuthTimeout      time.Duration
+	IdleTimeout      time.Duration
+	PingInterval     time.Duration
+	CredentialTTL    time.Duration
+	SessionPublicKey ed25519.PublicKey
+	SessionActive    func(string) bool
 }
 
 type iceServer struct {
@@ -48,24 +52,28 @@ type iceServer struct {
 }
 
 type message struct {
-	Type       string      `json:"type"`
-	Role       string      `json:"role,omitempty"`
-	Room       string      `json:"room,omitempty"`
-	Token      string      `json:"token,omitempty"`
-	HostKey    string      `json:"hostKey,omitempty"`
-	SDP        string      `json:"sdp,omitempty"`
-	Session    string      `json:"session,omitempty"`
-	Message    string      `json:"message,omitempty"`
-	ICEServers []iceServer `json:"iceServers,omitempty"`
+	Type          string      `json:"type"`
+	Role          string      `json:"role,omitempty"`
+	Room          string      `json:"room,omitempty"`
+	Token         string      `json:"token,omitempty"`
+	HostKey       string      `json:"hostKey,omitempty"`
+	Authorization string      `json:"authorization,omitempty"`
+	SDP           string      `json:"sdp,omitempty"`
+	Session       string      `json:"session,omitempty"`
+	Message       string      `json:"message,omitempty"`
+	ICEServers    []iceServer `json:"iceServers,omitempty"`
 }
 
 type room struct {
-	host      *peer
-	viewer    *peer
-	tokenHash [sha256.Size]byte
-	offered   bool
-	answered  bool
-	session   string
+	host          *peer
+	viewer        *peer
+	tokenHash     [sha256.Size]byte
+	offered       bool
+	answered      bool
+	session       string
+	nativeSession bool
+	authorization sessionauth.Claims
+	expiryTimer   *time.Timer
 }
 
 type attempt struct {
@@ -142,10 +150,14 @@ func New(config Config) (*Server, error) {
 	if config.CredentialTTL > 24*time.Hour || config.CredentialTTL < time.Minute {
 		return nil, errors.New("TURN credential TTL must be between one minute and 24 hours")
 	}
+	if len(config.SessionPublicKey) != 0 && len(config.SessionPublicKey) != ed25519.PublicKeySize {
+		return nil, errors.New("session authorization public key must be an Ed25519 key")
+	}
 	hash := sha256.Sum256([]byte(config.HostKey))
 	config.HostKey = ""
 	config.STUNURLs = append([]string(nil), config.STUNURLs...)
 	config.TURNURLs = append([]string(nil), config.TURNURLs...)
+	config.SessionPublicKey = append(ed25519.PublicKey(nil), config.SessionPublicKey...)
 	return &Server{config: config, hostHash: hash, rooms: make(map[string]*room), peers: make(map[*peer]struct{}), attempts: make(map[string]attempt)}, nil
 }
 
@@ -227,25 +239,51 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	if err != nil || kind != websocket.TextMessage || json.Unmarshal(payload, &hello) != nil {
 		return
 	}
-	if hello.Type != "hello" || !isHex(hello.Room, 32) || !isHex(hello.Token, 64) || (hello.Role != "host" && hello.Role != "viewer") || (hello.Role == "viewer" && r.Header.Get("Origin") == "") {
+	if hello.Role != "host" && hello.Role != "viewer" {
 		p.reject("authentication failed")
 		return
 	}
-	if hello.Role == "host" {
-		candidate := sha256.Sum256([]byte(hello.HostKey))
-		if subtle.ConstantTimeCompare(candidate[:], s.hostHash[:]) != 1 {
+	if hello.Type == "session" {
+		if r.Header.Get("Origin") != "" && !sameOrigin(r) || len(s.config.SessionPublicKey) != ed25519.PublicKeySize || s.config.SessionActive == nil {
 			p.reject("authentication failed")
 			return
 		}
-	}
-	ice, err := s.iceServers()
-	if err != nil {
-		p.reject("relay unavailable")
-		return
-	}
-	if err := s.register(p, hello, ice); err != nil {
-		p.reject(err.Error())
-		return
+		claims, err := sessionauth.Verify(s.config.SessionPublicKey, hello.Authorization, hello.Role, time.Now())
+		if err != nil || hello.Room != claims.SessionID || !s.config.SessionActive(claims.SessionID) {
+			p.reject("authentication failed")
+			return
+		}
+		ice, err := s.iceServersForSession(claims)
+		if err != nil {
+			p.reject("relay unavailable")
+			return
+		}
+		if err := s.registerSession(p, hello.Role, claims, ice); err != nil {
+			p.reject(err.Error())
+			return
+		}
+	} else {
+		if hello.Type != "hello" || !isHex(hello.Room, 32) || !isHex(hello.Token, 64) ||
+			(hello.Role == "viewer" && r.Header.Get("Origin") == "") {
+			p.reject("authentication failed")
+			return
+		}
+		if hello.Role == "host" {
+			candidate := sha256.Sum256([]byte(hello.HostKey))
+			if subtle.ConstantTimeCompare(candidate[:], s.hostHash[:]) != 1 {
+				p.reject("authentication failed")
+				return
+			}
+		}
+		ice, err := s.iceServers()
+		if err != nil {
+			p.reject("relay unavailable")
+			return
+		}
+		if err := s.register(p, hello, ice); err != nil {
+			p.reject(err.Error())
+			return
+		}
 	}
 	conn.SetReadLimit(maxMessageSize)
 	_ = conn.SetReadDeadline(time.Now().Add(s.config.IdleTimeout))
@@ -371,6 +409,112 @@ func (s *Server) register(p *peer, hello message, ice []iceServer) error {
 	return nil
 }
 
+func (s *Server) registerSession(p *peer, role string, claims sessionauth.Claims, ice []iceServer) error {
+	roomID := "session:" + claims.SessionID
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed || s.config.SessionActive == nil || !s.config.SessionActive(claims.SessionID) ||
+		(role != "host" && role != "viewer") {
+		return errors.New("authentication failed")
+	}
+	p.role = role
+	r := s.rooms[roomID]
+	newRoom := r == nil
+	if newRoom {
+		if len(s.rooms) >= s.config.MaxRooms {
+			return errors.New("session unavailable")
+		}
+		r = &room{nativeSession: true, authorization: claims}
+		s.rooms[roomID] = r
+	} else if !r.nativeSession || !sameSessionAuthorization(r.authorization, claims) {
+		return errors.New("authentication failed")
+	}
+	if role == "host" {
+		if r.host != nil {
+			return errors.New("session unavailable")
+		}
+		r.host = p
+	} else {
+		if r.viewer != nil {
+			return errors.New("session unavailable")
+		}
+		r.viewer = p
+	}
+	p.roomID = roomID
+	if !p.send(message{Type: "ready", ICEServers: ice}) {
+		return errors.New("relay unavailable")
+	}
+	if r.host != nil && r.viewer != nil {
+		var nonce [16]byte
+		if _, err := rand.Read(nonce[:]); err != nil {
+			stopRoomExpiry(r)
+			delete(s.rooms, roomID)
+			r.host.close()
+			r.viewer.close()
+			return errors.New("relay unavailable")
+		}
+		r.offered, r.answered = false, false
+		r.session = hex.EncodeToString(nonce[:])
+		hostICE := ice
+		if role == "viewer" {
+			var err error
+			hostICE, err = s.iceServersForSession(claims)
+			if err != nil {
+				delete(s.rooms, roomID)
+				r.host.close()
+				r.viewer.close()
+				return errors.New("relay unavailable")
+			}
+		}
+		if !r.host.send(message{Type: "peer-joined", Session: r.session, ICEServers: hostICE}) {
+			stopRoomExpiry(r)
+			delete(s.rooms, roomID)
+			r.host.close()
+			r.viewer.close()
+			return errors.New("relay unavailable")
+		}
+	}
+	if newRoom {
+		remaining := time.Until(time.Unix(claims.ExpiresAt, 0))
+		r.expiryTimer = time.AfterFunc(max(remaining, time.Millisecond), func() {
+			s.CloseSession(claims.SessionID)
+		})
+	}
+	return nil
+}
+
+func stopRoomExpiry(r *room) {
+	if r != nil && r.expiryTimer != nil {
+		r.expiryTimer.Stop()
+		r.expiryTimer = nil
+	}
+}
+
+func sameSessionAuthorization(left, right sessionauth.Claims) bool {
+	left.Audience, right.Audience = "", ""
+	return left == right
+}
+
+// CloseSession immediately tears down signaling peers for a revoked or ended
+// native session without affecting browser bearer-link rooms.
+func (s *Server) CloseSession(sessionID string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	roomID := "session:" + sessionID
+	r := s.rooms[roomID]
+	if r == nil || !r.nativeSession {
+		return
+	}
+	stopRoomExpiry(r)
+	delete(s.rooms, roomID)
+	if r.host != nil {
+		r.host.close()
+	}
+	if r.viewer != nil {
+		r.viewer.close()
+	}
+}
+
 func (s *Server) forward(p *peer, m message) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -419,6 +563,7 @@ func (s *Server) remove(p *peer) {
 		return
 	}
 	if r.host == p {
+		stopRoomExpiry(r)
 		delete(s.rooms, p.roomID)
 		if r.viewer != nil {
 			r.viewer.close()
@@ -478,6 +623,24 @@ func (p *peer) writeLoop() {
 }
 
 func (s *Server) iceServers() ([]iceServer, error) {
+	return s.iceServersWithTTL(s.config.CredentialTTL)
+}
+
+func (s *Server) iceServersForSession(claims sessionauth.Claims) ([]iceServer, error) {
+	remaining := time.Until(time.Unix(claims.ExpiresAt, 0))
+	if remaining <= 0 {
+		return nil, errors.New("session authorization expired")
+	}
+	if remaining > s.config.CredentialTTL {
+		remaining = s.config.CredentialTTL
+	}
+	return s.iceServersWithTTL(remaining)
+}
+
+func (s *Server) iceServersWithTTL(ttl time.Duration) ([]iceServer, error) {
+	if ttl <= 0 {
+		return nil, errors.New("invalid ICE credential lifetime")
+	}
 	servers := make([]iceServer, 0, 2)
 	if len(s.config.STUNURLs) > 0 {
 		servers = append(servers, iceServer{URLs: s.config.STUNURLs})
@@ -487,7 +650,7 @@ func (s *Server) iceServers() ([]iceServer, error) {
 		if _, err := rand.Read(nonce[:]); err != nil {
 			return nil, err
 		}
-		username := strconv.FormatInt(time.Now().Add(s.config.CredentialTTL).Unix(), 10) + ":" + hex.EncodeToString(nonce[:])
+		username := strconv.FormatInt(time.Now().Add(ttl).Unix(), 10) + ":" + hex.EncodeToString(nonce[:])
 		mac := hmac.New(sha1.New, []byte(s.config.TURNSecret))
 		_, _ = mac.Write([]byte(username))
 		servers = append(servers, iceServer{URLs: s.config.TURNURLs, Username: username, Credential: base64.StdEncoding.EncodeToString(mac.Sum(nil))})
@@ -505,6 +668,9 @@ func (s *Server) Close() error {
 	s.closed = true
 	for p := range s.peers {
 		p.close()
+	}
+	for _, r := range s.rooms {
+		stopRoomExpiry(r)
 	}
 	s.rooms = make(map[string]*room)
 	return nil

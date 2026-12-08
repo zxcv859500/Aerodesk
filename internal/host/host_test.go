@@ -3,11 +3,16 @@ package host
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/gorilla/websocket"
 	"github.com/pion/webrtc/v4"
 	"github.com/zxcv859500/Aerodesk/internal/protocol"
 )
@@ -28,6 +33,61 @@ func TestConfigRequiresTLSExceptLoopback(t *testing.T) {
 		if err := config.Validate(); err != nil {
 			t.Errorf("rejected %s: %v", address, err)
 		}
+	}
+}
+
+func TestPairedSessionHostUsesAudienceGrantAndStopsWhenRevoked(t *testing.T) {
+	authorization := strings.Repeat("a", 300) + "." + strings.Repeat("b", 86)
+	received := make(chan signalMessage, 1)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		connection, err := (&websocket.Upgrader{}).Upgrade(w, r, nil)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer connection.Close()
+		var hello signalMessage
+		if err := connection.ReadJSON(&hello); err != nil {
+			t.Error(err)
+			return
+		}
+		received <- hello
+		_ = connection.WriteJSON(signalMessage{Type: "error", Message: "authentication failed"})
+	}))
+	defer server.Close()
+	config := Config{
+		RelayURL:  "ws" + strings.TrimPrefix(server.URL, "http") + "/ws",
+		SessionID: strings.Repeat("1", 32), Authorization: authorization,
+	}
+	engine, err := New(config, strings.NewReader(""), io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := engine.connect(context.Background()); !errors.Is(err, ErrSessionAuthorizationRejected) {
+		t.Fatalf("revoked session error = %v", err)
+	}
+	select {
+	case hello := <-received:
+		if hello.Type != "session" || hello.Role != "host" || hello.Room != config.SessionID ||
+			hello.Authorization != authorization || hello.Token != "" || hello.HostKey != "" {
+			t.Fatalf("unexpected paired-session host greeting: %+v", hello)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("relay did not receive the paired-session host greeting")
+	}
+}
+
+func TestSessionConfigRejectsMixedLegacyCredentials(t *testing.T) {
+	config := Config{
+		RelayURL: "wss://relay.example/ws", SessionID: strings.Repeat("1", 32),
+		Authorization: strings.Repeat("a", 300) + "." + strings.Repeat("b", 86),
+	}
+	if err := config.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	config.Room = strings.Repeat("2", 32)
+	if err := config.Validate(); err == nil {
+		t.Fatal("paired-session config accepted legacy room credentials")
 	}
 }
 
