@@ -403,7 +403,8 @@ AD-001의 Mac 전용 동작과 AD-013의 외부 실측은 실제 기기·외부 
     Mac 캡처·브라우저 레이아웃·프로토콜 변경 범위를 결정한 뒤 별도 작업으로 나눕니다.
 - [ ] **AD-017 · RDP 리디렉션·관리 기능 우선순위 — 범위 미확정**
   - 클립보드, 오디오, 파일/드라이브, 프린터·장치 리디렉션과 기업형 정책·감사를
-    기존 AD-012/AD-011에서 분리할 후보로 기록했습니다. 요구사항 확정 전 구현하지 않습니다.
+    AD-012와 AD-011 초기 인증 범위에서 제외한 관리·감사 기능에서 분리할 후보로 기록했습니다.
+    요구사항 확정 전 구현하지 않습니다.
 - [ ] **AD-018 · 그래픽·텍스트 품질 및 코덱 전략 — 대기**
   - H.264 4:2:0과 RDP 그래픽 코덱의 차이를 기록했습니다. AD-005의 동일 조건
     가독성·대역폭·지연 측정 후 개선안을 결정하며, 측정 전 완료 처리하지 않습니다.
@@ -591,7 +592,8 @@ AD-001의 Mac 전용 동작과 AD-013의 외부 실측은 실제 기기·외부 
   - 등록 흐름: 현재는 host가 만든 세션 링크를 수동 입력합니다. 앞으로 native client는
     짧은 만료·1회 사용 pairing code와 host 승인으로 장치 키를 등록하고, 명시적 취소를
     제공합니다. native 개인키는 macOS Keychain/Windows CNG·자격 증명 저장소에 두고 서버에는
-    공개키·장치 ID·소유 관계·presence·취소 상태만 저장합니다. 계정 소유권과 동기화는 AD-011에서 정합니다.
+    공개키·장치 ID·승인된 pair 관계·presence·취소 상태만 저장합니다. 계정이나 client 간 동기화는
+    AD-011에 따라 초기 범위에 포함하지 않습니다.
   - 완료 기준과 범위: [네이티브 클라이언트 아키텍처](docs/native-client-architecture.md)의
     AD-010 저장 결정입니다. 이는 브라우저 목록의 영구 저장, native 앱, OS 보안 저장소,
     계정이나 pairing API가 구현되었다는 뜻이 아닙니다. 그 구현은 AD-027에 분리했습니다.
@@ -797,7 +799,7 @@ AD-001의 Mac 전용 동작과 AD-013의 외부 실측은 실제 기기·외부 
   - PR #68 merge 기록: head `e1ce2633dfcfd2742ec16d8a53c6335860ba1c64`의 [독립 리뷰](https://github.com/zxcv859500/Aerodesk/pull/68#issuecomment-7491768675)는 TODO 변경과 PR #67 근거, AD-028 대기 상태에 실행 가능한 발견 사항이 없다고 확인했습니다. PR-triggered run [47888815847](https://github.com/zxcv859500/Aerodesk/actions/runs/47888815847)은 Linux·Windows가 성공했고 macOS 첫 시도는 취소됐습니다. 취소된 macOS 재시도는 병합 시점에 대기 중이었으며, 동일 head의 push run [47888782056](https://github.com/zxcv859500/Aerodesk/actions/runs/47888782056)은 Linux·Windows·macOS 합성 검증 모두 통과했습니다. PR #68은 squash merge commit `cab37e50ff46eb02c77e0e37acd280f4cb208831`로 병합됐고 `origin/main`에서 같은 SHA를 확인했습니다.
   - PR #69 merge 기록: 최신 head `2d6673f9e465088c79343e4249d18ae696aa73c7`의 [독립 재리뷰](https://github.com/zxcv859500/Aerodesk/pull/69#issuecomment-7492955326)는 완료 상태와 검증 근거에 실행 가능한 발견 사항이 없다고 확인했습니다. PR-triggered run [47896813417](https://github.com/zxcv859500/Aerodesk/actions/runs/47896813417)의 Linux·Windows·macOS job이 모두 성공했습니다. 중복 push run [47896803225](https://github.com/zxcv859500/Aerodesk/actions/runs/47896803225)은 Linux ffmpeg 설치 중 취소했으며 검증 근거로 사용하지 않았습니다. PR #69는 squash merge commit `cbf79481d308e8825f29a5d76acf9ee3d0a34893`로 병합됐고 `origin/main`에서 같은 SHA를 확인했습니다.
 - [ ] **AD-027 · Native PC 디렉터리와 OS 보안 자격 증명 — 대기**
-  - 선행: AD-011의 계정/소유권 범위 결정, native client transport와 서비스 API 구현 계획.
+  - 선행: 완료한 AD-011의 accountless host-approved device-pairing 범위 결정, native client transport와 서비스 API 구현 계획.
   - 범위: persistent PC/device list, 1회 pairing 승인·취소, OS Keychain/Windows CNG·자격 증명 저장소에
     장치 개인키 저장, 서비스의 공개키 디렉터리와 presence를 구현합니다. browser bearer
     session token을 장기 저장하지 않습니다.
@@ -873,7 +875,20 @@ AD-001의 Mac 전용 동작과 AD-013의 외부 실측은 실제 기기·외부 
   - PR #74 병합 근거 (2026-12-07): 최신 head `ca091a5724654db7c294081cb4b3c89d49ffa291`의 [독립 리뷰](https://github.com/zxcv859500/Aerodesk/pull/74#issuecomment-7496091033)는 Linux CI 443 포트 호출과 격리 경계, TODO 근거에 실행 가능한 지적 없음으로 확인했습니다. PR Actions run [47918254832, attempt 2](https://github.com/zxcv859500/Aerodesk/actions/runs/47918254832)의 Linux·macOS·Windows job이 모두 성공했고, Linux에서 5349·443 TLS 시험을, macOS에서 앱 빌드와 direct/TURN E2E를 통과했습니다. 초기 시도의 Linux·macOS job은 취소됐고, macOS arm64 runner 용량 안내가 기록됐습니다. 두 job을 개별 재실행해 통과시켰습니다. 중복 push run [47918210470](https://github.com/zxcv859500/Aerodesk/actions/runs/47918210470)은 quota 절약을 위해 취소했고 검증으로 사용하지 않았습니다. PR #74는 squash merge commit `4c0b316071804bd9d18b08c854970c1730c88d61`로 병합됐으며 GitHub의 Merged 상태와 `origin/main`의 commit ancestry에서 확인했습니다.
   - 미완료: 5349·443 loopback 시험은 공인 인증서, 외부 TCP 443 접근성, L4 분기, 제한망 클라이언트,
     인증서 자동 갱신을 검증하지 않았습니다. 별도 공인 서버/IP 또는 L4 분기와 실제 제한망이 필요합니다.
-- [ ] **AD-011 · 인증 기능 확장:** 공유 링크 외 장치 인증·페어링·계정 지원이 필요한지 결정합니다.
+- [x] **AD-011 · 인증 기능 확장 범위 결정 — 완료 (설계 결정만)**
+  - 결정: 브라우저의 공유 링크는 임시 세션 접속 수단으로 유지하고 영구 저장하지 않습니다.
+    Native client는 짧은 만료·1회용 pairing code와 host 앱 사용자의 매번 명시적 승인,
+    취소 가능한 host/client 기기 키 페어를 필수로 합니다.
+  - 초기 범위: 중앙 사용자 계정, 외부 identity provider와 client 간 PC 목록 동기화는 넣지 않습니다.
+    PC 목록은 각 client의 OS 사용자 영역에 저장하고, 새 client는 host의 명시적 승인을 받아
+    각각 페어링합니다. 표시 이름과 host 플랫폼/capabilities는 각 client에 저장·캐시하고,
+    서버 디렉터리는 `hostDeviceID`–`clientDeviceID` 관계, 공개키, pair 상태, presence/lastSeen과
+    취소 상태만 보유합니다. 개인키·사용자 계정·room/token은 디렉터리 정보로 저장하지 않습니다.
+  - 근거: 계정 공급자나 기기 간 동기화 요구사항은 정해지지 않았지만 native PC 목록의 장기
+    자격 증명에는 공유 링크보다 취소 가능한 기기 identity가 필요합니다. 계정을 추가하지 않고
+    host 승인과 OS 키 저장으로 v1의 접근 통제를 한정합니다. client 분실 시 host에서 다시 페어링합니다.
+  - 제외: RDP 계정 로그인·NLA·MFA·기업형 정책/감사와의 동등성은 범위 밖이며, 무인 접속은
+    AD-012에서 별도로 결정합니다. 이 항목은 설계 결정만 완료하며 구현·실기기 검증은 AD-027에 남깁니다.
 - [ ] **AD-012 · 부가 기능:** 오디오, 클립보드, 파일 전송, 무인 접속, 다중 화면의
   필요성과 순서를 정한 뒤 각각 별도 작업으로 나눕니다.
 

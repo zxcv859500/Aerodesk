@@ -49,12 +49,12 @@
 전용 앱에는 다음 논리 모델이 필요합니다.
 
 ```text
-Device
-  id: stable device identifier
-  displayName: user-editable name
-  platform/capabilities: host OS, displays, input, clipboard, version
-  presence: offline | waiting | busy | error + lastSeen
-  credentialRef: OS secure-storage reference, never a bearer token in UI state
+Device (client-local PC-list entry)
+  id: paired host's stable device identifier
+  displayName: user-editable name stored on this client
+  platform/capabilities: host metadata cached locally from the authenticated pairing/session handshake
+  presence: offline | waiting | busy | error + lastSeen, fetched from the pair directory
+  credentialRef: local OS secure-storage reference for device key material, never a bearer token
 
 Session
   id: server-issued ephemeral session
@@ -64,9 +64,11 @@ Session
   expiresAt / reason
 ```
 
-장치 목록은 장치의 현재 상태를 표시하는 디렉터리이고, 미디어 세션은 별도의
-화면과 수명주기를 가져야 합니다. 목록에 보인다는 것을 세션 연결 가능 또는
-화면 캡처 가능의 증거로 취급하지 않습니다.
+장치 목록은 client OS 사용자별로 저장하며 다른 client로 동기화하지 않습니다. 사용자가
+정하는 표시 이름과 host 플랫폼·capability 캐시는 client에 저장합니다. 서비스의 pair
+디렉터리는 `hostDeviceID`, `clientDeviceID`, 공개키, pair 상태, presence/lastSeen, 취소
+상태만 보유합니다. 미디어 세션은 별도의 화면과 수명주기를 가지며, 목록에 보인다는 것을
+세션 연결 가능 또는 화면 캡처 가능의 증거로 취급하지 않습니다.
 
 #### AD-010 저장 범위 결정
 
@@ -83,18 +85,32 @@ Manager에 비밀을 맡기는 native bridge가 없으므로, bearer 자격 증�
 영구 저장하지 않습니다. 브라우저 새로고침 후 다시 연결하려면 호스트에서 새 링크를
 받거나 현재 공유 링크를 다시 입력해야 합니다.
 
-전용 native client의 등록된 PC 목록은 OS 사용자별로 유지하는 장치 디렉터리로
-정합니다. 표시 이름·플랫폼·마지막 상태는 계정/서버 디렉터리에서 제공하되, 계정
-소유권과 동기화 범위는 AD-011에서 정합니다. 각 native client와 host의 개인키는
-각각 macOS Keychain 또는 Windows CNG/자격 증명 저장소에 저장합니다. 서버에는
-장치 ID, 공개키, 소유 관계, presence 및 취소 상태만 두고 개인키와 room/token을
-저장하지 않습니다.
+전용 native client의 등록된 PC 목록은 OS 사용자별로 유지합니다. 목록의 각 호스트는
+host와 client 사이의 승인된 기기 페어에 대응합니다. 표시 이름과 host 플랫폼·capability
+정보는 각 client에 저장하고, 다른 client의 목록과 동기화하지 않습니다. 서비스의 pair
+디렉터리는 페어별 presence와 `lastSeen`만 제공합니다. 각 native client와 host의 개인키는
+각각 macOS Keychain 또는 Windows CNG/자격 증명 저장소에 저장합니다. 서버의 native pair
+디렉터리에는 기기 ID, 공개키, 페어 상태, presence/`lastSeen`, 취소 상태만 두며 개인키,
+사용자 계정, room/token을 디렉터리 정보로 저장하지 않습니다.
 
-현재 등록은 호스트가 만든 세션 링크를 사용자가 수동으로 붙여넣는 방식입니다.
-미래 native 등록은 만료가 짧고 한 번만 쓸 수 있는 pairing code와 host의 명시적
-승인으로 장치 키를 등록하며, 등록 취소도 제공해야 합니다. 이 결정은 저장 정책과
-흐름의 범위만 확정합니다. 영구 PC 목록, OS 보안 저장소 연동, 계정, pairing UI와
+현재 브라우저 등록은 호스트가 만든 세션 링크를 사용자가 수동으로 붙여넣는 방식이며,
+브라우저 저장 경계는 그대로 유지합니다. 영구 PC 목록, OS 보안 저장소 연동, pairing UI와
 등록 API는 [AD-027](../TODO.md) 구현 작업에 남깁니다.
+
+#### AD-011 인증·페어링 범위 결정
+
+- Native client에는 공유 링크 외의 장치 인증이 필요합니다. 장기 bearer 링크를 PC 목록에
+  저장하지 않고, client와 host의 장치 키 및 host가 승인한 페어를 사용합니다.
+- 모든 페어링은 만료가 짧고 한 번만 사용할 수 있는 pairing code와 host 앱 사용자의
+  명시적 승인을 모두 요구합니다. 승인된 키와 페어는 host가 취소할 수 있어야 합니다.
+- 첫 native 버전에는 중앙 사용자 계정·외부 identity provider·client 간 PC 목록 동기화를
+  넣지 않습니다. 목록은 각 client의 OS 사용자 영역에 저장하며, 새 client는 각 host에서
+  따로 승인받습니다. client 분실 시 계정 복구 대신 host에서 다시 페어링합니다.
+- 서버의 권한 단위는 사용자 계정이 아니라 승인된 `hostDeviceID`–`clientDeviceID` 페어입니다.
+  서버는 공개키와 페어·presence·취소 상태만 보유합니다. 계정 기반 소유권, 기기 간 목록
+  동기화, 로그인 복구가 필요해지면 별도 범위 결정 후 추가합니다.
+- 이 결정은 RDP 계정 로그인, NLA, MFA, 기업 정책·감사와의 동등성을 뜻하지 않습니다.
+  무인 접속 여부는 AD-012 범위 결정에 남깁니다.
 
 ### 2. 인증과 페어링
 
@@ -105,11 +121,13 @@ RDP형 제품의 등록·취소·권한 모델이 아닙니다.
 
 구현 시에는 다음 순서의 별도 pair 흐름이 필요합니다.
 
-1. host와 client가 짧은 수명의 pair code 또는 사용자 승인으로 서로의 공개키를
-   교환합니다. pair code는 특정 device ID/client ID 관계와 승인 세션에 묶고,
-   짧은 만료·일회 사용으로 제한합니다.
-2. 각 장치는 OS 보안 저장소에 비밀키를 만들고, 서버에는 공개키·장치 ID·소유자
-   관계와 취소 상태만 저장합니다.
+1. host와 client가 짧은 수명의 pair code로 서로의 공개키를 교환합니다. pair code는
+   특정 `hostDeviceID`/`clientDeviceID` 관계와 승인 세션에 묶고, 짧은 만료·일회 사용으로
+   제한합니다. host 앱 사용자는 매 pair 요청을 명시적으로 승인해야 합니다.
+2. 각 장치는 OS 보안 저장소에 비밀키를 만듭니다. 서버 pair 디렉터리에는
+   `hostDeviceID`/`clientDeviceID`, 두 장치의 공개키, pair 상태와 취소 상태만 저장하며,
+   owner account나 별도 소유자 관계는 두지 않습니다. 표시 이름과 host metadata cache는
+   각 client에 저장하고 presence/lastSeen은 pair별 서비스 정보로 제공합니다.
 3. 서버는 등록된 공개키로 client의 device ID, client ID, nonce, 만료 시각,
    pair 승인 ID 서명을 검증합니다. host는 같은 승인 ID와 서버가 서명한
    authorization을 검증한 뒤 challenge에 서명해 자신의 장치 키를 확인합니다.
@@ -120,9 +138,9 @@ RDP형 제품의 등록·취소·권한 모델이 아닙니다.
    교체는 새 공개키를 별도 승인으로 등록한 뒤 이전 키를 폐기하는 순서로 하고,
    세션 자격 증명은 room/token과 분리해 만료·취소·재발급을 지원합니다.
 
-이 작업에서는 계정 제공자, pair UI, 키 저장소 구현을 추가하지 않았습니다.
-실제 서비스 배포·계정·외부망 검증은 AD-003/AD-004/AD-008 및 후속 작업의
-외부 환경 조건으로 남깁니다.
+AD-011은 첫 native 버전에 계정 제공자를 두지 않기로 결정했습니다. Pair UI, 키 저장소와
+공개키 디렉터리 구현은 AD-027에 남깁니다. 실제 서비스 배포와 외부망 검증은
+AD-003/AD-004/AD-008 및 후속 작업의 외부 환경 조건으로 남깁니다.
 
 ### 3. Signaling과 세션 수명주기
 
