@@ -877,11 +877,13 @@ AD-001의 Mac 전용 동작과 AD-013의 외부 실측은 실제 기기·외부 
     인증서 자동 갱신을 검증하지 않았습니다. 별도 공인 서버/IP 또는 L4 분기와 실제 제한망이 필요합니다.
 - [x] **AD-011 · 인증 기능 확장 범위 결정 — 완료 (설계 결정만)**
   - 결정: 브라우저의 공유 링크는 임시 세션 접속 수단으로 유지하고 영구 저장하지 않습니다.
-    Native client는 승인된 기기 키 페어링과 취소 가능한 host/client 관계를 필수로 합니다.
+    Native client는 짧은 만료·1회용 pairing code와 host 앱 사용자의 매번 명시적 승인,
+    취소 가능한 host/client 기기 키 페어를 필수로 합니다.
   - 초기 범위: 중앙 사용자 계정, 외부 identity provider와 client 간 PC 목록 동기화는 넣지 않습니다.
     PC 목록은 각 client의 OS 사용자 영역에 저장하고, 새 client는 host의 명시적 승인을 받아
-    각각 페어링합니다. 서버 디렉터리는 `hostDeviceID`–`clientDeviceID` 관계, 공개키, presence와 취소
-    상태만 보유하고 개인키·사용자 계정·room/token을 디렉터리 정보로 저장하지 않습니다.
+    각각 페어링합니다. 표시 이름과 host 플랫폼/capabilities는 각 client에 저장·캐시하고,
+    서버 디렉터리는 `hostDeviceID`–`clientDeviceID` 관계, 공개키, pair 상태, presence/lastSeen과
+    취소 상태만 보유합니다. 개인키·사용자 계정·room/token은 디렉터리 정보로 저장하지 않습니다.
   - 근거: 계정 공급자나 기기 간 동기화 요구사항은 정해지지 않았지만 native PC 목록의 장기
     자격 증명에는 공유 링크보다 취소 가능한 기기 identity가 필요합니다. 계정을 추가하지 않고
     host 승인과 OS 키 저장으로 v1의 접근 통제를 한정합니다. client 분실 시 host에서 다시 페어링합니다.
