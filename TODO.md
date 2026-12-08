@@ -991,6 +991,24 @@ AD-001의 Mac 전용 동작과 AD-013의 외부 실측은 실제 기기·외부 
   - 제외: Windows UI, PC 목록·pairing 흐름, session transport, macOS·Linux credential store,
     Windows profile 이동·backup 및 두 실기기 간 연결은 이 작업에서 검증하지 않습니다.
 
+- [ ] **AD-032 · macOS Keychain client identity의 별도 프로세스 지속성 검증 — 진행 중**
+  - 선행: AD-030 Keychain adapter 구현.
+  - 범위: 격리된 Keychain service/account에 한 프로세스가 identity를 생성하고 종료한 뒤,
+    새 프로세스가 같은 item에서 Ed25519 공개키와 `deviceID`를 다시 파생하는지 hosted macOS
+    runner에서 검사합니다. seed나 서명 키 원문은 테스트 출력에 쓰지 않습니다.
+  - 완료 기준: 프로세스 간 재조회가 성공하고 첫 실행·재실행의 `deviceID`가 일치하며,
+    테스트 item 삭제와 기존 Keychain 테스트·macOS 앱 빌드가 통과합니다.
+  - 수정 head `bed8efb17bcbd22ec23c29805a8c4b273121b7fb`의 Actions run
+    [47995693594](https://github.com/zxcv859500/Aerodesk/actions/runs/47995693594)에서 Linux·Windows·macOS
+    세 job이 모두 통과했습니다. macOS runner의 Keychain process test와 Apple Silicon app build,
+    합성 direct/TURN 경로도 성공했습니다. 테스트 항목 삭제를 검사하지 않던 P2를 수정해 재검증했고
+    ([첫 리뷰와 수정 기록](https://github.com/zxcv859500/Aerodesk/pull/85#issuecomment-7507193955)),
+    재리뷰에서 완료된 run 상태를 TODO가 늦게 반영했다는 P3를 발견해 현재 문서에서 보정했습니다
+    ([재리뷰 기록](https://github.com/zxcv859500/Aerodesk/pull/85#issuecomment-7507323418)).
+    이 문서 수정 head의 최종 리뷰가 남아 있어 AD-032 완료 표시는 보류합니다.
+  - 제외: 앱 UI와 identity store의 앱 연결, 실제 PC pairing/session, Keychain 백업/복구,
+    hardware-backed 저장, Mac 실기기 검증은 이 작업에서 다루지 않습니다.
+
 ## 선택 항목 — 우선순위·범위 미확정
 
 - [ ] **AD-020 · 텍스트 클립보드 양방향 전달 — 외부 환경 필요**
