@@ -889,6 +889,7 @@ AD-001의 Mac 전용 동작과 AD-013의 외부 실측은 실제 기기·외부 
     host 승인과 OS 키 저장으로 v1의 접근 통제를 한정합니다. client 분실 시 host에서 다시 페어링합니다.
   - 제외: RDP 계정 로그인·NLA·MFA·기업형 정책/감사와의 동등성은 범위 밖이며, 무인 접속은
     AD-012에서 별도로 결정합니다. 이 항목은 설계 결정만 완료하며 구현·실기기 검증은 AD-027에 남깁니다.
+  - PR #79 병합 근거 (2026-12-08): 최종 head `8e43e901e0d8c6306899a8b3e053ad2601d9388f`의 [3차 독립 재리뷰](https://github.com/zxcv859500/Aerodesk/pull/79#issuecomment-7500313272)는 host 승인과 one-time pairing code의 필수 결합, client 로컬 metadata와 서버 pair directory 경계를 확인해 실행 가능한 발견 사항이 없다고 기록했습니다. 1·2차 발견 사항과 수정은 [1차 리뷰](https://github.com/zxcv859500/Aerodesk/pull/79#issuecomment-7500215196) 및 [2차 리뷰](https://github.com/zxcv859500/Aerodesk/pull/79#issuecomment-7500286624)에 남겼습니다. GitHub Actions PR run [47950772404](https://github.com/zxcv859500/Aerodesk/actions/runs/47950772404)의 Linux·macOS·Windows job이 모두 성공했고, 중복 push run `47950762827`은 취소해 검증으로 사용하지 않았습니다. PR #79는 squash merge commit `5a2ff0d362195ced4cbc0b897c181b4bfae32641`로 병합됐으며 GitHub의 Merged 상태를 확인했습니다.
 - [ ] **AD-012 · 부가 기능:** 오디오, 클립보드, 파일 전송, 무인 접속, 다중 화면의
   필요성과 순서를 정한 뒤 각각 별도 작업으로 나눕니다.
 
