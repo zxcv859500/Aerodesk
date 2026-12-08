@@ -478,6 +478,13 @@ AD-001의 Mac 전용 동작과 AD-013의 외부 실측은 실제 기기·외부 
     AD-033~AD-035 가상 완료 기준에 host 승인/client 화면의 접근성 트리·키보드 탐색·
     상태 알림·큰 글자 검사를 추가합니다.
     VoiceOver/Narrator 실제 사용감은 플랫폼 검증으로 남으며 가상 트리 검사만으로 완료 처리하지 않습니다.
+  - PR #87 병합 근거 (2026-12-08, AD-012·AD-017 범위 결정): 최종 head
+    `c3991db6722c0938e6e4278bdde407fd3fba7baf`의 [8차 독립 재리뷰](https://github.com/zxcv859500/Aerodesk/pull/87#issuecomment-7511611121)는
+    실행 가능한 발견 사항이 없다고 확인했습니다. 1–7차 리뷰의 발견·수정도 PR 대화에 각각 기록했습니다.
+    문서 전용 PR이라 Actions는 quota 절약을 위해 생략했고 로컬 결과를 GitHub check로 표시하지 않았습니다.
+    `git diff --check`는 통과했습니다. PR은 squash merge commit
+    `59f883853b38405a0bca719227cbd5578aa9c682`로 병합됐고, GitHub의 Merged 상태와 같은 SHA의
+    `origin/main`을 확인했습니다.
 - [ ] **AD-018 · 그래픽·텍스트 품질 및 코덱 전략 — 대기**
   - H.264 4:2:0과 RDP 그래픽 코덱의 차이를 기록했습니다. AD-005의 동일 조건
     가독성·대역폭·지연 측정 후 개선안을 결정하며, 측정 전 완료 처리하지 않습니다.
