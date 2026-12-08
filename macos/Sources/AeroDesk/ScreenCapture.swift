@@ -1,4 +1,5 @@
 import CoreGraphics
+import CoreImage
 import CoreMedia
 import CoreVideo
 import Foundation
@@ -15,6 +16,7 @@ final class ScreenCapture: NSObject, SCStreamOutput, SCStreamDelegate {
     var onResolutionFailure: ((String) -> Void)?
     var onStreamFailure: ((String) -> Void)?
     private let queue = DispatchQueue(label: "io.aerodesk.capture", qos: .userInteractive)
+    private let imageContext = CIContext(options: [.cacheIntermediates: false])
     @MainActor private var stream: SCStream?
     @MainActor private var isCapturing = false
     @MainActor private var captureGeneration = UUID()
@@ -205,7 +207,6 @@ final class ScreenCapture: NSObject, SCStreamOutput, SCStreamDelegate {
 
         queue.sync {
             isReconfiguring = true
-            latestBuffer = nil
         }
         do {
             try await stream.updateConfiguration(makeConfiguration(width: next.width, height: next.height))
@@ -217,15 +218,27 @@ final class ScreenCapture: NSObject, SCStreamOutput, SCStreamDelegate {
 
         do {
             try queue.sync {
+                let previousBuffer = latestBuffer
                 let previousEncoder = encoder
                 encoder = nil
                 previousEncoder?.close()
                 let replacement = try makeEncoder(width: next.width, height: next.height, bitrate: targetBitrate)
+                let resizedBuffer: CVPixelBuffer?
+                do {
+                    resizedBuffer = try previousBuffer.map {
+                        try resizedPixelBuffer($0, width: next.width, height: next.height)
+                    }
+                } catch {
+                    replacement.close()
+                    throw error
+                }
                 encoder = replacement
                 encoderWidth = next.width
                 encoderHeight = next.height
+                latestBuffer = resizedBuffer
+                if let resizedBuffer { encodeCachedFrame(resizedBuffer, with: replacement) }
+                else { replacement.requestKeyframe() }
                 isReconfiguring = false
-                replacement.requestKeyframe()
             }
             outputWidth = next.width
             outputHeight = next.height
@@ -239,9 +252,9 @@ final class ScreenCapture: NSObject, SCStreamOutput, SCStreamDelegate {
                     encoder = restored
                     encoderWidth = oldSize.width
                     encoderHeight = oldSize.height
-                    latestBuffer = nil
                     isReconfiguring = false
-                    restored.requestKeyframe()
+                    if let latestBuffer { encodeCachedFrame(latestBuffer, with: restored) }
+                    else { restored.requestKeyframe() }
                 }
             } catch {
                 onFailure?("화면 해상도 변경에 실패했고 이전 캡처 설정도 복구하지 못했습니다.")
@@ -294,18 +307,49 @@ final class ScreenCapture: NSObject, SCStreamOutput, SCStreamDelegate {
         return encoder
     }
 
+    /// Preserve the current desktop image as a new-size IDR when capture is idle.
+    /// CIImage scaling is used only once per resize; subsequent frames come from ScreenCaptureKit.
+    private func resizedPixelBuffer(_ source: CVPixelBuffer, width: Int, height: Int) throws -> CVPixelBuffer {
+        var destination: CVPixelBuffer?
+        let status = CVPixelBufferCreate(
+            kCFAllocatorDefault,
+            width,
+            height,
+            kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
+            nil,
+            &destination
+        )
+        guard status == kCVReturnSuccess, let destination else {
+            throw HostError.message("해상도 전환 프레임을 만들지 못했습니다 (\(status)).")
+        }
+        let scaleX = CGFloat(width) / CGFloat(CVPixelBufferGetWidth(source))
+        let scaleY = CGFloat(height) / CGFloat(CVPixelBufferGetHeight(source))
+        let image = CIImage(cvPixelBuffer: source)
+            .transformed(by: CGAffineTransform(scaleX: scaleX, y: scaleY))
+        imageContext.render(
+            image,
+            to: destination,
+            bounds: CGRect(x: 0, y: 0, width: CGFloat(width), height: CGFloat(height)),
+            colorSpace: nil
+        )
+        return destination
+    }
+
+    /// Called on the capture queue. Cached pixels have no current capture timestamp.
+    private func encodeCachedFrame(_ buffer: CVPixelBuffer, with encoder: H264Encoder) {
+        encoder.requestKeyframe()
+        nextFrameID &+= 1
+        encoder.encode(buffer, frameID: nextFrameID, captureCallbackUptimeNs: nil,
+                       at: CMClockGetTime(CMClockGetHostTimeClock()))
+    }
+
     func requestKeyframe() {
         queue.async { [weak self] in
             guard let self, let encoder = self.encoder else { return }
             encoder.requestKeyframe()
             // ScreenCaptureKit may send only idle notifications on a stationary
             // desktop. A joining/recovering viewer still needs a fresh IDR.
-            if let buffer = self.latestBuffer {
-                self.nextFrameID &+= 1
-                // This re-encodes an old buffer; do not report its age as capture latency.
-                encoder.encode(buffer, frameID: self.nextFrameID, captureCallbackUptimeNs: nil,
-                               at: CMClockGetTime(CMClockGetHostTimeClock()))
-            }
+            if let buffer = self.latestBuffer { self.encodeCachedFrame(buffer, with: encoder) }
         }
     }
 

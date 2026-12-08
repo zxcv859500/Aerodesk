@@ -42,7 +42,8 @@ viewer는 원격 화면 stage의 크기와 `devicePixelRatio`를 읽어 제한�
 fixture 사이를 전환합니다. 직접 연결과 강제 TURN 경로 모두에서 브라우저가 새 SPS/PPS와
 키프레임을 디코딩해 `videoWidth`/`videoHeight`를 갱신하고, 새 영상 크기 기준 포인터
 좌표를 host에 전달하는 것을 확인했습니다. 캡처 큐는 인코더 교체 뒤 늦게 도착한 구 인코더
-출력도 폐기하도록 구현했으며, 이 네이티브 콜백 동작은 Mac 실기기 검증 대기입니다.
+출력도 폐기하고 마지막 완료 프레임을 새 크기로 바꿔 첫 IDR로 보내도록 구현했습니다.
+이 네이티브 콜백·프레임 경로는 Mac 실기기 검증 대기입니다.
 강제 TURN은 선택 candidate에서 `relay/relay`를
 확인했습니다. `npm --prefix web test` 16/16, Docker `go test -race ./...`, `go vet ./...`,
 engine 및 TURN fixture 빌드도 통과했습니다. container 빌드는 Git VCS metadata가 없어

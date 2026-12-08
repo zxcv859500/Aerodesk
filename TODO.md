@@ -440,7 +440,8 @@ AD-001의 Mac 전용 동작과 AD-013의 외부 실측은 실제 기기·외부 
     재설정 중 프레임을 버리고 encoder 크기와 일치하지 않는 캡처 버퍼를 거르며, 인코더
     생성 실패 시 이전 크기 설정을 복구합니다. 이전 인코더에서 늦게 도착한 출력 콜백도
     capture queue에서 현재 인코더와 대조해 전환된 스트림에 섞이지 않도록 버립니다.
-    macOS 디스플레이 모드는 변경하지 않습니다.
+    마지막 완료 프레임은 새 크기로 변환해 새 인코더의 첫 IDR로 넣으므로, 정지 화면에서도
+    해상도 전환 뒤 새 스트림을 시작할 수 있습니다. macOS 디스플레이 모드는 변경하지 않습니다.
   - Cloud 가상 검증 (2026-12-08): `npm --prefix web test` 16/16, Docker `go test -race ./...`,
     `go vet ./...`, Go engine/turn-fixture 빌드가 통과했습니다. 빌드는 컨테이너에 Git VCS
     metadata가 없어 `-buildvcs=false`를 사용했습니다. 직접 WebRTC와 강제 TURN E2E에서
