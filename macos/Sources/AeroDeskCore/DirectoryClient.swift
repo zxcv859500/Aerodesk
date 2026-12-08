@@ -21,7 +21,7 @@ public enum DirectoryClientError: LocalizedError {
         case .invalidResponse:
             return "The directory returned an invalid response."
         case .sessionRequestOutcomeUnknown:
-            return "The session request may have reached the host; checking its status before retrying."
+            return "The session request may have reached the directory; checking its status before retrying."
         case let .httpStatus(status):
             return "The directory request failed with HTTP \(status)."
         case let .randomFailure(status):
@@ -525,6 +525,11 @@ public struct DirectoryClient {
                 )
             )
         } catch {
+            if let directoryError = error as? DirectoryClientError,
+               case let .httpStatus(status) = directoryError,
+               (400..<500).contains(status) {
+                throw directoryError
+            }
             throw DirectoryClientError.sessionRequestOutcomeUnknown(pending)
         }
         guard response.sessionId == challenge.sessionId, response.pairId == pairID,
