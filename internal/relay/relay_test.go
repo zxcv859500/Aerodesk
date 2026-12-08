@@ -493,6 +493,45 @@ func TestNativeSessionAuthorizationAndSyntheticWebRTC(t *testing.T) {
 	}
 }
 
+func TestNativeSessionViewerCanWaitForHostBeforeOffering(t *testing.T) {
+	serverPublic, serverPrivate, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	claims := sessionauth.Claims{
+		Version: 1, SessionID: strings.Repeat("9", 32), ClientID: strings.Repeat("8", 64),
+		HostID: strings.Repeat("7", 64), PairID: strings.Repeat("6", 32),
+		ClientNonce: strings.Repeat("5", 64), ServerNonce: strings.Repeat("4", 64), HostNonce: strings.Repeat("3", 64),
+		Approval: "approved", IssuedAt: time.Now().Unix(), ExpiresAt: time.Now().Add(time.Minute).Unix(),
+	}
+	claims.Audience = "viewer"
+	viewerToken, err := sessionauth.Sign(serverPrivate, claims)
+	if err != nil {
+		t.Fatal(err)
+	}
+	claims.Audience = "host"
+	hostToken, err := sessionauth.Sign(serverPrivate, claims)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := setup(t, func(c *Config) {
+		c.SessionPublicKey = serverPublic
+		c.SessionActive = func(string) bool { return true }
+	})
+	viewer := h.dial(t, false)
+	send(t, viewer, message{Type: "session", Role: "viewer", Room: claims.SessionID, Authorization: viewerToken})
+	read(t, viewer, "ready")
+
+	host := h.dial(t, false)
+	send(t, host, message{Type: "session", Role: "host", Room: claims.SessionID, Authorization: hostToken})
+	read(t, host, "ready")
+	hostJoined := read(t, host, "peer-joined")
+	viewerJoined := read(t, viewer, "peer-joined")
+	if hostJoined.Session == "" || viewerJoined.Session != hostJoined.Session {
+		t.Fatalf("peer session notification mismatch: host=%+v viewer=%+v", hostJoined, viewerJoined)
+	}
+}
+
 func TestNativeSessionAuthorizationExpiryClosesIdleRelayPeer(t *testing.T) {
 	serverPublic, serverPrivate, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
@@ -620,8 +659,9 @@ func runNativeSessionWebRTC(t *testing.T, forceTURN bool) {
 	send(t, viewerWS, message{Type: "session", Role: "viewer", Room: claims.SessionID, Authorization: viewerToken})
 	viewerReady := read(t, viewerWS, "ready")
 	hostJoined := read(t, hostWS, "peer-joined")
-	if hostJoined.Session == "" || (forceTURN && (len(hostReady.ICEServers) == 0 || len(viewerReady.ICEServers) == 0)) {
-		t.Fatalf("session peers did not receive signaling configuration: host=%+v viewer=%+v joined=%+v", hostReady, viewerReady, hostJoined)
+	viewerJoined := read(t, viewerWS, "peer-joined")
+	if hostJoined.Session == "" || viewerJoined.Session != hostJoined.Session || (forceTURN && (len(hostReady.ICEServers) == 0 || len(viewerReady.ICEServers) == 0)) {
+		t.Fatalf("session peers did not receive signaling configuration: host=%+v viewer=%+v hostJoined=%+v viewerJoined=%+v", hostReady, viewerReady, hostJoined, viewerJoined)
 	}
 	if forceTURN {
 		for _, ready := range []message{hostReady, viewerReady} {

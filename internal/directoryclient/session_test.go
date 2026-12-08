@@ -320,6 +320,9 @@ func TestSessionEndAndPairRevocationImmediatelyCloseActiveRelaySessions(t *testi
 	if got := readType(hostSocket); got != "peer-joined" {
 		t.Fatalf("host join response = %q, want peer-joined", got)
 	}
+	if got := readType(viewerSocket); got != "peer-joined" {
+		t.Fatalf("viewer join response = %q, want peer-joined", got)
+	}
 	if err := client.EndSession(ctx, session.SessionID, pairing.PairID, "viewer"); err != nil {
 		t.Fatalf("end active relay session: %v", err)
 	}
@@ -361,6 +364,9 @@ func TestSessionEndAndPairRevocationImmediatelyCloseActiveRelaySessions(t *testi
 	}
 	if got := readType(hostSocket); got != "peer-joined" {
 		t.Fatalf("second host join response = %q, want peer-joined", got)
+	}
+	if got := readType(viewerSocket); got != "peer-joined" {
+		t.Fatalf("second viewer join response = %q, want peer-joined", got)
 	}
 
 	if err := host.RevokePairing(ctx, pairing.PairID); err != nil {

@@ -15,6 +15,9 @@ let package = Package(
         .executableTarget(name: "AeroDesk", dependencies: ["AeroDeskCore"], linkerSettings: [
             .linkedFramework("AppKit"),
             .linkedFramework("ScreenCaptureKit"),
+            .linkedFramework("AVFoundation"),
+            .linkedFramework("CoreMedia"),
+            .linkedFramework("QuartzCore"),
             .linkedFramework("VideoToolbox"),
             .linkedFramework("ApplicationServices"),
             .linkedFramework("Security"),

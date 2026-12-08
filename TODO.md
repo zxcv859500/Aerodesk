@@ -1347,16 +1347,26 @@ AD-001의 Mac 전용 동작과 AD-013의 외부 실측은 실제 기기·외부 
     `swift test --package-path macos --filter AeroDeskUITests.SessionApprovalAccessibilityTests`로 남아 있고,
     실제 Mac 권한·입력, 장치 간 pairing과 외부망 검증도 미완료이므로 AD-033은 완료 처리하지 않습니다.
 
-- [ ] **AD-034 · macOS native paired-session client**
+- [ ] **AD-034 · macOS native paired-session client — 진행 중**
   - 선행: AD-033.
   - 범위: Keychain identity로 paired host를 선택해 세션을 요청하고 승인 대기/취소/종료 상태를
     표시하며, 합의된 native transport에서 영상을 표시하고 입력·텍스트 클립보드를 연결합니다.
-  - 가상 완료 기준: Swift 상태 모델·UI 구성 테스트, API/signaling mock, macOS CI 빌드와
-    합성 미디어 계약을 검증합니다. clipboard adapter 시험은 명시적 사용자 동작만 전송하고
-    UTF-8 8,192바이트를 허용하며 8,193바이트는 pasteboard를 변경하지 않고 거부하는지 확인합니다.
-    접근성 트리의 이름/역할·상태 알림, 키보드만으로의 주요 흐름 이동·실행, 큰 글자 레이아웃도
-    확인합니다. 실제 화면 표시·키보드/포인터 및 pasteboard 권한, VoiceOver 실제 사용감은
-    별도 플랫폼 검증으로 남깁니다.
+  - 구현: **원격 연결** 화면, Keychain 기반 pair 선택·세션 요청/승인 대기/취소/종료, server-signed
+    viewer grant 검증, native Go viewer sidecar, H.264 RTP reassembly와 CoreMedia renderer,
+    pointer/wheel/supported-key control, focus-loss `release`, 명시적 양방향 text transfer를 연결했습니다.
+    Viewer가 먼저 relay에 도착해도 host 합류 알림을 기다린 뒤 offer를 보내도록 relay 계약을 확장했습니다.
+  - Cloud Linux/Docker 가상 검증: `go test -count=1 ./...`, `go test -race -count=1 ./...`,
+    `go vet ./...`, `GOOS=windows GOARCH=amd64 go build -buildvcs=false ./...` 통과.
+    viewer sidecar가 loopback approved session에서 합성 H.264 IDR과 `clipboard-set` control을
+    주고받는 통합 시험, H.264 single-NAL/STAP-A/FU-A·Annex-B와 8 KiB 경계 단위 시험,
+    relay direct/TURN E2E도 통과했습니다. Windows 교차 빌드는 Go 공통 엔진만 확인합니다.
+  - Mac 검증 대기: Linux runner에는 Swift/macOS SDK가 없어 Swift API/CoreMedia/UI 시험과 앱 빌드를
+    실행하지 않았습니다. 이 브랜치가 push되면 이 채팅의 Mac에서 아래 순서로 빌드·시험하고 결과를
+    회신해야 합니다: `./scripts/build-macos.sh`; `swift test --package-path macos --filter AeroDeskCoreTests`;
+    `swift test --package-path macos --filter AeroDeskUITests.ViewerSessionAccessibilityTests`;
+    `swift test --package-path macos --filter AeroDeskUITests.SessionApprovalAccessibilityTests`.
+  - 실제 화면 표시·키보드/포인터 주입, OS pasteboard 권한, VoiceOver 사용감과 장치 간 pairing/외부망은
+    별도 검증으로 남깁니다. 이 항목은 구현과 Linux 검증만으로 완료 처리하지 않습니다.
 
 - [ ] **AD-035 · Windows native paired-session client**
   - 선행: AD-033.
