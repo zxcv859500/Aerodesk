@@ -398,9 +398,33 @@ AD-001의 Mac 전용 동작과 AD-013의 외부 실측은 실제 기기·외부 
     `6d92fc3ad2a631181dc19ca650f96d3e88e9be1b`로 병합됐고 `origin/main`에서 같은 SHA를 확인했습니다.
   - 후속 PR [#71](https://github.com/zxcv859500/Aerodesk/pull/71) merge 기록: head `4954e6d31a63cccf3b248b7eaff576552649652f`의 [독립 리뷰](https://github.com/zxcv859500/Aerodesk/pull/71#pullrequestreview-6228352456)는 두 변경 파일과 만료 거부 판정을 검토해 발견 사항 없음으로 기록했습니다. `bash -n scripts/test-turn-tls.sh`와 Docker coturn TLS/유효 할당/만료 거부/TEST-NET peer 시험이 로컬에서 통과했고, 같은 시험을 두 차례 실행했습니다. Actions run/status와 필수 체크는 보고되지 않았으며 로컬 결과만 사용했습니다. PR은 squash merge commit `501e679bf572d51f2480d5d95761cfde08e0d548`로 병합됐고 `origin/main`에서 같은 SHA를 확인했습니다. 실제 12시간 만료, 브라우저 자동 갱신, 외부망과 실기기 검증은 계속 미완료입니다.
   - PR #75 병합 근거 (2026-12-07): 최신 head `891f74c143cde4ba3bb32c0f420335b2f648ac56`의 [독립 리뷰](https://github.com/zxcv859500/Aerodesk/pull/75#issuecomment-7497065074)는 loopback listener 경계, TURN 프로세스 재시작 후 새 peer·영상·credential fingerprint·`relay/relay` 확인과 문서의 미완료 범위를 검토해 실행 가능한 발견 사항 없음을 확인했습니다. PR Actions run [47925113950](https://github.com/zxcv859500/Aerodesk/actions/runs/47925113950)의 Linux `engine-and-viewer`, macOS `macos-build`, Windows `windows-and-viewer`가 모두 성공했고 직접·강제 TURN E2E를 포함합니다. 동일 head의 push run `47925069817`도 성공했으며 branch 필수 checks는 설정되지 않았습니다. 로컬 Docker Go race/vet/build, 브라우저 단위 12/12, direct 72프레임 및 forced-TURN 72·73프레임 재시작 복구 시험도 통과했습니다. PR #75는 squash merge commit `311ab94ac25dca309085e54dbe487038c9e691e8`로 병합됐고 GitHub Merged 상태와 `origin/main` ancestry에서 확인했습니다. 실제 12시간 만료, 운영 coturn·외부망 복구와 무중단 자격 증명 갱신은 미검증 상태로 남습니다.
-- [ ] **AD-016 · 동적 해상도·다중 디스플레이 — 범위 미확정**
-  - RDP의 다중 모니터·동적 해상도와 현재 단일 선택 디스플레이를 비교했습니다.
-    Mac 캡처·브라우저 레이아웃·프로토콜 변경 범위를 결정한 뒤 별도 작업으로 나눕니다.
+- [x] **AD-016 · 동적 해상도·다중 디스플레이 범위 결정 — 완료 (설계 결정만)**
+  - 코드 확인: 호스트는 공유 시작 전에 `SCDisplay` 하나를 선택하고, 캡처 시작 시
+    원본 픽셀 크기를 최대 1920×1080으로 축소해 H.264 인코더와 ScreenCaptureKit 설정을
+    고정합니다. 브라우저 창 크기 변경은 `object-fit: contain`으로 표시 크기만 바꾸며,
+    포인터 매핑은 영상의 현재 intrinsic 크기를 사용합니다. 세션 중 해상도 협상이나
+    복수 디스플레이 전송은 구현되어 있지 않습니다.
+  - 결정: 동적 해상도 작업은 macOS 디스플레이 모드를 변경하지 않고, 뷰어 크기 변경에 맞춰
+    캡처 출력과 H.264 프레임 크기만 세션 중 조정하는 범위로 정의합니다. 구현·합성 영상
+    가상 검증은 AD-029로 분리합니다. ScreenCaptureKit·하드웨어 인코더·실제 화면 변경은
+    AD-001의 Mac 검증을 통과하기 전까지 완료 처리하지 않습니다.
+  - 결정: 동시에 여러 디스플레이를 보여주는 기능은 이 작업에 포함하지 않습니다. AD-012에서
+    필요성과 우선순위를 먼저 정하고, 확정된 경우에만 별도 구현 작업을 추가합니다.
+    현재 동작은 공유 시작 전에 고른 한 화면이며, 캡처 복구 시 대체 화면을 고르는 처리는
+    동시 다중 화면 지원으로 간주하지 않습니다.
+  - 근거: [RDP 기능 동등성 기준](docs/rdp-feature-parity.md),
+    [RDP 격차 분석](docs/rdp-gap-analysis.md).
+- [ ] **AD-029 · 뷰어 크기에 따른 세션 중 영상 해상도 조정 — 대기**
+  - 범위: viewer의 유효 표시 크기 변경을 host에 전달하고, host가 macOS 디스플레이 모드는
+    바꾸지 않은 채 캡처 출력 크기와 H.264 인코더 크기를 조정합니다. 오래되거나 잘못된
+    요청의 제한, 빠른 크기 변경 합치기, 인코더 재생성 중 프레임·입력 처리, 새 SPS/PPS와
+    키프레임을 포함한 복구 동작을 정합니다.
+  - 가상 완료 기준: 합성 H.264 송신기가 세션 중 서로 다른 크기의 키프레임 스트림으로
+    전환하는 직접·TURN E2E를 추가합니다. 브라우저 intrinsic 크기와 포인터 매핑이 새 크기에
+    맞게 바뀌고, 전환 중 JS 오류·오래된 영상·입력 좌표 오류가 없음을 확인합니다.
+  - 외부 완료 기준: AD-001 환경에서 실제 ScreenCaptureKit 캡처 크기 변경, 하드웨어 인코더
+    재생성, Retina/외장 디스플레이 전환과 장시간 반복을 확인합니다. 가상 검증만으로 이
+    외부 조건을 완료 처리하지 않습니다.
 - [ ] **AD-017 · RDP 리디렉션·관리 기능 우선순위 — 범위 미확정**
   - 클립보드, 오디오, 파일/드라이브, 프린터·장치 리디렉션과 기업형 정책·감사를
     AD-012와 AD-011 초기 인증 범위에서 제외한 관리·감사 기능에서 분리할 후보로 기록했습니다.
