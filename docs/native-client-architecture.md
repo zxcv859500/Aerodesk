@@ -86,11 +86,12 @@ Manager에 비밀을 맡기는 native bridge가 없으므로, bearer 자격 증�
 받거나 현재 공유 링크를 다시 입력해야 합니다.
 
 전용 native client의 등록된 PC 목록은 OS 사용자별로 유지합니다. 목록의 각 호스트는
-host와 client 사이의 승인된 기기 페어에 대응합니다. 표시 이름·플랫폼·마지막 상태는
-그 페어의 디렉터리 정보로 제공하며, 다른 client의 목록과 자동 동기화하지 않습니다.
-각 native client와 host의 개인키는 각각 macOS Keychain 또는 Windows CNG/자격 증명
-저장소에 저장합니다. 서버의 native 페어 디렉터리에는 기기 ID, 공개키, 페어 상태·presence·
-취소 상태만 두며 개인키, 사용자 계정, room/token을 디렉터리 정보로 저장하지 않습니다.
+host와 client 사이의 승인된 기기 페어에 대응합니다. 표시 이름과 host 플랫폼·capability
+정보는 각 client에 저장하고, 다른 client의 목록과 동기화하지 않습니다. 서비스의 pair
+디렉터리는 페어별 presence와 `lastSeen`만 제공합니다. 각 native client와 host의 개인키는
+각각 macOS Keychain 또는 Windows CNG/자격 증명 저장소에 저장합니다. 서버의 native pair
+디렉터리에는 기기 ID, 공개키, 페어 상태, presence/`lastSeen`, 취소 상태만 두며 개인키,
+사용자 계정, room/token을 디렉터리 정보로 저장하지 않습니다.
 
 현재 브라우저 등록은 호스트가 만든 세션 링크를 사용자가 수동으로 붙여넣는 방식이며,
 브라우저 저장 경계는 그대로 유지합니다. 영구 PC 목록, OS 보안 저장소 연동, pairing UI와
