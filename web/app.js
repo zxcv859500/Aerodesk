@@ -10,6 +10,7 @@ import {
 } from "./input.js";
 import { recoveryDecision, shouldRetryRelayError } from "./recovery.js";
 import { createTelemetry, setBoundedMapEntry } from "./telemetry.js";
+import { resolutionRequest } from "./resolution.js";
 
 const $ = (id) => document.getElementById(id);
 const video = $("remote-video");
@@ -266,6 +267,7 @@ function closeSession(context = current) {
   if (context === current) setControl(false);
   clearTimeout(context.connectionTimer);
   clearTimeout(context.recoveryTimer);
+  clearTimeout(context.resolutionTimer);
   clearInterval(context.statsTimer);
   context.cancelGather?.();
   context.channel?.close();
@@ -472,6 +474,7 @@ async function startPeer(context, iceServers) {
     pasteClipboard.disabled = true;
     copyClipboard.disabled = true;
     sendControl({ type: "quality", bitrate: Number($("quality").value) });
+    requestResolution(context);
     context.statsTimer = setInterval(() => updateStats(context), 1000);
     updateStats(context);
   };
@@ -639,6 +642,39 @@ function sendControl(data) {
     return false;
   }
 }
+
+function requestResolution(context) {
+  if (!context?.active || context !== current) return;
+  const rect = stage.getBoundingClientRect();
+  const requested = resolutionRequest(
+    rect.width,
+    rect.height,
+    window.devicePixelRatio || 1,
+  );
+  if (!requested) return;
+  if (
+    (context.pendingResolution?.width === requested.width &&
+      context.pendingResolution?.height === requested.height) ||
+    (context.requestedResolution?.width === requested.width &&
+      context.requestedResolution?.height === requested.height)
+  ) return;
+  context.pendingResolution = requested;
+  clearTimeout(context.resolutionTimer);
+  context.resolutionTimer = setTimeout(() => {
+    context.resolutionTimer = 0;
+    const next = context.pendingResolution;
+    context.pendingResolution = null;
+    if (!next || !context.active || context !== current) return;
+    if (sendControl({ type: "resize", width: next.width, height: next.height }))
+      context.requestedResolution = next;
+  }, 250);
+}
+
+if (typeof ResizeObserver !== "undefined") {
+  const stageResolutionObserver = new ResizeObserver(() => requestResolution(current));
+  stageResolutionObserver.observe(stage);
+}
+window.addEventListener("resize", () => requestResolution(current));
 
 function isClipboardCopyShortcut(event) {
   return (

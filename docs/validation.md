@@ -35,6 +35,27 @@ TLS 검증을 끈 결과가 아니며, 해당 Cloud 실행환경의 프록시 �
 환경이나 M2 Mac 캡처·입력·성능 검증 결과가 아닙니다. macOS 컴파일 결과는
 [GitHub Actions](https://github.com/zxcv859500/Aerodesk/actions)에서 커밋별로 확인합니다.
 
+### AD-029 동적 해상도 가상 E2E (2026-12-08)
+
+viewer는 원격 화면 stage의 크기와 `devicePixelRatio`를 읽어 제한된 resize 요청을
+제어 채널로 보냅니다. 테스트 host는 이 요청을 받아 640×360과 1280×720 합성 H.264
+fixture 사이를 전환합니다. 직접 연결과 강제 TURN 경로 모두에서 브라우저가 새 SPS/PPS와
+키프레임을 디코딩해 `videoWidth`/`videoHeight`를 갱신하고, 새 영상 크기 기준 포인터
+좌표를 host에 전달하는 것을 확인했습니다. 캡처 큐는 인코더 교체 뒤 늦게 도착한 구 인코더
+출력도 폐기하고 마지막 완료 프레임을 새 크기로 바꿔 첫 IDR로 보내도록 구현했습니다.
+이 네이티브 콜백·프레임 경로는 Mac 실기기 검증 대기입니다.
+강제 TURN은 선택 candidate에서 `relay/relay`를
+확인했습니다. `npm --prefix web test` 16/16, Docker `go test -race ./...`, `go vet ./...`,
+engine 및 TURN fixture 빌드도 통과했습니다. container 빌드는 Git VCS metadata가 없어
+`-buildvcs=false`를 사용했습니다.
+
+첫 E2E 실행에서 새 `resolution.js` 모듈이 정적 asset embed 목록과 HTTP allowlist에
+빠진 것을 발견해 수정했습니다. 수정 후 direct와 forced-TURN E2E를 모두 다시 통과했습니다.
+이 시험은 Go transport와 브라우저 decoder에 합성 스트림을 보내는 가상 검사입니다.
+실제 Mac의 ScreenCaptureKit `updateConfiguration`, VideoToolbox 하드웨어 encoder 교체와
+복구, Retina/외장 디스플레이, 장시간 반복은 검증하지 않았습니다. 해당 조건은 AD-001에서
+Mac을 사용해 확인합니다.
+
 ### Cloud Docker 가상 기기 경로 (2026-12-07)
 
 Cloud Linux executor에서 Docker 29.9.2로 실행한 격리 컨테이너에서 commit

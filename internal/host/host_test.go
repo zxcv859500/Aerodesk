@@ -264,6 +264,20 @@ func TestWebRTCVideoAndValidatedControl(t *testing.T) {
 			t.Fatal("quality did not reach encoder")
 		}
 	}
+	if err = control.SendText(`{"type":"resize","width":1280,"height":720}`); err != nil {
+		t.Fatal(err)
+	}
+	found = false
+	for !found {
+		select {
+		case event := <-emitted:
+			found = strings.Contains(string(event), `"type":"resize"`) &&
+				strings.Contains(string(event), `"width":1280`) &&
+				strings.Contains(string(event), `"height":720`)
+		case <-ctx.Done():
+			t.Fatal("resize request did not reach native host")
+		}
+	}
 	if err = control.SendText(`{"type":"key","action":"down","code":"Execute"}`); err != nil {
 		t.Fatal(err)
 	}
