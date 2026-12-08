@@ -204,6 +204,89 @@ Cloud Linux에서 `npm run test:e2e`와 `E2E_TURN=1 npm run test:e2e`를 각각 
 각각 62프레임과 60프레임을 디코딩했습니다. 실제 Mac 화면 캡처나 OS 보안 저장소는
 사용하지 않았습니다.
 
+### AD-027 디렉터리 API 가상 검증 (2026-12-08)
+
+Linux Docker의 Go 1.27에서 `go test -race ./...`, `go vet ./...`, engine/fixture 빌드를
+실행했습니다. 디렉터리 통합 테스트는 `-race -count=20`으로 반복했습니다. 영속 디렉터리
+생성·재시작, host/client Ed25519 proof, host 초대 서명 확인,
+명시적 승인·취소, 취소 상태 재시작 보존, 1회 코드 재사용 거부, 만료 코드 거부,
+동시 redemption 중 한 번만 성공하는 불변식, 잘못된 서명 거부, heartbeat의 stale replay
+거부와 90초 이후 offline 계산을 검사합니다. 디렉터리 파일에 private key나 host bearer key가
+없고 POSIX 파일 mode가 `0600`인지도 확인합니다. 브라우저 단위 16/16, 새 바이너리의 direct
+E2E 90프레임과 forced-TURN E2E 91프레임도 통과했습니다.
+
+추가 컨테이너 smoke test는 static Go 바이너리를 read-only/nonroot distroless 컨테이너에서
+기동해 `/healthz`, `AERODESK_DIRECTORY_PATH` 경로의 signed host bootstrap route와
+서명된 device-list 조회를 확인했습니다. host 공개키를 등록한 뒤 컨테이너를 재시작하고
+같은 키로 조회해 named volume의 데이터가 유지되는 것을 확인했습니다. Docker volume에서
+data directory는 `0700`, state file은 `0600`이며
+소유자는 `65532:65532`였습니다. 이때 volume 디렉터리가 `0755`로 생성되는 구성을 발견해
+Dockerfile `COPY --chmod=0700`을 적용하고 다시 확인했습니다. `docker compose config --quiet`도
+통과했습니다.
+
+PR #82의 첫 독립 리뷰에서 발견된 세 가지 항목을 수정했습니다. 초대 생성은 저장소 mutex를
+얻은 뒤 만료를 다시 확인합니다. host 1,024개, invite 4,096개, 전체 pairing 4,096개·host별
+256개, replay ID 16,384개의 상한을 두고, 30일 지난 pending/revoked pairing과 180일 동안
+pair가 없는 비활성 host를 다음 변경 때 정리합니다. 승인된 pairing은 자동 삭제하지 않습니다.
+일반 요청의 replay 용량 중 4,096개를 revoke에 예약해 일반 변경이 503으로 거부되는 상황에서도
+취소가 가능하도록 했습니다. 상태 파일 교체 뒤 POSIX 상위 디렉터리를 동기화하고, Windows는
+`MoveFileExW(MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH)`를 사용합니다.
+
+같은 리뷰어의 2차 재리뷰에서 host 간 용량 격리도 필요하다고 확인했습니다. 따라서 초대는
+전체 4,096개·host별 128개, replay ID는 전체 16,384개·host별 1,024개로 제한하고, 일반
+replay 요청은 전체 12,288개·host별 768개까지만 사용합니다. 남은 전체 4,096개·host별 256개
+공간은 해당 host의 pairing 취소에 예약합니다. 이로써 한 host의 초대 생성이나 heartbeat가
+다른 host의 quota를 소진하지 못하게 합니다.
+
+이전 버전 상태에는 replay ID의 host owner map이 없을 수 있습니다. 마이그레이션은 ID를
+버리지 않아 재생 방지를 유지하며, owner 없는 ID를 일반 요청의 공용 host quota에 보수적으로
+포함합니다. 이 임시 제한은 해당 10분 TTL 동안 일반 쓰기를 HTTP 503으로 막을 수 있지만,
+취소 전용 예약 용량에는 포함되지 않습니다. 기존 quota보다 pairing이 많은 상태도 읽고 취소할
+수 있으며, 신규 pairing은 정해진 상한을 넘겨 추가되지 않습니다.
+
+첫 수정 head의 추가 가상 검증에서 초대가 mutex 대기 중 만료되는 경로, 전역 host·invite·
+pairing·replay 용량, 예약된 취소 용량과 만료 기록 정리를 단위/통합 테스트로 확인했습니다.
+Docker Go 1.27의 `go test -race ./...`, `go vet ./...`, engine/TURN fixture 정적 빌드와
+directory race 테스트 20회 반복이 통과했습니다. Windows amd64와 macOS arm64용 directory
+테스트 바이너리도 Linux에서 교차 컴파일했습니다. 브라우저 테스트 16/16, direct E2E
+96프레임, forced-TURN E2E 95프레임, 임시 검증값을 사용한
+`docker compose config --quiet`가 통과했습니다. 교차 컴파일은 대상 OS의 실행 검증이 아닙니다.
+
+2차 재리뷰 후 host별 invite/replay quota와 quota 격리 통합 테스트를 추가했습니다. 현재 수정
+코드에서 Docker Go 1.27 `go test -race ./...`, `go vet ./...`, engine/TURN fixture 빌드,
+directory race 테스트 20회, Windows amd64/macOS arm64 directory 테스트 교차 컴파일이
+통과했습니다. 브라우저 테스트 16/16, direct E2E 92프레임, forced-TURN E2E 93프레임,
+`docker compose config --quiet`도 통과했습니다.
+
+per-host quota 적용 전 head `36fd73553f4cd5cce35d12e3b79434d763a71fe8`의 Actions run
+[47975538643](https://github.com/zxcv859500/Aerodesk/actions/runs/47975538643)과 per-host quota
+head `912f8cdbbc115cf5451943f25de3cd7ef8576370`의 run
+[47979181716](https://github.com/zxcv859500/Aerodesk/actions/runs/47979181716)은 Linux·Windows·macOS
+job 모두 성공했습니다. 각 run은 해당 head의 OS별 파일 교체 경로를 실행했습니다.
+
+3차 리뷰에서 발견된 레거시 상태 문제를 보완했습니다. host별 승인 pairing 상한보다 많은
+구버전 JSON을 열고 유효한 host signature로 pairing을 취소한 뒤, 저장 파일을 다시 열어
+취소 상태가 유지되는지 테스트합니다. owner map이 없는 replay ID는 재생 방지를 위해 유지하고
+일반 host quota에 공용 사용량으로 계산하며, 취소 reserve 계산에서는 제외하는 경계를 테스트합니다.
+Docker Go 1.27에서 `go test -race ./...`, `go vet ./...`, `go test -race -count=20
+./internal/directory`가 통과했습니다. Windows amd64와 macOS arm64 directory 테스트 바이너리도
+Linux에서 교차 컴파일했습니다. 이 결과는 PR #82 head
+`01adb7c4070e8c8194f0b4a1206cc6b9417b72ac`의 로컬 변경에 해당합니다. 같은 head의 Actions run
+[47982443646](https://github.com/zxcv859500/Aerodesk/actions/runs/47982443646)은 Linux·Windows·macOS
+job 모두 성공했습니다. 이 head의 독립 재리뷰는 코드 문제 없이 문서의 Actions 대기 표기만
+지적했습니다([리뷰 기록](https://github.com/zxcv859500/Aerodesk/pull/82#issuecomment-7505397246)).
+그 뒤 문서 head `b5f5e73ceb43329c19fc848db137fb850566e94a`의 Actions run
+[47983427374](https://github.com/zxcv859500/Aerodesk/actions/runs/47983427374)도 Linux·Windows·macOS
+모두 통과했습니다. 이 run은 구현 head의 [47982443646](https://github.com/zxcv859500/Aerodesk/actions/runs/47982443646)과
+별개이며, 최신 문서 head의 검증 결과로 기록합니다. 같은 리뷰어가 문서 head에 run 기록이 없다고
+추가 지적해([재리뷰](https://github.com/zxcv859500/Aerodesk/pull/82#issuecomment-7505513823),
+[상태 보정](https://github.com/zxcv859500/Aerodesk/pull/82#issuecomment-7505525008)) 이 기록을 보완했습니다.
+코드 문제는 재발견되지 않았고, 이 후속 문서 수정의 최신 head 재리뷰는 이어서 진행합니다.
+
+이는 단일 relay 프로세스의 Go API·파일 저장 가상 검증입니다. native UI, macOS Keychain,
+Windows CNG/자격 증명 저장소, 두 실제 장치 간 pairing, 세션 signaling에 pair 권한 연결,
+다중 relay replica, 운영 외부망은 이 시험 범위에 포함되지 않습니다.
+
 ## GitHub Actions 운영체제 검증
 
 `.github/workflows/ci.yml`은 다음 runner에서 같은 합성 경로와 운영체제별 빌드를

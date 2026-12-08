@@ -864,13 +864,81 @@ AD-001의 Mac 전용 동작과 AD-013의 외부 실측은 실제 기기·외부 
 
   - PR #68 merge 기록: head `e1ce2633dfcfd2742ec16d8a53c6335860ba1c64`의 [독립 리뷰](https://github.com/zxcv859500/Aerodesk/pull/68#issuecomment-7491768675)는 TODO 변경과 PR #67 근거, AD-028 대기 상태에 실행 가능한 발견 사항이 없다고 확인했습니다. PR-triggered run [47888815847](https://github.com/zxcv859500/Aerodesk/actions/runs/47888815847)은 Linux·Windows가 성공했고 macOS 첫 시도는 취소됐습니다. 취소된 macOS 재시도는 병합 시점에 대기 중이었으며, 동일 head의 push run [47888782056](https://github.com/zxcv859500/Aerodesk/actions/runs/47888782056)은 Linux·Windows·macOS 합성 검증 모두 통과했습니다. PR #68은 squash merge commit `cab37e50ff46eb02c77e0e37acd280f4cb208831`로 병합됐고 `origin/main`에서 같은 SHA를 확인했습니다.
   - PR #69 merge 기록: 최신 head `2d6673f9e465088c79343e4249d18ae696aa73c7`의 [독립 재리뷰](https://github.com/zxcv859500/Aerodesk/pull/69#issuecomment-7492955326)는 완료 상태와 검증 근거에 실행 가능한 발견 사항이 없다고 확인했습니다. PR-triggered run [47896813417](https://github.com/zxcv859500/Aerodesk/actions/runs/47896813417)의 Linux·Windows·macOS job이 모두 성공했습니다. 중복 push run [47896803225](https://github.com/zxcv859500/Aerodesk/actions/runs/47896803225)은 Linux ffmpeg 설치 중 취소했으며 검증 근거로 사용하지 않았습니다. PR #69는 squash merge commit `cbf79481d308e8825f29a5d76acf9ee3d0a34893`로 병합됐고 `origin/main`에서 같은 SHA를 확인했습니다.
-- [ ] **AD-027 · Native PC 디렉터리와 OS 보안 자격 증명 — 대기**
+- [ ] **AD-027 · Native PC 디렉터리와 OS 보안 자격 증명 — 진행 중**
   - 선행: 완료한 AD-011의 accountless host-approved device-pairing 범위 결정, native client transport와 서비스 API 구현 계획.
   - 범위: persistent PC/device list, 1회 pairing 승인·취소, OS Keychain/Windows CNG·자격 증명 저장소에
     장치 개인키 저장, 서비스의 공개키 디렉터리와 presence를 구현합니다. browser bearer
     session token을 장기 저장하지 않습니다.
   - 검증: 저장·취소·오래된 pairing 거부의 단위/통합 테스트와 Windows/macOS CI를 추가합니다.
     실제 OS credential store, 두 기기 간 pairing 및 취소는 해당 플랫폼 장비에서 별도로 검증합니다.
+  - 가상 구현 1단계: Go 서비스에 영속 공개키 디렉터리와 서명 검증 pairing API를 추가합니다.
+    192-bit one-time code는 5분 안에 한 번만 쓸 수 있고, client 공개키 소유 증명과 host의
+    명시적 서명 승인·취소를 요구합니다. directory 파일에는 공개키, pairing/초대 상태와
+    code hash, replay ID·host owner ID, presence·시각만 저장하고 private key와 browser
+    session bearer를 받거나 기록하지 않습니다. 단일 relay 프로세스의 원자적 JSON 저장소이며,
+    다중 replica 저장소나 native OS 저장소를 대신하지 않습니다.
+    상태는 host 1,024개, 전체 invite 4,096개·host별 128개, 전체 pairing 4,096개·host별
+    256개, 전체 replay ID 16,384개·host별 1,024개로 제한합니다. 일반 변경은 replay 용량 중
+    전체 12,288개·host별 768개까지 사용하고 나머지 4,096개·host별 256개를 취소 요청에
+    예약합니다. 따라서 한 host가 초대/replay 용량을 모두 점유해 다른 host의 변경을 막지
+    못합니다. 30일 지난 pending/revoked pairing과 180일 동안 pair가 없는 비활성 host를
+    정리하며 승인된 pairing은 자동 삭제하지 않습니다. 상한에 도달한 변경은 HTTP 503을
+    반환합니다. 이전 버전의 owner 정보 없는 replay ID도 만료 전까지 보존하고, 일반 요청의
+    host별 용량 계산에 공용 사용량으로 보수적으로 포함합니다. 이 레거시 ID는 취소 예약
+    공간을 차지하지 않습니다. 상태 파일을 교체한 뒤 POSIX 상위 디렉터리도 동기화하고 Windows는
+    write-through 파일 교체를 사용합니다.
+  - Cloud Linux 가상 검증 (2026-12-08): Docker Go 1.27에서 `go test -race ./...`,
+    `go vet ./...`, engine·TURN fixture 빌드가 통과했습니다. 브라우저 단위 16/16,
+    디렉터리 race 통합 테스트 20회 반복, direct E2E `host/host` 90프레임과 강제 TURN
+    `relay/relay` 91프레임도 통과했습니다. 테스트는 pairing 저장·재시작·승인·취소·코드
+    재사용·만료·잘못된 서명·오래된 heartbeat 거부를 확인합니다. 격리된 read-only/nonroot
+    컨테이너 smoke test에서 signed host bootstrap·device-list route 및 재시작 뒤 공개키 조회를
+    확인했고, Docker volume은
+    디렉터리 mode `0700`, 파일 mode `0600`·UID/GID `65532:65532`로 생성됐습니다. Compose
+    구문 검사도 통과했습니다. 첫 smoke에서 volume 디렉터리가 `0755`인 결함을 발견해
+    Dockerfile의 `COPY --chmod=0700`으로 고친 뒤 재검증했습니다. 상세: [AD-027 가상 검증](docs/validation.md#ad-027-디렉터리-api-가상-검증-2026-12-08).
+  - PR #82 첫 리뷰는 만료 재검사, 상태 용량/취소 보장, rename 뒤 디렉터리 동기화 문제를
+    발견했고 [수정](https://github.com/zxcv859500/Aerodesk/pull/82#issuecomment-7503779996)했습니다.
+    첫 수정 head `36fd73553f4cd5cce35d12e3b79434d763a71fe8`의
+    Actions run [47975538643](https://github.com/zxcv859500/Aerodesk/actions/runs/47975538643)은
+    Linux·Windows·macOS 모두 통과했습니다. 같은 리뷰어의 2차 재리뷰는 한 host가 다른 host의
+    invite/replay quota를 잠식할 수 있고 진행 문서에 최신 run이 빠졌다고 발견했습니다
+    ([재리뷰 기록](https://github.com/zxcv859500/Aerodesk/pull/82#issuecomment-7504482320)).
+  - per-host quota 수정: invite 전체 4,096·host별 128, replay ID 전체 16,384·host별 1,024,
+    일반 replay 전체 12,288·host별 768, revoke 예약 전체 4,096·host별 256을 적용했습니다.
+    현재 수정 코드에서 Docker Go 1.27 `go test -race ./...`, `go vet ./...`,
+    engine·TURN fixture 빌드, directory race 테스트 20회, Windows amd64/macOS arm64 directory
+    테스트 교차 컴파일이 통과했습니다. 브라우저 테스트 16/16, direct E2E 92프레임,
+    forced-TURN E2E 93프레임, Compose 구문 검사도 통과했습니다.
+  - 최신 per-host quota head `912f8cdbbc115cf5451943f25de3cd7ef8576370`의 Actions run
+    [47979181716](https://github.com/zxcv859500/Aerodesk/actions/runs/47979181716)은 Linux·Windows·macOS
+    job 모두 성공했습니다. 같은 리뷰어의 3차 재리뷰는 이 head에서 승인된 pairing을 초과 보유한
+    구버전 상태를 취소할 수 없는 문제와 owner 없는 replay ID의 quota 정책을 추가로 지적했습니다
+    ([재리뷰 기록](https://github.com/zxcv859500/Aerodesk/pull/82#issuecomment-7504931554)).
+    해당 항목은 head `01adb7c4070e8c8194f0b4a1206cc6b9417b72ac`에서 수정했습니다. 새 head의 Actions
+    run [47982443646](https://github.com/zxcv859500/Aerodesk/actions/runs/47982443646)은 Linux·Windows·macOS
+    job 모두 성공했습니다. 독립 재리뷰는 코드 발견 사항 없이 문서의 대기 상태만 지적했습니다
+    ([리뷰 기록](https://github.com/zxcv859500/Aerodesk/pull/82#issuecomment-7505397246)). 문서 head
+    `b5f5e73ceb43329c19fc848db137fb850566e94a`의 run [47983427374](https://github.com/zxcv859500/Aerodesk/actions/runs/47983427374)도
+    Linux·Windows·macOS 모두 성공했습니다. 재리뷰는 해당 문서 head의 run 기록 누락을 추가로 지적했고
+    ([리뷰](https://github.com/zxcv859500/Aerodesk/pull/82#issuecomment-7505513823), [최종 상태 보정](https://github.com/zxcv859500/Aerodesk/pull/82#issuecomment-7505525008)),
+    이 문서 수정에서 기록합니다. OS 파일 테스트는 macOS Keychain이나 Windows credential store 검증을 뜻하지 않습니다.
+  - 레거시 상태 보완 가상 검증 — 구현 head `01adb7c4070e8c8194f0b4a1206cc6b9417b72ac` (2026-12-08):
+    초과 승인 pairing을 읽은 뒤 서명된 revoke가
+    저장·재시작 후에도 유지되는지, owner 없는 replay ID가 일반 host quota에 공용 사용량으로
+    포함되면서 revoke 예약 공간은 보존되는지 회귀 테스트를 추가했습니다. Docker Go 1.27에서
+    `go test -race ./...`, `go vet ./...`, directory race 테스트 20회 반복과 Windows amd64 /
+    macOS arm64 테스트 바이너리 교차 컴파일이 통과했습니다. Actions run
+    [47982443646](https://github.com/zxcv859500/Aerodesk/actions/runs/47982443646)에서도 Linux·Windows·macOS
+    job이 성공했습니다. 교차 컴파일은 각 OS 실행 검증이 아닙니다.
+  - 문서 증거 보완 — 대상 head `b5f5e73ceb43329c19fc848db137fb850566e94a`: run
+    [47983427374](https://github.com/zxcv859500/Aerodesk/actions/runs/47983427374)이 Linux·Windows·macOS에서
+    성공했습니다. 이 Actions 결과는 구현 head `01adb7c4070e8c8194f0b4a1206cc6b9417b72ac`의
+    [47982443646](https://github.com/zxcv859500/Aerodesk/actions/runs/47982443646)과 구분해 기록합니다.
+    리뷰어는 문서 증거 누락 외에 코드 문제를 찾지 않았으며, 후속 문서 수정 head의 재리뷰가 필요합니다.
+  - 남은 범위: persistent native PC 목록/UI, macOS Keychain·Windows CNG/자격 증명 저장소,
+    native client transport와 세션 인증, 두 장치 간 실제 pairing·취소 및 두 OS credential
+    store 동작은 미구현·미검증입니다. AD-027은 계속 미완료입니다.
 
 ## 선택 항목 — 우선순위·범위 미확정
 

@@ -95,7 +95,8 @@ host와 client 사이의 승인된 기기 페어에 대응합니다. 표시 이�
 
 현재 브라우저 등록은 호스트가 만든 세션 링크를 사용자가 수동으로 붙여넣는 방식이며,
 브라우저 저장 경계는 그대로 유지합니다. 영구 PC 목록, OS 보안 저장소 연동, pairing UI와
-등록 API는 [AD-027](../TODO.md) 구현 작업에 남깁니다.
+native client 연결은 [AD-027](../TODO.md) 구현 작업에 남깁니다. AD-027의 첫 서버 단계로
+pairing directory API는 구현 중이며 아직 native UI나 session transport에서 사용하지 않습니다.
 
 #### AD-011 인증·페어링 범위 결정
 
@@ -138,9 +139,55 @@ RDP형 제품의 등록·취소·권한 모델이 아닙니다.
    교체는 새 공개키를 별도 승인으로 등록한 뒤 이전 키를 폐기하는 순서로 하고,
    세션 자격 증명은 room/token과 분리해 만료·취소·재발급을 지원합니다.
 
-AD-011은 첫 native 버전에 계정 제공자를 두지 않기로 결정했습니다. Pair UI, 키 저장소와
-공개키 디렉터리 구현은 AD-027에 남깁니다. 실제 서비스 배포와 외부망 검증은
+AD-011은 첫 native 버전에 계정 제공자를 두지 않기로 결정했습니다. Pair UI, OS 키 저장소,
+session auth와 native transport 통합은 AD-027에 남깁니다. 공개키 디렉터리의 첫 backend
+단계는 아래에 기록합니다. 실제 서비스 배포와 외부망 검증은
 AD-003/AD-004/AD-008 및 후속 작업의 외부 환경 조건으로 남깁니다.
+
+### AD-027 서비스 디렉터리 구현 단계
+
+첫 서버 단계는 `POST /api/directory/v1/...` JSON API를 제공합니다. Host는 새 Ed25519
+identity key를 만든 뒤 `AERODESK_HOST_KEY` bearer를 사용해
+`/hosts/bootstrap`에 공개키를 등록합니다. 서버는 공개키 원문에서 SHA-256 소문자
+hex `hostDeviceID`를 만들며 등록 요청에도 해당 공개키의 개인키 서명을 요구합니다.
+이후 host 작업은 같은 개인키 서명으로 인증합니다. 공유
+host key는 최초 등록에만 사용하며 디렉터리 파일이나 응답에 저장하지 않습니다.
+
+Pair code는 host가 CSPRNG로 만든 24바이트 값의 padding 없는 base64url 문자열입니다.
+host는 최대 5분의 만료와 `create-invitation` 서명을 포함해 `/pairings`에 등록합니다.
+서버는 code의 SHA-256만 저장합니다. Client는 자체 공개키에서 만든 `clientDeviceID`와
+`redeem-invitation` 서명으로 code를 한 번 교환하고, pending 상태의 pair를 만듭니다.
+응답에는 host 공개키와 host가 서명한 invitation transcript가 포함되어 client가
+pairing code로 발견한 host 키를 검증할 수 있습니다. 서버는 host identity 서명으로만
+pending pair를 승인하거나 승인된 pair를 취소합니다. Client는 자신의 공개키로 pair
+상태를 조회하고, host는 서명된 요청으로 device 목록을 읽습니다.
+
+서명 입력은 UTF-8 문자열 `aerodesk-directory-v1`, action, 각 필드를 LF로 연결합니다.
+Request ID와 pair ID는 16 random bytes를 소문자 hex로 표현합니다. 서명 action과 필드 순서는
+`bootstrap-host(requestID, hostDeviceID)`, `create-invitation(hostDeviceID, requestID, code, expiresAt)`,
+`redeem-invitation(requestID, code, clientDeviceID)`, `pairing-approve/revoke(hostDeviceID, pairID, requestID)`,
+`pairing-status(pairID, clientDeviceID, requestID)`, `list-devices(hostDeviceID, requestID)`,
+`presence(hostDeviceID, requestID, issuedAt)` 순으로 고정합니다. Presence heartbeat도 host 서명을
+요구하고 90초보다 오래된 서명 시각은 거부합니다. 마지막 heartbeat가 90초보다 오래되면
+목록의 presence를 offline으로 계산합니다.
+
+서비스는 공개키, pair 및 초대 상태, 초대 코드 hash, replay ID와 각 host 소유자 ID,
+presence/lastSeen과 작업 시각만 단일 JSON 파일에 저장합니다. 파일은 임시 파일에
+기록·동기화한 뒤 원자적으로 교체하고,
+POSIX에서는 상위 디렉터리도 동기화하며 Windows에서는 write-through 파일 교체를 사용합니다.
+POSIX 파일 mode는 `0600`입니다. 저장소에는 1,024 host, 전체 4,096 invite(host별 128),
+전체 4,096 pair(host별 256), 전체 replay ID 16,384개(host별 1,024) 상한이 있습니다.
+일반 변경은 replay ID를 전체 12,288개 및 host별 768개까지 사용하고, 나머지 4,096개와
+host별 256개 여유분을 pair 취소 요청에 둡니다. 따라서 한 host가 invite나 replay 용량을
+모두 점유해 다른 host의 변경을 막을 수 없습니다. 초대와 만료된 replay ID는 다음 성공한
+변경에서 정리합니다. 30일 지난 pending·revoked pair는 정리하고 승인된 pair는 자동 정리하지
+않습니다. pair가 없는 host는 마지막 활동 이후 180일이 지나면 정리합니다. 상한에 닿은 변경
+요청은 `503`으로 거부됩니다.
+
+이 저장소는 단일 relay 프로세스용이며 동시 여러 replica의 잠금·합의나 백업을 제공하지
+않습니다. 다중 replica로 배포하기 전에는 공유 트랜잭션 저장소로 교체해야 합니다. 이 단계는
+backend pairing 계약과 영속성만 제공하며, native PC 목록, pairing UI, 세션 자격 증명 발급,
+Windows/macOS OS 보안 저장소 및 실제 기기 검증은 완료하지 않습니다.
 
 ### 3. Signaling과 세션 수명주기
 
