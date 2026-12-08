@@ -922,7 +922,7 @@ AD-001의 Mac 전용 동작과 AD-013의 외부 실측은 실제 기기·외부 
     `b5f5e73ceb43329c19fc848db137fb850566e94a`의 run [47983427374](https://github.com/zxcv859500/Aerodesk/actions/runs/47983427374)도
     Linux·Windows·macOS 모두 성공했습니다. 재리뷰는 해당 문서 head의 run 기록 누락을 추가로 지적했고
     ([리뷰](https://github.com/zxcv859500/Aerodesk/pull/82#issuecomment-7505513823), [최종 상태 보정](https://github.com/zxcv859500/Aerodesk/pull/82#issuecomment-7505525008)),
-    이 문서 수정에서 기록합니다. OS 파일 테스트는 macOS Keychain이나 Windows credential store 검증을 뜻하지 않습니다.
+    이 문서 수정에서 기록했습니다. OS 파일 테스트는 macOS Keychain이나 Windows credential store 검증을 뜻하지 않습니다.
   - 레거시 상태 보완 가상 검증 — 구현 head `01adb7c4070e8c8194f0b4a1206cc6b9417b72ac` (2026-12-08):
     초과 승인 pairing을 읽은 뒤 서명된 revoke가
     저장·재시작 후에도 유지되는지, owner 없는 replay ID가 일반 host quota에 공용 사용량으로
@@ -935,7 +935,13 @@ AD-001의 Mac 전용 동작과 AD-013의 외부 실측은 실제 기기·외부 
     [47983427374](https://github.com/zxcv859500/Aerodesk/actions/runs/47983427374)이 Linux·Windows·macOS에서
     성공했습니다. 이 Actions 결과는 구현 head `01adb7c4070e8c8194f0b4a1206cc6b9417b72ac`의
     [47982443646](https://github.com/zxcv859500/Aerodesk/actions/runs/47982443646)과 구분해 기록합니다.
-    리뷰어는 문서 증거 누락 외에 코드 문제를 찾지 않았으며, 후속 문서 수정 head의 재리뷰가 필요합니다.
+    리뷰어는 문서 증거 누락 외에 코드 문제를 찾지 않았습니다.
+  - PR #82 최종 head `09668740c9ebdbb16961808d79c2ca635c2355f3`의 Actions run
+    [47984332226](https://github.com/zxcv859500/Aerodesk/actions/runs/47984332226)은 Linux·Windows·macOS
+    모두 통과했습니다. 최종 독립 재리뷰에서 실행 가능한 발견 사항이 없음을 확인했습니다
+    ([리뷰 기록](https://github.com/zxcv859500/Aerodesk/pull/82#issuecomment-7505590077)). PR #82는
+    squash merge commit `a5df8c251c8c4751a9dcfbd33af46fa3b8dcb5ab`로 병합됐고 `origin/main`에서 같은 SHA를
+    확인했습니다. 이 병합은 AD-027의 서버 디렉터리 단계만 완료하며 전체 AD-027은 계속 미완료입니다.
   - 남은 범위: persistent native PC 목록/UI, macOS Keychain·Windows CNG/자격 증명 저장소,
     native client transport와 세션 인증, 두 장치 간 실제 pairing·취소 및 두 OS credential
     store 동작은 미구현·미검증입니다. AD-027은 계속 미완료입니다.

@@ -281,7 +281,13 @@ job 모두 성공했습니다. 이 head의 독립 재리뷰는 코드 문제 없
 별개이며, 최신 문서 head의 검증 결과로 기록합니다. 같은 리뷰어가 문서 head에 run 기록이 없다고
 추가 지적해([재리뷰](https://github.com/zxcv859500/Aerodesk/pull/82#issuecomment-7505513823),
 [상태 보정](https://github.com/zxcv859500/Aerodesk/pull/82#issuecomment-7505525008)) 이 기록을 보완했습니다.
-코드 문제는 재발견되지 않았고, 이 후속 문서 수정의 최신 head 재리뷰는 이어서 진행합니다.
+후속 문서 head `09668740c9ebdbb16961808d79c2ca635c2355f3`의 Actions run
+[47984332226](https://github.com/zxcv859500/Aerodesk/actions/runs/47984332226)도 Linux·Windows·macOS
+모두 통과했습니다. 최종 독립 재리뷰에서 이전 migration 항목과 문서를 다시 확인해 추가 발견 사항이
+없음을 확인했습니다([리뷰 기록](https://github.com/zxcv859500/Aerodesk/pull/82#issuecomment-7505590077)).
+PR #82는 이 head에서 squash merge commit `a5df8c251c8c4751a9dcfbd33af46fa3b8dcb5ab`로 병합됐고,
+병합 뒤 `origin/main`에서 해당 SHA를 확인했습니다. 이 근거는 AD-027의 서버 디렉터리 단계를
+마무리하며, native UI·OS credential store·native session 연결과 실제 장치 검증은 남아 있습니다.
 
 이는 단일 relay 프로세스의 Go API·파일 저장 가상 검증입니다. native UI, macOS Keychain,
 Windows CNG/자격 증명 저장소, 두 실제 장치 간 pairing, 세션 signaling에 pair 권한 연결,
