@@ -268,8 +268,9 @@ The viewer sidecar joins the existing isolated relay session, waits for `peer-jo
 recv-only H.264 WebRTC peer and the ordered `control` channel. The relay sends the peer-join identifier
 to both native roles so a viewer that arrives before the host can wait without sending an early offer.
 Incoming RTP single-NAL, STAP-A, and FU-A payloads are reassembled into bounded Annex-B frames and
-passed to `AVSampleBufferDisplayLayer`. macOS captures pointer, wheel, and supported physical keys in
-the viewer surface; focus loss sends `release`. Text transfer is explicit: the viewer sends text only
+coalesced to one pending main-thread frame delivery before `AVSampleBufferDisplayLayer`, so a slow UI
+does not accumulate an unbounded queue of decoded frame data. macOS captures pointer, wheel, and
+supported physical keys in the viewer surface; focus loss sends `release`. Text transfer is explicit: the viewer sends text only
 after a button action, and received host text reaches the system pasteboard only after the user presses
 **클립보드에 복사**. Both paths enforce the 8 KiB UTF-8 limit.
 
