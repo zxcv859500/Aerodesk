@@ -200,11 +200,13 @@ signature 생성을 제공하며, room/token이나 relay bearer를 받거나 저
 macOS CI는 격리된 Keychain service 이름으로 생성 직후 저장소 재조회, 동일한 공개키/ID,
 재조회한 identity의 Ed25519 서명 검증, 삭제 후 새 identity 생성을 검사합니다. 테스트는 앱
 프로세스 자체를 재시작하지 않습니다. AD-032는 production Keychain adapter 소스를 포함한
-격리 helper를 별도 프로세스로 두 번 실행해 저장소 재열기를 추가 검증합니다. 이 단계는 persistent PC 목록,
+격리 helper를 별도 프로세스로 두 번 실행해 저장소 재열기를 추가 검증합니다. AD-032의 CI·리뷰·병합 근거는
+[`docs/validation.md`](validation.md#ad-032-macos-keychain-client-identity-프로세스-지속성-가상-검증-2026-12-08)에
+기록했습니다. 이 단계는 persistent PC 목록,
 pairing UI, host/server와의 실제 pairing, session transport, Windows Credential Manager/CNG,
 Keychain backup/restore 및 하드웨어 격리를 검증하지 않습니다. PR #83의 macOS CI 검증 근거는
 [`docs/validation.md`](validation.md#ad-030-macos-keychain-client-identity-가상-검증-2026-12-08)에
-기록했고 AD-032의 프로세스 지속성 근거도 같은 문서에 기록했습니다. AD-027은 계속 미완료입니다.
+기록했습니다. AD-027은 계속 미완료입니다.
 
 ### AD-031 Windows client identity 저장 단계
 

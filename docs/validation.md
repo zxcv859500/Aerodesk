@@ -350,7 +350,12 @@ Keychain identity를 생성하고 종료하고 두 번째 프로세스가 같은
 job이 모두 성공했고 macOS Keychain 테스트, 앱 빌드와 합성 direct/TURN 경로도 통과했습니다.
 같은 리뷰어는 재리뷰 시점에 TODO의 pending 문구가 오래됐다는 P3를 지적했고, 그 문구를 보정했습니다
 ([재리뷰 기록](https://github.com/zxcv859500/Aerodesk/pull/85#issuecomment-7507323418)).
-최신 문서 head의 재리뷰 전까지 AD-032 완료 처리는 보류합니다.
+최종 문서 head `b8cfcceedbf233f5bc31890ef345cea4704b64b9`의 Actions run
+[47996458289](https://github.com/zxcv859500/Aerodesk/actions/runs/47996458289)에서 Linux·Windows·macOS
+세 job이 모두 성공했습니다. 같은 head의 최종 독립 리뷰에서 실행 가능한 발견 사항이 없음을 확인했습니다
+([리뷰 기록](https://github.com/zxcv859500/Aerodesk/pull/85#issuecomment-7507392130)). PR #85는
+squash merge commit `8dbbb9fd20101672ad27fb4a30cc716a04ec8cd5`로 병합됐고, GitHub의 Merged 상태와
+같은 SHA의 `origin/main` 포함을 확인했습니다.
 이 검증은 hosted macOS의 실제 Keychain API를 사용하지만, AeroDesk 앱 자체를 종료·재시작하거나
 pairing/session UI를 연결하지 않습니다. Keychain backup/restore, hardware-backed 저장, 실제 Mac
 기기 동작도 검증 범위 밖입니다. AD-027 전체는 계속 미완료입니다.
