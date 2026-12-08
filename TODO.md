@@ -870,8 +870,9 @@ AD-001의 Mac 전용 동작과 AD-013의 외부 실측은 실제 기기·외부 
     장치 개인키 저장, 서비스의 공개키 디렉터리와 presence를 구현합니다. browser bearer
     session token을 장기 저장하지 않습니다.
   - 검증: 저장·취소·오래된 pairing 거부의 단위/통합 테스트와 Windows/macOS CI를 추가합니다.
-    macOS Keychain adapter 자체는 AD-030에서 hosted macOS CI로 검증했습니다. 앱 흐름과 연결된
-    credential lifecycle 및 두 기기 간 pairing·취소는 해당 플랫폼에서 별도로 검증합니다.
+    macOS Keychain adapter 자체는 AD-030, Windows Credential Manager adapter는 AD-031의
+    hosted CI에서 검증했습니다. 앱 흐름과 연결된 credential lifecycle 및 두 기기 간
+    pairing·취소는 해당 플랫폼에서 별도로 검증합니다.
   - 가상 구현 1단계: Go 서비스에 영속 공개키 디렉터리와 서명 검증 pairing API를 추가합니다.
     192-bit one-time code는 5분 안에 한 번만 쓸 수 있고, client 공개키 소유 증명과 host의
     명시적 서명 승인·취소를 요구합니다. directory 파일에는 공개키, pairing/초대 상태와
@@ -943,10 +944,10 @@ AD-001의 Mac 전용 동작과 AD-013의 외부 실측은 실제 기기·외부 
     ([리뷰 기록](https://github.com/zxcv859500/Aerodesk/pull/82#issuecomment-7505590077)). PR #82는
     squash merge commit `a5df8c251c8c4751a9dcfbd33af46fa3b8dcb5ab`로 병합됐고 `origin/main`에서 같은 SHA를
     확인했습니다. 이 병합은 AD-027의 서버 디렉터리 단계만 완료하며 전체 AD-027은 계속 미완료입니다.
-  - 남은 범위: persistent native PC 목록/UI, Windows CNG·자격 증명 저장소, native client
-    transport와 세션 인증, 두 장치 간 실제 pairing·취소, 그리고 macOS adapter의 앱 흐름 통합은
-    미구현·미검증입니다. AD-030은 macOS Keychain 저장소 adapter만 별도로 완료했으며 AD-027은
-    계속 미완료입니다.
+  - 남은 범위: persistent native PC 목록/UI, 두 OS 저장소와 앱 흐름을 연결한 credential
+    lifecycle, native client transport와 세션 인증, 두 장치 간 pairing·취소는 미구현·미검증입니다.
+    AD-030은 macOS Keychain adapter, AD-031은 Windows Credential Manager adapter만 각각
+    가상 검증 완료했으며 AD-027 전체는 계속 미완료입니다.
 
 - [x] **AD-030 · macOS native client Ed25519 identity의 Keychain 저장 — 완료 (가상 검증)**
   - 선행: AD-027 서버 디렉터리의 client 공개키 등록·서명 계약.
@@ -968,7 +969,7 @@ AD-001의 Mac 전용 동작과 AD-013의 외부 실측은 실제 기기·외부 
     같은 SHA를 확인했습니다. 앱 프로세스 재시작, 실제 pairing, 다른 OS credential store 동작은
     이 완료 근거에 포함하지 않습니다.
 
-- [ ] **AD-031 · Windows native client Ed25519 identity의 Credential Manager 저장 — 진행 중**
+- [x] **AD-031 · Windows native client Ed25519 identity의 Credential Manager 저장 — 완료 (가상 검증)**
   - 선행: AD-027 서버 서명 계약 및 AD-030에서 확정·검증한 32-byte Ed25519 seed, 공개키,
     `deviceID` 형식.
   - 범위: Windows 현재 사용자 Credential Manager의 비-roaming generic credential에 seed를
@@ -976,9 +977,19 @@ AD-001의 Mac 전용 동작과 AD-013의 외부 실측은 실제 기기·외부 
     bearer 자격 증명은 저장하지 않습니다. concurrent first launch에서도 하나의 identity만
     생성되도록 OS mutex로 저장소 작업을 직렬화합니다.
   - 가상 검증: `windows-latest`에서 Credential Manager API를 사용해 생성·재조회·서명·삭제,
-    별도 프로세스 재실행 뒤 동일 identity 조회, 동시 첫 실행의 identity 일치를 검사합니다.
+    별도 프로세스 재실행 뒤 동일 identity 조회, 동시 첫 실행의 identity 일치를 검사했습니다.
+  - PR #84 head `65fde3dbb957172dc8fbf7fd757a9edd0cea89f2`의 Actions run
+    [47991111832](https://github.com/zxcv859500/Aerodesk/actions/runs/47991111832)에서 Linux·Windows·macOS
+    세 job이 모두 성공했습니다. Windows job은 `go vet ./...`, `go test -race ./...`,
+    Credential Manager의 local-machine generic credential 속성, 별도 프로세스 지속성 및
+    여섯 프로세스 동시 첫 생성을 실행했습니다. 독립 리뷰는 해당 head에서 실행 가능한 발견
+    사항이 없음을 확인했습니다 ([리뷰 코멘트](https://github.com/zxcv859500/Aerodesk/pull/84#issuecomment-7506656597));
+    미해결 리뷰 스레드는 없습니다. 로컬 Docker Go 1.27 race/vet와 Windows amd64 테스트
+    바이너리 교차 컴파일도 통과했으나, 교차 컴파일은 OS 실행 근거로 세지 않습니다.
+  - PR #84는 squash merge commit `92cb1c05941ce718faab1edddb877c26c96a3b31`로 병합됐고
+    병합 상태와 같은 SHA의 `origin/main` 포함을 확인했습니다.
   - 제외: Windows UI, PC 목록·pairing 흐름, session transport, macOS·Linux credential store,
-    Windows profile 이동·backup 및 실기기 간 연결은 이 작업에서 검증하지 않습니다.
+    Windows profile 이동·backup 및 두 실기기 간 연결은 이 작업에서 검증하지 않습니다.
 
 ## 선택 항목 — 우선순위·범위 미확정
 

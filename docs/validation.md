@@ -313,6 +313,26 @@ job이 모두 통과했고, macOS job의 Apple Silicon 앱 빌드 및 합성 dir
 Windows Credential Manager/CNG, Keychain backup/restore, hardware-backed storage 및 실기기 동작은
 검증하지 않았습니다. AD-027은 전체 범위에서 계속 미완료입니다.
 
+### AD-031 Windows Credential Manager client identity 가상 검증 (2026-12-08)
+
+PR #84 head `65fde3dbb957172dc8fbf7fd757a9edd0cea89f2`의 `windows-latest` runner에서
+`go test -race ./...`가 통과했습니다. Windows 테스트는 실제 Credential Manager generic
+credential 생성·조회·삭제와 local-machine persistence 속성, 새 프로세스에서 같은 identity를
+읽는 동작, 여섯 프로세스의 동시 첫 실행이 하나의 identity를 공유하는 동작을 확인했습니다.
+공통 Go identity의 RFC 8032 Ed25519 형식 및 directory 호환 `SHA-256(publicKey)` device ID도
+테스트했습니다. 전체 Actions run [47991111832](https://github.com/zxcv859500/Aerodesk/actions/runs/47991111832)의
+Linux·Windows·macOS job이 모두 성공했습니다.
+
+독립 리뷰는 해당 PR head에서 실행 가능한 발견 사항이 없다고 확인했습니다
+([PR 대화의 리뷰 기록](https://github.com/zxcv859500/Aerodesk/pull/84#issuecomment-7506656597));
+미해결 리뷰 스레드는 없었습니다. PR #84는 squash merge `92cb1c05941ce718faab1edddb877c26c96a3b31`로
+병합됐고, 병합 상태 및 해당 SHA의 `origin/main` 포함을 확인했습니다.
+
+이는 Windows hosted runner의 사용자 Credential Manager API를 이용한 가상 검증입니다. 앱 UI와
+credential lifecycle 연결, PC 목록·pairing, 세션 transport, Windows profile 이동·backup,
+두 실기기 간 연결은 확인하지 않았습니다. 로컬 Windows 바이너리 교차 컴파일은 실제 Windows
+실행 근거가 아닙니다. AD-027 전체는 계속 미완료입니다.
+
 ## GitHub Actions 운영체제 검증
 
 `.github/workflows/ci.yml`은 다음 runner에서 같은 합성 경로와 운영체제별 빌드를

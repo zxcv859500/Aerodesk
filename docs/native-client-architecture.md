@@ -214,6 +214,11 @@ credential에 Ed25519 seed를 저장하며, seed로부터 공개키·directory �
 이 단계는 Windows UI, PC 목록·pairing, session transport, profile 이동·backup 또는 실제
 장치 간 연결을 구현·검증하지 않습니다.
 
+PR #84의 hosted Windows 검증에서 Credential Manager 저장·삭제, 새 프로세스에서의 재조회와
+여섯 프로세스 동시 생성 일치를 검사했습니다. Linux·Windows·macOS 전체 Actions run과 리뷰,
+병합 근거는 [`docs/validation.md`](validation.md#ad-031-windows-credential-manager-client-identity-가상-검증-2026-12-08)에
+기록했습니다. 앱의 credential lifecycle 통합과 native pairing/session 흐름은 AD-027에 남습니다.
+
 ### 3. Signaling과 세션 수명주기
 
 현재 `internal/relay`는 한 room에 host 하나와 viewer 하나만 두며, viewer가
