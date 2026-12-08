@@ -52,7 +52,9 @@ func run(ctx context.Context, args []string) error {
 		}
 		engine, err := host.New(host.Config{
 			RelayURL: os.Getenv("AERODESK_RELAY_URL"), Room: os.Getenv("AERODESK_ROOM"), Token: os.Getenv("AERODESK_TOKEN"),
-			HostKey: os.Getenv("AERODESK_HOST_KEY"), ForceRelay: os.Getenv("AERODESK_FORCE_RELAY") == "1",
+			HostKey: os.Getenv("AERODESK_HOST_KEY"), SessionID: os.Getenv("AERODESK_SESSION_ID"),
+			Authorization: os.Getenv("AERODESK_SESSION_AUTHORIZATION"),
+			ForceRelay:    os.Getenv("AERODESK_FORCE_RELAY") == "1",
 		}, os.Stdin, os.Stdout)
 		if err != nil {
 			return err
@@ -67,17 +69,32 @@ func run(ctx context.Context, args []string) error {
 		if flags.NArg() != 0 {
 			return errors.New("unexpected relay argument")
 		}
-		service, err := relay.New(relay.Config{HostKey: os.Getenv("AERODESK_HOST_KEY"), TURNSecret: os.Getenv("AERODESK_TURN_SECRET"), TURNURLs: splitEnv("AERODESK_TURN_URLS"), STUNURLs: splitEnv("AERODESK_STUN_URLS")})
+		var directoryService *directory.Service
+		var err error
+		if path := os.Getenv("AERODESK_DIRECTORY_PATH"); path != "" {
+			directoryService, err = directory.Open(path, os.Getenv("AERODESK_HOST_KEY"))
+			if err != nil {
+				return fmt.Errorf("open device directory: %w", err)
+			}
+		}
+		relayConfig := relay.Config{
+			HostKey: os.Getenv("AERODESK_HOST_KEY"), TURNSecret: os.Getenv("AERODESK_TURN_SECRET"),
+			TURNURLs: splitEnv("AERODESK_TURN_URLS"), STUNURLs: splitEnv("AERODESK_STUN_URLS"),
+		}
+		if directoryService != nil {
+			relayConfig.SessionPublicKey = directoryService.SessionPublicKey()
+			relayConfig.SessionActive = directoryService.SessionActive
+		}
+		service, err := relay.New(relayConfig)
 		if err != nil {
 			return err
 		}
 		defer service.Close()
+		if directoryService != nil {
+			directoryService.SetSessionInvalidator(service.CloseSession)
+		}
 		mux := http.NewServeMux()
-		if path := os.Getenv("AERODESK_DIRECTORY_PATH"); path != "" {
-			directoryService, err := directory.Open(path, os.Getenv("AERODESK_HOST_KEY"))
-			if err != nil {
-				return fmt.Errorf("open device directory: %w", err)
-			}
+		if directoryService != nil {
 			mux.Handle("/api/directory/", http.StripPrefix("/api/directory", directoryService.Handler()))
 		}
 		mux.Handle("/ws", service.Handler())

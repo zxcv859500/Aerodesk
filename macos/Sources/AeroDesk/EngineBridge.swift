@@ -18,7 +18,14 @@ final class EngineBridge {
     private var waitingForKeyframe = true
     private var didReportFailure = false
 
-    func start(relayURL: String, room: String, token: String, hostKey: String) throws {
+    func start(
+        relayURL: String,
+        room: String,
+        token: String,
+        hostKey: String,
+        sessionID: String? = nil,
+        authorization: String? = nil
+    ) throws {
         let executable = Bundle.main.bundleURL
             .appendingPathComponent("Contents/Helpers/aerodesk-engine")
         guard FileManager.default.isExecutableFile(atPath: executable.path) else {
@@ -31,6 +38,8 @@ final class EngineBridge {
         environment["AERODESK_ROOM"] = room
         environment["AERODESK_TOKEN"] = token
         environment["AERODESK_HOST_KEY"] = hostKey
+        environment["AERODESK_SESSION_ID"] = sessionID ?? ""
+        environment["AERODESK_SESSION_AUTHORIZATION"] = authorization ?? ""
         process.environment = environment
         process.standardInput = input
         process.standardOutput = output

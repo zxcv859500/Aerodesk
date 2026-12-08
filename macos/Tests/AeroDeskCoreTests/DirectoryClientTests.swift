@@ -161,6 +161,219 @@ final class DirectoryClientTests: XCTestCase {
         XCTAssertLessThan(abs(presence.timeIntervalSince1970 - Date().timeIntervalSince1970), 1.5)
     }
 
+    func testHostSessionApprovalVerifiesServerChallengeAndSignsDecision() async throws {
+        let service = "io.aerodesk.tests.session-approval.\(UUID().uuidString)"
+        let store = KeychainClientDeviceIdentityStore(service: service, account: "test")
+        defer { try? store.deleteIdentity() }
+        let identity = try store.loadOrCreateIdentity()
+        let serverKey = Curve25519.Signing.PrivateKey()
+        let sessionID = String(repeating: "11", count: 16)
+        let clientID = String(repeating: "22", count: 32)
+        let pairID = String(repeating: "33", count: 16)
+        let issuedAt = Int64(Date().timeIntervalSince1970)
+        let expiresAt = issuedAt + 40
+        let challengeFields = [
+            "aerodesk-session-host-challenge-v1", sessionID, clientID, identity.deviceID, pairID,
+            String(repeating: "44", count: 32), String(repeating: "55", count: 32),
+            String(repeating: "66", count: 32), "pending", String(expiresAt)
+        ]
+        let challengeSignature = try serverKey.signature(for: Data(challengeFields.joined(separator: "\n").utf8))
+        let challengeJSON: [String: Any] = [
+            "sessionId": sessionID,
+            "clientId": clientID,
+            "hostId": identity.deviceID,
+            "pairId": pairID,
+            "clientNonce": challengeFields[5],
+            "serverNonce": challengeFields[6],
+            "hostNonce": challengeFields[7],
+            "state": "pending",
+            "expiresAt": expiresAt,
+            "signature": rawBase64(challengeSignature)
+        ]
+        var decisionRequests = 0
+        var decisionRequestIDs: [String] = []
+        DirectoryStubProtocol.handler = { request in
+            switch request.url?.path {
+            case "/api/directory/v1/session-key":
+                XCTAssertEqual(request.httpMethod, "GET")
+                return (200, self.jsonData(["publicKey": self.rawBase64(serverKey.publicKey.rawRepresentation)]))
+            case "/api/directory/v1/sessions/pending":
+                guard request.httpMethod == "POST", let body = self.jsonBody(request),
+                      let hostID = body["hostId"] as? String,
+                      let requestID = body["requestId"] as? String,
+                      let timestamp = (body["issuedAt"] as? NSNumber)?.int64Value,
+                      let signature = body["signature"] as? String,
+                      let signatureData = self.decodeRawBase64(signature) else { return (400, Data()) }
+                XCTAssertEqual(hostID, identity.deviceID)
+                XCTAssertTrue(self.verify(
+                    signatureData,
+                    message: self.signingMessage("session-pending", hostID, requestID, String(timestamp)),
+                    publicKey: identity.publicKey
+                ))
+                return (200, self.jsonData(["hostId": hostID, "sessions": [challengeJSON]]))
+            case "/api/directory/v1/sessions/decision":
+                decisionRequests += 1
+                guard request.httpMethod == "POST", let body = self.jsonBody(request),
+                      let decision = body["decision"] as? String,
+                      let requestID = body["requestId"] as? String,
+                      let hostSignature = body["hostSignature"] as? String,
+                      let signatureData = self.decodeRawBase64(hostSignature) else { return (400, Data()) }
+                decisionRequestIDs.append(requestID)
+                XCTAssertEqual(decision, "approve")
+                XCTAssertTrue(self.verify(
+                    signatureData,
+                    message: Data(([
+                        "aerodesk-session-host-decision-v1"
+                    ] + Array(challengeFields.dropFirst()) + [decision]).joined(separator: "\n").utf8),
+                    publicKey: identity.publicKey
+                ))
+                return (200, self.jsonData([
+                    "sessionId": sessionID,
+                    "state": "approved",
+                    "expiresAt": issuedAt + 3600,
+                    "authorization": "short-lived-session-grant"
+                ]))
+            default:
+                return (404, Data())
+            }
+        }
+
+        let client = try makeClient(identity: identity)
+        let pending = try await client.pendingSessionApprovals()
+        XCTAssertEqual(pending.count, 1)
+        XCTAssertEqual(pending[0].sessionID, sessionID)
+        let result = try await client.decideSession(pending[0], approve: true)
+        XCTAssertEqual(result.state, "approved")
+        XCTAssertEqual(result.authorization, "short-lived-session-grant")
+
+        let retry = try await client.decideSession(pending[0], approve: true)
+        XCTAssertEqual(retry.authorization, result.authorization)
+        XCTAssertEqual(decisionRequests, 2)
+        XCTAssertEqual(decisionRequestIDs.count, 2)
+        XCTAssertEqual(decisionRequestIDs[0], decisionRequestIDs[1])
+
+        let forged = DirectorySessionApprovalChallenge(
+            sessionID: pending[0].sessionID,
+            clientID: pending[0].clientID,
+            hostID: pending[0].hostID,
+            pairID: pending[0].pairID,
+            clientNonce: String(repeating: "77", count: 32),
+            serverNonce: pending[0].serverNonce,
+            hostNonce: pending[0].hostNonce,
+            state: pending[0].state,
+            expiresAt: pending[0].expiresAt,
+            signature: pending[0].signature
+        )
+        do {
+            _ = try await client.decideSession(forged, approve: true)
+            XCTFail("tampered host challenge should not be signed")
+        } catch {
+            guard case DirectoryClientError.invalidResponse = error else {
+                return XCTFail("unexpected challenge error: \(error)")
+            }
+        }
+        XCTAssertEqual(decisionRequests, 2)
+    }
+
+    func testEndSessionSignsTheSharedAuthorizationContract() async throws {
+        let service = "io.aerodesk.tests.session-end.\(UUID().uuidString)"
+        let store = KeychainClientDeviceIdentityStore(service: service, account: "test")
+        defer { try? store.deleteIdentity() }
+        let identity = try store.loadOrCreateIdentity()
+        let sessionID = String(repeating: "11", count: 16)
+        let pairID = String(repeating: "22", count: 16)
+        var requestCount = 0
+
+        DirectoryStubProtocol.handler = { request in
+            requestCount += 1
+            guard request.url?.path == "/api/directory/v1/sessions/end",
+                  request.httpMethod == "POST",
+                  let body = self.jsonBody(request),
+                  let requestedSessionID = body["sessionId"] as? String,
+                  let requestedPairID = body["pairId"] as? String,
+                  let actorID = body["actorId"] as? String,
+                  let actorRole = body["actorRole"] as? String,
+                  let requestID = body["requestId"] as? String,
+                  let issuedAt = (body["issuedAt"] as? NSNumber)?.int64Value,
+                  let signature = body["signature"] as? String,
+                  let signatureData = self.decodeRawBase64(signature) else { return (400, Data()) }
+            XCTAssertEqual(requestedSessionID, sessionID)
+            XCTAssertEqual(requestedPairID, pairID)
+            XCTAssertEqual(actorID, identity.deviceID)
+            XCTAssertEqual(actorRole, "host")
+            XCTAssertTrue(self.verify(
+                signatureData,
+                message: self.signingMessage(
+                    "session-end", sessionID, pairID, "host", identity.deviceID, requestID, String(issuedAt)
+                ),
+                publicKey: identity.publicKey
+            ))
+            return (200, self.jsonData(["sessionId": sessionID, "state": "ended"]))
+        }
+
+        let client = try makeClient(identity: identity)
+        try await client.endSession(sessionID: sessionID, pairID: pairID, actorRole: "host")
+        XCTAssertEqual(requestCount, 1)
+
+        do {
+            try await client.endSession(sessionID: sessionID, pairID: pairID, actorRole: "administrator")
+            XCTFail("unsupported session actor should be rejected")
+        } catch {
+            guard case DirectoryClientError.invalidArgument = error else {
+                return XCTFail("unexpected actor validation error: \(error)")
+            }
+        }
+        XCTAssertEqual(requestCount, 1)
+    }
+
+    func testActiveHostSessionsSignsRecoveryRequestAndValidatesGrant() async throws {
+        let service = "io.aerodesk.tests.session-recovery.\(UUID().uuidString)"
+        let store = KeychainClientDeviceIdentityStore(service: service, account: "test")
+        defer { try? store.deleteIdentity() }
+        let identity = try store.loadOrCreateIdentity()
+        let sessionID = String(repeating: "11", count: 16)
+        let pairID = String(repeating: "22", count: 16)
+        let clientID = String(repeating: "33", count: 32)
+        let expiresAt = Int64(Date().timeIntervalSince1970) + 600
+
+        DirectoryStubProtocol.handler = { request in
+            guard request.url?.path == "/api/directory/v1/sessions/active",
+                  request.httpMethod == "POST",
+                  let body = self.jsonBody(request),
+                  let hostID = body["hostId"] as? String,
+                  let requestID = body["requestId"] as? String,
+                  let issuedAt = (body["issuedAt"] as? NSNumber)?.int64Value,
+                  let signature = body["signature"] as? String,
+                  let signatureData = self.decodeRawBase64(signature) else { return (400, Data()) }
+            XCTAssertEqual(hostID, identity.deviceID)
+            XCTAssertTrue(self.verify(
+                signatureData,
+                message: self.signingMessage("session-active", hostID, requestID, String(issuedAt)),
+                publicKey: identity.publicKey
+            ))
+            return (200, self.jsonData([
+                "hostId": hostID,
+                "sessions": [[
+                    "sessionId": sessionID,
+                    "pairId": pairID,
+                    "clientId": clientID,
+                    "expiresAt": expiresAt,
+                    "authorization": "short-lived-host-grant"
+                ]]
+            ]))
+        }
+
+        let client = try makeClient(identity: identity)
+        let sessions = try await client.activeHostSessions()
+        XCTAssertEqual(sessions, [DirectoryActiveHostSession(
+            sessionID: sessionID,
+            pairID: pairID,
+            clientID: clientID,
+            expiresAt: expiresAt,
+            authorization: "short-lived-host-grant"
+        )])
+    }
+
     func testResponseBodyLimitIsAppliedWhileReading() async throws {
         let service = "io.aerodesk.tests.directory-client-response-limit.\(UUID().uuidString)"
         let store = KeychainClientDeviceIdentityStore(service: service, account: "test")

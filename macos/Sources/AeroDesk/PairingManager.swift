@@ -6,6 +6,11 @@ import Foundation
 final class PairingManager: ObservableObject {
     @Published private(set) var invitation: DirectoryInvitation?
     @Published private(set) var hostDevices: [DirectoryDevice] = []
+    @Published private(set) var pendingSessionApprovals: [DirectorySessionApprovalChallenge] = []
+    @Published private(set) var activeHostSessions: [DirectoryActiveHostSession] = []
+    @Published private(set) var sessionTerminationRetries: Set<String> = []
+    @Published private(set) var sessionApprovalError: String?
+    @Published private(set) var sessionApprovalStatus: String?
     @Published private(set) var savedHosts: [PairedHost] = []
     @Published private(set) var savedStatuses: [String: DirectoryPairingStatus] = [:]
     @Published private(set) var savedStatusErrors: [String: String] = [:]
@@ -16,9 +21,19 @@ final class PairingManager: ObservableObject {
 
     private let identityStore = KeychainClientDeviceIdentityStore()
     private let deviceStore: PairedDeviceStore?
+    private let sessionDecisionHandler: ((DirectorySessionApprovalChallenge, Bool) async throws -> DirectorySessionDecision)?
+    private var hostSessionAuthorizations: [String: (value: String, expiresAt: Int64, pairID: String)] = [:]
+    private var sessionDecisionRetries: [String: (challenge: DirectorySessionApprovalChallenge, approve: Bool)] = [:]
 
-    init() {
+    init(
+        initialSessionApprovals: [DirectorySessionApprovalChallenge] = [],
+        initialActiveHostSessions: [DirectoryActiveHostSession] = [],
+        sessionDecisionHandler: ((DirectorySessionApprovalChallenge, Bool) async throws -> DirectorySessionDecision)? = nil
+    ) {
         deviceStore = try? PairedDeviceStore()
+        pendingSessionApprovals = initialSessionApprovals
+        activeHostSessions = initialActiveHostSessions
+        self.sessionDecisionHandler = sessionDecisionHandler
     }
 
     func loadSavedHosts() {
@@ -156,13 +171,14 @@ final class PairingManager: ObservableObject {
                     } catch {
                         hostPresenceError = error.localizedDescription
                     }
+                    await refreshPendingSessionApprovals(using: client)
                 } catch {
                     if Task.isCancelled { return }
                     hostPresence = "offline"
                     hostPresenceError = error.localizedDescription
                 }
                 do {
-                    try await Task.sleep(for: .seconds(30))
+                    try await Task.sleep(for: .seconds(10))
                 } catch {
                     return
                 }
@@ -188,6 +204,108 @@ final class PairingManager: ObservableObject {
         } catch {
             hostPresenceError = error.localizedDescription
         }
+        await refreshPendingSessionApprovals(using: client)
+    }
+
+    private func refreshPendingSessionApprovals(using client: DirectoryClient) async {
+        do {
+            let serverPending = try await client.pendingSessionApprovals()
+            var challenges = Dictionary(uniqueKeysWithValues: serverPending.map { ($0.sessionID, $0) })
+            for retry in sessionDecisionRetries.values {
+                challenges[retry.challenge.sessionID] = retry.challenge
+            }
+            pendingSessionApprovals = challenges.values.sorted { $0.sessionID < $1.sessionID }
+            if sessionDecisionRetries.isEmpty { sessionApprovalError = nil }
+            if pendingSessionApprovals.isEmpty {
+                sessionApprovalStatus = "대기 중인 세션 요청이 없습니다."
+            } else {
+                sessionApprovalStatus = nil
+            }
+        } catch {
+            sessionApprovalError = error.localizedDescription
+        }
+
+        do {
+            activeHostSessions = try await client.activeHostSessions()
+            sessionTerminationRetries.formIntersection(Set(activeHostSessions.map(\.sessionID)))
+        } catch {
+            if sessionApprovalError == nil { sessionApprovalError = error.localizedDescription }
+        }
+    }
+
+    func sessionDecisionToRetry(sessionID: String) -> Bool? {
+        sessionDecisionRetries[sessionID]?.approve
+    }
+
+    func decideSession(sessionID: String, relayAddress: String, approve: Bool) async -> DirectorySessionDecision? {
+        guard let challenge = sessionDecisionRetries[sessionID]?.challenge ??
+                pendingSessionApprovals.first(where: { $0.sessionID == sessionID }),
+              sessionDecisionRetries[sessionID].map({ $0.approve == approve }) ?? true,
+              beginOperation() else { return nil }
+        defer { isBusy = false }
+        do {
+            let decision: DirectorySessionDecision
+            if let sessionDecisionHandler {
+                decision = try await sessionDecisionHandler(challenge, approve)
+            } else {
+                let client = try makeClient(relayAddress: relayAddress)
+                decision = try await client.decideSession(challenge, approve: approve)
+            }
+            if let authorization = decision.authorization, let expiresAt = decision.expiresAt {
+                hostSessionAuthorizations[sessionID] = (authorization, expiresAt, challenge.pairID)
+            }
+            sessionDecisionRetries.removeValue(forKey: sessionID)
+            pendingSessionApprovals.removeAll { $0.sessionID == sessionID }
+            sessionApprovalStatus = approve ? "세션 연결 요청을 승인했습니다." : "세션 연결 요청을 거절했습니다."
+            sessionApprovalError = nil
+            return decision
+        } catch let error as DirectoryClientError {
+            switch error {
+            case .httpStatus(401), .httpStatus(404), .httpStatus(409):
+                sessionDecisionRetries.removeValue(forKey: sessionID)
+                pendingSessionApprovals.removeAll { $0.sessionID == sessionID }
+            default:
+                sessionDecisionRetries[sessionID] = (challenge, approve)
+            }
+            sessionApprovalError = error.localizedDescription
+            return nil
+        } catch {
+            sessionDecisionRetries[sessionID] = (challenge, approve)
+            sessionApprovalError = error.localizedDescription
+            return nil
+        }
+    }
+
+    /// Transfers a host grant once to the native transport. It is memory-only and expires with the server grant.
+    func takeHostSessionAuthorization(sessionID: String) -> String? {
+        guard let stored = hostSessionAuthorizations.removeValue(forKey: sessionID),
+              stored.expiresAt > Int64(Date().timeIntervalSince1970) else { return nil }
+        return stored.value
+    }
+
+    func endApprovedSession(sessionID: String, pairID: String, relayAddress: String) async {
+        do {
+            let client = try makeClient(relayAddress: relayAddress)
+            try await client.endSession(sessionID: sessionID, pairID: pairID, actorRole: "host")
+            hostSessionAuthorizations.removeValue(forKey: sessionID)
+            activeHostSessions.removeAll { $0.sessionID == sessionID }
+            sessionTerminationRetries.remove(sessionID)
+            sessionApprovalStatus = "세션을 종료했습니다."
+            sessionApprovalError = nil
+        } catch let error as DirectoryClientError {
+            switch error {
+            case .httpStatus(401), .httpStatus(404):
+                hostSessionAuthorizations.removeValue(forKey: sessionID)
+                activeHostSessions.removeAll { $0.sessionID == sessionID }
+                sessionTerminationRetries.remove(sessionID)
+            default:
+                sessionTerminationRetries.insert(sessionID)
+                sessionApprovalError = error.localizedDescription
+            }
+        } catch {
+            sessionTerminationRetries.insert(sessionID)
+            sessionApprovalError = error.localizedDescription
+        }
     }
 
     func forget(pairID: String) {
@@ -208,8 +326,12 @@ final class PairingManager: ObservableObject {
         defer { isBusy = false }
         do {
             let client = try makeClient(relayAddress: relayAddress)
-            if approve { try await client.approvePairing(pairID: pairID) }
-            else { try await client.revokePairing(pairID: pairID) }
+            if approve {
+                try await client.approvePairing(pairID: pairID)
+            } else {
+                try await client.revokePairing(pairID: pairID)
+                hostSessionAuthorizations = hostSessionAuthorizations.filter { $0.value.pairID != pairID }
+            }
             await refreshHostSnapshot(using: client)
             errorMessage = nil
         } catch {

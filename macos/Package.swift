@@ -20,6 +20,9 @@ let package = Package(
             .linkedFramework("Security"),
             .linkedFramework("IOKit")
         ]),
-        .testTarget(name: "AeroDeskCoreTests", dependencies: ["AeroDeskCore"])
+        .testTarget(name: "AeroDeskCoreTests", dependencies: ["AeroDeskCore", "AeroDesk"]),
+        .testTarget(name: "AeroDeskUITests", dependencies: ["AeroDesk", "AeroDeskCore"], linkerSettings: [
+            .linkedFramework("AppKit")
+        ])
     ]
 )

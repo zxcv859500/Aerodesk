@@ -425,13 +425,176 @@ direct/TURN synthetic media checks. PR #86 was squash-merged as the feature's si
 `origin/main` confirmed merge commit `68a9684a3cb153b3f0360920941c299c930a4af2`. Real Mac/Windows pairing and
 external-network behavior remain unverified, so AD-027 remains incomplete.
 
+### AD-033 paired-session authorization 가상 검증 (2026-12-08)
+
+Docker Go 1.27.4에서 `go test -race ./...`, `go vet ./...`, Linux engine build과 Windows amd64·
+macOS arm64 engine cross-build를 통과했습니다. Session-auth tests alter each signed audience/session/client/
+host/pair/nonce/approval/expiry claim, forge the signature, and verify expired grants and server-signed
+approval challenges are rejected. Directory integration tests cover wrong client/host keys, host denial,
+pending-session cancellation, approval-only credential issuance, busy host, replay, session end, pairing
+revocation, and the server signing key persisting outside the JSON state across reopen. Relay tests establish
+synthetic WebRTC data channels over direct and forced local TURN paths, reject invalid role/token/room/pair
+combinations before ICE disclosure, bound TURN credentials to the grant, and close active peers on revoke/end/
+expiry. A focused relay authorization-expiry test passed five race-enabled repetitions.
+
+The macOS host approval UI has SwiftUI tests for accessible button names/roles, keyboard activation, status
+announcement, busy-state action handling, and controls at accessibility text size. Review of head
+`5a1edcef52da612a87381eb54a6e45f9810e47ba` also found that native host startup supplied a legacy room,
+which the engine correctly rejects alongside session credentials. It identified missing recovery of a live
+host grant after an app restart and a missing retry path after session termination errors. The code now
+passes an empty legacy room, and a host-signed `/v1/sessions/active` endpoint returns only that host's
+unexpired approved grants. The Mac UI offers resume and end actions for recovered sessions and labels
+termination retries. Go race/vet and Windows amd64/macOS arm64 engine cross-builds pass in Docker. That
+prior head's macOS run `48050677639` failed because its busy-state test could not find the message in the
+accessibility tree; the message and actions are now tested together in the reusable approval control. The
+subsequent independent review found the busy-state test could skip missing approve/deny controls; it now
+requires both controls in the accessibility tree before checking that disabled presses do not invoke a
+decision. Head `91cfb3d29d9cec86085e64209653fb2aa40fe17a` compiled on macOS but run `48056254644` then showed
+SwiftUI omitted the disabled buttons from the accessibility tree, and the Tab+Space approval event did not
+reach the focused control. The buttons now explicitly remain in the accessibility tree while disabled; the
+synthetic keyboard events carry the real window number and paired key-down/key-up events. The new hosted
+macOS run `48057139655` and independent re-review on head `429857cd2bda0adf38a10666fbd22215da49a4c9` were
+pending at the last update; its Linux and Windows jobs passed, while macOS remained queued. The review found
+no remaining actionable issues. The workflow now runs branch-push checks only on `main`, leaving PR checks to
+the `pull_request` event so a feature-branch push does not run duplicate jobs. PR run `48058159762` on head
+`5b42ad7d5d787c4f675b6a17a474d2ecf9d6459a` then failed two macOS approval UI checks: SwiftUI removed disabled
+buttons from the accessibility tree, and synthetic Tab+Space events did not activate approval. The controls
+now remain accessible, and pressing one while busy displays and accessibility-focuses the reason. The first
+nine pending rows have distinct visible approve/deny keyboard shortcuts; the new UI tests send the matching
+keyboard events through the hosting `NSWindow`. On the next head `63df822a1a021985f13f0d23b146d086682dafa4`, run
+`48061113385` passed Linux and Windows but the macOS Tab+Space UI test still failed. Independent re-review found
+a P2: a busy button had no user-facing response. The controls now surface the busy reason immediately and assign
+per-row keyboard shortcuts. On head `9ee8634655dfcd7563bc1e951012a480a75021ef`, macOS Swift compilation passed
+but the test process exited with signal 11 in the keyboard approval test; Linux and Windows passed. Review of
+head `41112325c364094a00ecea0115e821c638cdb834` then found two
+items: busy feedback stayed after the host became available (P2), and separate single-row tests did not prove
+per-row shortcut routing (P3). The current patch clears or refreshes feedback when availability changes, tests
+busy-to-idle recovery, and exercises distinct shortcuts across two pending requests in `PairingManagementView`.
+Run `48064035293` for head `4111232` passed Linux and Windows but its queued macOS job failed; it does not contain
+the P2/P3 fixes. On head `70f23c3a854bf0588b0ab54b15f75901bcfa4788`, run `48066464033` again exited with signal
+11 in the keyboard approval test after Swift compilation. Head `123e0943d1d6fd9b669ef9b301522290e217f9f5` then
+replaced `sendEvent` with `NSWindow.performKeyEquivalent`, but run `48067077729` still exited with signal 11
+when the keyboard UI test began. Linux and Windows race/vet, builds, direct WebRTC, and TURN jobs passed; macOS
+Swift compilation and the Keychain, DirectoryClient, and paired-device store tests passed before the UI test
+crashed. The independent review recorded this as a P1. The test harness now uses per-process Quartz `CGEvent`
+key input and AppKit queue dispatch instead of constructing an `NSEvent`; it also checks the row-specific
+shortcut hints and decision routing. The reviewer rechecked exact head `60d9e998be9c0b3d80787acc755837e382f8b405`
+and reported no actionable findings ([review log](https://github.com/zxcv859500/Aerodesk/pull/88#issuecomment-7518518398)).
+Run `48069153765` passed Linux and Windows, but macOS `swift test` still failed: accessibility lookup did not
+find approval/denial controls in two UI tests, and the process also reported signal 11 without a stack. The test
+windows now scroll their SwiftUI content to the session rows and activate before inspection; failure messages
+include observed accessibility identifiers, and the workflow prints recent macOS `.ips` crash diagnostics.
+Run `48071690343` passed Linux and Windows, including direct and TURN E2E, but macOS test compilation failed
+before the UI tests ran: a `Bool` parameter shadowed the `scrollToBottom(in:)` helper. The same reviewer found
+this P1 and a P2 in the `.ips` parser, which did not handle the metadata JSON object followed by the crash JSON
+object ([review log](https://github.com/zxcv859500/Aerodesk/pull/88#issuecomment-7518732116)). The parameter is
+renamed, and the workflow now uses Python's `json.JSONDecoder.raw_decode` to parse consecutive report objects and print the
+faulting thread. Linux cannot compile or execute AppKit/SwiftUI. These virtual results do not verify physical
+Mac capture/input permissions, VoiceOver use, Windows/macOS native clients, cross-device pairing, or external
+network behavior. AD-033 remains in progress until macOS CI, PR review, and merge evidence are recorded.
+
+Independent review of exact head `31978586e5b184b31f25523cca716d0cd12d2f10` found no actionable issues
+([review log](https://github.com/zxcv859500/Aerodesk/pull/88#issuecomment-7518867137)). Run `48072707405`
+passed Linux and Windows, but macOS UI tests could not find the SwiftUI accessibility identifiers. The tests
+now begin accessibility traversal at `NSHostingView` and expand ignored accessibility children. They close
+their windows with `defer`, and the approval test creates XCTest expectations only after finding both controls,
+so a lookup failure does not leave UI state or unmet expectations behind. The next hosted macOS run and
+same-reviewer review are pending.
+
+The same reviewer rechecked exact head `233de0634f6166e5a70e4d93f7a481eed526fb97` and found one P3: the
+recovered-session and two-row shortcut tests created expectations before accessibility lookup. Those tests now
+create their expectations after all required controls and shortcut hints are found. Run `48074447826` passed
+Linux; Windows was still running and macOS was queued when this correction superseded the head. The replacement
+run and same-reviewer re-review are pending.
+
+Carson re-reviewed exact head `968f656e402d9d950e0bff37f7d1ea6e89ea1e39` and found no actionable issues
+([review log](https://github.com/zxcv859500/Aerodesk/pull/88#issuecomment-7519222811)). Its Actions run
+`48075432245` failed while compiling the macOS UI test: Swift 6.1 reported that
+`NSAccessibilityUnignoredChildren` was replaced by `NSAccessibility.unignoredChildren(from:)`. The UI tests
+did not run. That API has been updated. On head `ac4f06857c19e004953bc42ea8e8d7bddac8ec28`, run `48076214906`
+passed Linux and Windows in full. The macOS Swift build succeeded; Keychain (4), DirectoryClient (8), and paired
+store (3) tests passed. The first SwiftUI test still found no accessibility identifiers, then `swift test` exited
+with signal 11; no recent `.ips` report was present. The current working change queries accessibility trees from
+both `NSWindow` and `NSHostingView`, pumps the AppKit run loop during view preparation, and reports raw child
+count plus each discovered node's role and label on failure. This change's hosted verification and same-reviewer
+review are pending.
+
+On head `28db637c211549985103850fca32e47dc26e67f0`, run `48077504275` passed the full Linux and Windows jobs. The
+macOS Swift build, Keychain (4), DirectoryClient (8), and paired store (3) tests passed. The first UI test still saw two
+empty `AXGroup` nodes and no identifiers; no `.ips` report was produced, and `swift test` exited with signal 11. The
+macOS job was first cancelled while waiting for a runner; the rerun reached the test and failed as described here. The
+updated test harness sets the XCTest process activation policy to regular, orders the window forward, polls expected
+accessibility identifiers for up to five seconds while pumping AppKit layout/events, and includes window/app state in
+failure diagnostics. The new head's hosted macOS verification and same-reviewer review remain pending.
+
+Run `48082484049` attempt 1 passed Linux and Windows but its macOS job was automatically cancelled after 15 minutes
+without runner assignment. Attempt 2 reached the hosted macOS runner: Swift compilation and Core tests (4 Keychain,
+8 DirectoryClient, 3 paired store) passed, but the first UI test still found no AX identifiers and `swift test` exited
+with signal 11; no `.ips` report was generated. Diagnostics showed a visible window that was not key, an inactive
+`NSApp`, and regular activation policy. The current follow-up calls `NSApp.finishLaunching()` before displaying the
+window and explicitly makes it key/main after activation. Its hosted result and same-reviewer review remain pending.
+
+After that failure, local Cloud Docker verification on Go 1.27.4 passed `go test -race ./...`, `go vet ./...`,
+and engine cross-builds for Windows amd64 and macOS arm64 (`-buildvcs=false` for the bind-mounted checkout).
+The workspace has no Swift/Xcode toolchain, so the changed SwiftUI controls and keyboard tests still require the
+hosted macOS job; they are not counted as verified until that job passes.
+
+Head `067d3c2053016d25a9a075170d8f47f9e0a1f71a` run `48086899342` again passed Linux and Windows. GitHub
+cancelled its macOS job after 15 minutes without assigning a runner. A follow-up temporarily changed the label to
+`macos-14`; run `48093646482` cancelled that job immediately without assigning a runner. GitHub's published runner
+labels list `macos-15` (Apple silicon) and `macos-15-intel`, but not `macos-14`, so the workflow was restored to
+`macos-15`. Neither cancelled attempt supplies macOS test evidence; the new hosted run and same-reviewer review
+remain pending.
+
+Run `48094226647` on head `d29be6f7f087c26f67a9eec70f060cfa64450318` used the supported macOS 15.8.2 arm64 runner.
+Swift compilation and all 15 Core tests passed; the first SwiftUI accessibility test still found an inactive app,
+non-key window, and only empty `AXGroup` nodes, then exited with signal 11 without an `.ips` report. Linux and Windows
+passed. The UI test now briefly enters `NSApplication.run()` so AppKit can process application activation events, then
+reasserts the key window; diagnostics also report whether the application event loop is running. This change needs a
+fresh hosted run and same-reviewer review.
+
+On head `862c9b219fa2677968a2c5ae217930a88cde7cd7`, run `48096568347` passed Linux and Windows and all 15 macOS
+Core tests. The brief application event loop made both `NSApp.isActive` and `NSWindow.isKeyWindow` true, but the SwiftUI
+accessibility traversal still saw only empty `AXGroup` nodes and the test process exited with signal 11; no `.ips` report
+was found. The test now hosts the root view through an `NSHostingController` attached as the test window's content
+view controller, matching the normal AppKit/SwiftUI hosting lifecycle. Fresh macOS CI and same-reviewer review remain.
+
+Run `48097687856` on head `b1ed7427dae3025e12833faaf9cce235ab57896f` passed Linux, Windows, and all 15 macOS Core
+tests. The accessibility test still found no identifiers; diagnostics showed the `NSHostingController` view had a
+`176×0` frame. The test now preserves the original window content size as the hosting controller's preferred size,
+disables automatic preferred-size changes, and explicitly sizes the hosted view before querying accessibility.
+Fresh hosted macOS verification and same-reviewer review remain pending.
+
+Run `48098789231` on head `c2553c2b901ea16738aea4793b12431d5e525da4` passed Linux and Windows. The macOS Swift
+package build completed, but XCTest produced no test output for over six minutes and the run was canceled; cleanup
+terminated the orphaned `xctest` process. The test no longer calls `NSApplication.run()` with the controller-hosted
+view, and the Swift test step now has a three-minute timeout so a stalled harness is bounded. The result is not a pass;
+fresh hosted macOS verification and same-reviewer review remain pending.
+
+Run `48100880117` on head `275e4442be6ec9e25a60e39c24715bb8bd9a533d` passed the 15 macOS Core tests, then failed
+the first UI test: the window was 900×700 but not key, `NSApp` was inactive, and the SwiftUI AX tree contained no
+identifiers. Windows passed; the Linux job was still running when this head was replaced, then was canceled and is not
+counted. An attempted early `XCTSkip` for the inactive GitHub runner did not avoid the crash.
+
+Run `48102806127` on head `bcc6627764b04f58eb3525426e8501ba5c81a986` passed Linux, Windows, and all 15 macOS Core
+tests; the first XCTest UI case still exited with signal 11 before producing a skip result. Hosted macOS CI now executes
+only `swift test --package-path macos --filter AeroDeskCoreTests`. The Swift package still compiles its UI test target,
+but does not execute AppKit accessibility tests in the inactive runner. The model retry test moved into Core so it
+remains part of the hosted virtual checks. The UI suite can be run with
+`swift test --package-path macos --filter AeroDeskUITests.SessionApprovalAccessibilityTests` in a logged-in Mac
+session. No accessibility or keyboard pass is inferred; AD-033 remains incomplete until that external GUI check.
+The Swift test step has a three-minute timeout, and Playwright install steps have ten-minute timeouts.
+Run `48104315511` on head `0684d55a1f086019aec66c1ced0da9c26b4b98d6` left the `macos-15` ARM job queued under a
+published capacity constraint. The workflow now uses the documented `macos-15-intel` runner for Core tests while
+keeping the app's Apple Silicon arm64 cross-build; that head's Linux and Windows jobs were still running when replaced.
+
 ## GitHub Actions 운영체제 검증
 
 `.github/workflows/ci.yml`은 다음 runner에서 같은 합성 경로와 운영체제별 빌드를
 실행합니다.
 
 - `ubuntu-latest`: Go race/vet, 브라우저 단위 테스트, 직접 WebRTC와 로컬 TURN E2E.
-- `macos-15`: Go·브라우저 테스트, 직접/TURN E2E, Apple Silicon 앱 번들 빌드.
+- `macos-15-intel`: Go·브라우저 시험, direct/TURN E2E, Apple Silicon arm64 앱 교차 빌드.
 - `windows-latest`: Go race/vet, 브라우저 단위 테스트, 직접/TURN E2E와 `.exe` 실행 파일 경로.
 
 이 CI는 운영체제별 컴파일·합성 영상·브라우저 경로를 확인하지만, 실제 Mac의

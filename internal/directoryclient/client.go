@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/zxcv859500/Aerodesk/internal/directory"
+	"github.com/zxcv859500/Aerodesk/internal/sessionauth"
 )
 
 const (
@@ -209,6 +210,16 @@ type Presence struct {
 	HostID   string
 	Presence string
 	LastSeen time.Time
+}
+
+type Session struct {
+	SessionID     string
+	PairID        string
+	ClientID      string
+	HostID        string
+	State         string
+	ExpiresAt     time.Time
+	Authorization string
 }
 
 // BootstrapHost registers this identity using the one-time shared host key.
@@ -509,8 +520,305 @@ func (c *Client) Heartbeat(ctx context.Context) (Presence, error) {
 	return Presence{HostID: response.HostID, Presence: response.Presence, LastSeen: response.LastSeen}, nil
 }
 
+// RequestSession creates a server-issued challenge, signs its session ID and
+// both client/server nonces, then places the paired session in the host queue.
+func (c *Client) RequestSession(ctx context.Context, pairID string) (Session, error) {
+	if !validHexID(pairID, 16) {
+		return Session{}, ErrInvalidArgument
+	}
+	status, err := c.PairingStatus(ctx, pairID)
+	if err != nil {
+		return Session{}, err
+	}
+	if status.State != "approved" || status.HostID == "" {
+		return Session{}, ErrInvalidArgument
+	}
+	clientNonce, err := newNonce()
+	if err != nil {
+		return Session{}, err
+	}
+	requestID, err := newRequestID()
+	if err != nil {
+		return Session{}, err
+	}
+	issuedAt := c.now().UTC().Unix()
+	challengeRequest := struct {
+		PairID      string `json:"pairId"`
+		ClientID    string `json:"clientId"`
+		ClientNonce string `json:"clientNonce"`
+		RequestID   string `json:"requestId"`
+		IssuedAt    int64  `json:"issuedAt"`
+		Signature   string `json:"signature"`
+	}{
+		PairID: pairID, ClientID: c.deviceID, ClientNonce: clientNonce,
+		RequestID: requestID, IssuedAt: issuedAt,
+		Signature: c.sign("session-challenge", pairID, c.deviceID, clientNonce, requestID, fmt.Sprint(issuedAt)),
+	}
+	var challenge struct {
+		SessionID   string `json:"sessionId"`
+		PairID      string `json:"pairId"`
+		ClientID    string `json:"clientId"`
+		HostID      string `json:"hostId"`
+		ClientNonce string `json:"clientNonce"`
+		ServerNonce string `json:"serverNonce"`
+		ExpiresAt   int64  `json:"expiresAt"`
+		State       string `json:"state"`
+	}
+	if err := c.post(ctx, "/v1/sessions/challenge", "", challengeRequest, &challenge); err != nil {
+		return Session{}, err
+	}
+	expiresAt := time.Unix(challenge.ExpiresAt, 0).UTC()
+	if !validHexID(challenge.SessionID, 16) || challenge.PairID != pairID ||
+		challenge.ClientID != c.deviceID || challenge.HostID != status.HostID ||
+		challenge.ClientNonce != clientNonce || !validHexID(challenge.ServerNonce, 32) ||
+		challenge.State != "challenge" || !expiresAt.After(c.now()) || expiresAt.After(c.now().Add(2*time.Minute)) {
+		return Session{}, ErrInvalidResponse
+	}
+	requestID, err = newRequestID()
+	if err != nil {
+		return Session{}, err
+	}
+	request := struct {
+		SessionID   string `json:"sessionId"`
+		PairID      string `json:"pairId"`
+		ClientID    string `json:"clientId"`
+		HostID      string `json:"hostId"`
+		ClientNonce string `json:"clientNonce"`
+		ServerNonce string `json:"serverNonce"`
+		ExpiresAt   int64  `json:"expiresAt"`
+		RequestID   string `json:"requestId"`
+		Signature   string `json:"signature"`
+	}{
+		SessionID: challenge.SessionID, PairID: pairID, ClientID: c.deviceID,
+		HostID: status.HostID, ClientNonce: clientNonce, ServerNonce: challenge.ServerNonce,
+		ExpiresAt: challenge.ExpiresAt, RequestID: requestID,
+		Signature: c.sign("session-request", challenge.SessionID, c.deviceID, status.HostID,
+			pairID, clientNonce, challenge.ServerNonce, fmt.Sprint(challenge.ExpiresAt), requestID),
+	}
+	var response struct {
+		SessionID string `json:"sessionId"`
+		PairID    string `json:"pairId"`
+		State     string `json:"state"`
+		ExpiresAt int64  `json:"expiresAt"`
+	}
+	if err := c.post(ctx, "/v1/sessions/request", "", request, &response); err != nil {
+		return Session{}, err
+	}
+	if response.SessionID != challenge.SessionID || response.PairID != pairID || response.State != "pending" || response.ExpiresAt != challenge.ExpiresAt {
+		return Session{}, ErrInvalidResponse
+	}
+	return Session{
+		SessionID: response.SessionID, PairID: pairID, ClientID: c.deviceID,
+		HostID: status.HostID, State: response.State, ExpiresAt: expiresAt,
+	}, nil
+}
+
+// PendingSessions returns fresh, server-signed host approval challenges.
+func (c *Client) PendingSessions(ctx context.Context) ([]sessionauth.ApprovalChallenge, error) {
+	requestID, err := newRequestID()
+	if err != nil {
+		return nil, err
+	}
+	issuedAt := c.now().UTC().Unix()
+	request := struct {
+		HostID    string `json:"hostId"`
+		RequestID string `json:"requestId"`
+		IssuedAt  int64  `json:"issuedAt"`
+		Signature string `json:"signature"`
+	}{
+		HostID: c.deviceID, RequestID: requestID, IssuedAt: issuedAt,
+		Signature: c.sign("session-pending", c.deviceID, requestID, fmt.Sprint(issuedAt)),
+	}
+	var response struct {
+		HostID   string                          `json:"hostId"`
+		Sessions []sessionauth.ApprovalChallenge `json:"sessions"`
+	}
+	if err := c.post(ctx, "/v1/sessions/pending", "", request, &response); err != nil {
+		return nil, err
+	}
+	if response.HostID != c.deviceID || response.Sessions == nil {
+		return nil, ErrInvalidResponse
+	}
+	publicKey, err := c.SessionPublicKey(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, challenge := range response.Sessions {
+		if challenge.HostID != c.deviceID || sessionauth.VerifyApprovalChallenge(publicKey, challenge, c.now()) != nil {
+			return nil, ErrInvalidResponse
+		}
+	}
+	return response.Sessions, nil
+}
+
+// DecideSession signs a one-time server challenge with the host device key.
+// A bearer authorization is returned only when this specific session is approved.
+func (c *Client) DecideSession(ctx context.Context, challenge sessionauth.ApprovalChallenge, approve bool) (Session, error) {
+	publicKey, err := c.SessionPublicKey(ctx)
+	if err != nil {
+		return Session{}, err
+	}
+	if challenge.HostID != c.deviceID || sessionauth.VerifyApprovalChallengeSignature(publicKey, challenge) != nil {
+		return Session{}, ErrInvalidArgument
+	}
+	decision := "deny"
+	if approve {
+		decision = "approve"
+	}
+	requestID := sessionDecisionRequestID(challenge.SessionID, c.deviceID, decision)
+	request := struct {
+		RequestID     string                        `json:"requestId"`
+		Decision      string                        `json:"decision"`
+		Challenge     sessionauth.ApprovalChallenge `json:"challenge"`
+		HostSignature string                        `json:"hostSignature"`
+	}{
+		RequestID: requestID, Decision: decision, Challenge: challenge,
+		HostSignature: c.signRaw(sessionauth.DecisionMessage(challenge, decision)),
+	}
+	var response struct {
+		SessionID     string `json:"sessionId"`
+		State         string `json:"state"`
+		ExpiresAt     int64  `json:"expiresAt"`
+		Authorization string `json:"authorization"`
+	}
+	if err := c.post(ctx, "/v1/sessions/decision", "", request, &response); err != nil {
+		return Session{}, err
+	}
+	wantState := "denied"
+	if approve {
+		wantState = "approved"
+	}
+	if response.SessionID != challenge.SessionID || response.State != wantState {
+		return Session{}, ErrInvalidResponse
+	}
+	result := Session{
+		SessionID: challenge.SessionID, PairID: challenge.PairID, ClientID: challenge.ClientID,
+		HostID: challenge.HostID, State: response.State, ExpiresAt: time.Unix(response.ExpiresAt, 0).UTC(),
+	}
+	if approve {
+		claims, err := sessionauth.Verify(publicKey, response.Authorization, "host", c.now())
+		if err != nil || claims.SessionID != challenge.SessionID || claims.PairID != challenge.PairID ||
+			claims.ClientID != challenge.ClientID || claims.HostID != challenge.HostID ||
+			claims.ClientNonce != challenge.ClientNonce || claims.ServerNonce != challenge.ServerNonce ||
+			claims.HostNonce != challenge.HostNonce || claims.Approval != "approved" || claims.ExpiresAt != response.ExpiresAt {
+			return Session{}, ErrInvalidResponse
+		}
+		result.Authorization = response.Authorization
+	}
+	return result, nil
+}
+
+func sessionDecisionRequestID(sessionID, hostID, decision string) string {
+	digest := sha256.Sum256([]byte("aerodesk-session-decision-request-v1\n" + sessionID + "\n" + hostID + "\n" + decision))
+	return hex.EncodeToString(digest[:16])
+}
+
+// SessionStatus lets the paired client obtain only its own audience-bound
+// authorization after approval.
+func (c *Client) SessionStatus(ctx context.Context, sessionID, pairID string) (Session, error) {
+	if !validHexID(sessionID, 16) || !validHexID(pairID, 16) {
+		return Session{}, ErrInvalidArgument
+	}
+	requestID, err := newRequestID()
+	if err != nil {
+		return Session{}, err
+	}
+	issuedAt := c.now().UTC().Unix()
+	request := struct {
+		SessionID string `json:"sessionId"`
+		PairID    string `json:"pairId"`
+		ClientID  string `json:"clientId"`
+		RequestID string `json:"requestId"`
+		IssuedAt  int64  `json:"issuedAt"`
+		Signature string `json:"signature"`
+	}{
+		SessionID: sessionID, PairID: pairID, ClientID: c.deviceID, RequestID: requestID, IssuedAt: issuedAt,
+		Signature: c.sign("session-status", sessionID, pairID, c.deviceID, requestID, fmt.Sprint(issuedAt)),
+	}
+	var response struct {
+		SessionID     string `json:"sessionId"`
+		PairID        string `json:"pairId"`
+		State         string `json:"state"`
+		ExpiresAt     int64  `json:"expiresAt"`
+		Authorization string `json:"authorization"`
+	}
+	if err := c.post(ctx, "/v1/sessions/status", "", request, &response); err != nil {
+		return Session{}, err
+	}
+	if response.SessionID != sessionID || response.PairID != pairID || !validSessionState(response.State) {
+		return Session{}, ErrInvalidResponse
+	}
+	result := Session{SessionID: sessionID, PairID: pairID, ClientID: c.deviceID, State: response.State, ExpiresAt: time.Unix(response.ExpiresAt, 0).UTC()}
+	if response.State == "approved" {
+		publicKey, err := c.SessionPublicKey(ctx)
+		if err != nil {
+			return Session{}, err
+		}
+		claims, err := sessionauth.Verify(publicKey, response.Authorization, "viewer", c.now())
+		if err != nil || claims.SessionID != sessionID || claims.PairID != pairID || claims.ClientID != c.deviceID ||
+			claims.Approval != "approved" || claims.ExpiresAt != response.ExpiresAt {
+			return Session{}, ErrInvalidResponse
+		}
+		result.HostID = claims.HostID
+		result.Authorization = response.Authorization
+	}
+	return result, nil
+}
+
+// EndSession revokes a session using the paired device identity that owns the
+// caller's audience. Pair revocation and session end both close active relay peers.
+func (c *Client) EndSession(ctx context.Context, sessionID, pairID, actorRole string) error {
+	if !validHexID(sessionID, 16) || !validHexID(pairID, 16) ||
+		(actorRole != "host" && actorRole != "viewer") {
+		return ErrInvalidArgument
+	}
+	requestID, err := newRequestID()
+	if err != nil {
+		return err
+	}
+	issuedAt := c.now().UTC().Unix()
+	request := struct {
+		SessionID string `json:"sessionId"`
+		PairID    string `json:"pairId"`
+		ActorID   string `json:"actorId"`
+		ActorRole string `json:"actorRole"`
+		RequestID string `json:"requestId"`
+		IssuedAt  int64  `json:"issuedAt"`
+		Signature string `json:"signature"`
+	}{
+		SessionID: sessionID, PairID: pairID, ActorID: c.deviceID, ActorRole: actorRole,
+		RequestID: requestID, IssuedAt: issuedAt,
+		Signature: c.sign("session-end", sessionID, pairID, actorRole, c.deviceID, requestID, fmt.Sprint(issuedAt)),
+	}
+	var response struct {
+		SessionID string `json:"sessionId"`
+		State     string `json:"state"`
+	}
+	if err := c.post(ctx, "/v1/sessions/end", "", request, &response); err != nil {
+		return err
+	}
+	if response.SessionID != sessionID || response.State != "ended" {
+		return ErrInvalidResponse
+	}
+	return nil
+}
+
+func (c *Client) SessionPublicKey(ctx context.Context) (ed25519.PublicKey, error) {
+	var response struct {
+		PublicKey string `json:"publicKey"`
+	}
+	if err := c.get(ctx, "/v1/session-key", &response); err != nil {
+		return nil, err
+	}
+	return decodePublicKey(response.PublicKey)
+}
+
 func (c *Client) sign(action string, fields ...string) string {
 	return base64.RawStdEncoding.EncodeToString(c.identity.Sign(directory.SigningMessage(action, fields...)))
+}
+
+func (c *Client) signRaw(message []byte) string {
+	return base64.RawStdEncoding.EncodeToString(c.identity.Sign(message))
 }
 
 func (c *Client) post(ctx context.Context, endpoint, bearer string, body, response any) error {
@@ -550,10 +858,50 @@ func (c *Client) post(ctx context.Context, endpoint, bearer string, body, respon
 	return nil
 }
 
+func (c *Client) get(ctx context.Context, endpoint string, response any) error {
+	if !strings.HasPrefix(endpoint, "/v1/") {
+		return ErrInvalidArgument
+	}
+	u := *c.baseURL
+	u.Path = strings.TrimRight(u.Path, "/") + endpoint
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
+	if err != nil {
+		return fmt.Errorf("create directory request: %w", err)
+	}
+	req.Header.Set("Accept", "application/json")
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return fmt.Errorf("directory request failed: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return &HTTPError{StatusCode: resp.StatusCode}
+	}
+	data, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes+1))
+	if err != nil {
+		return fmt.Errorf("read directory response: %w", err)
+	}
+	if len(data) > maxResponseBytes {
+		return ErrInvalidResponse
+	}
+	if err := json.Unmarshal(data, response); err != nil {
+		return fmt.Errorf("%w: %v", ErrInvalidResponse, err)
+	}
+	return nil
+}
+
 func newRequestID() (string, error) {
 	data := make([]byte, 16)
 	if _, err := io.ReadFull(rand.Reader, data); err != nil {
 		return "", fmt.Errorf("generate directory request ID: %w", err)
+	}
+	return hex.EncodeToString(data), nil
+}
+
+func newNonce() (string, error) {
+	data := make([]byte, 32)
+	if _, err := io.ReadFull(rand.Reader, data); err != nil {
+		return "", fmt.Errorf("generate session nonce: %w", err)
 	}
 	return hex.EncodeToString(data), nil
 }
@@ -595,3 +943,12 @@ func validPairState(state string) bool {
 }
 
 func validPresence(presence string) bool { return presence == "online" || presence == "offline" }
+
+func validSessionState(state string) bool {
+	switch state {
+	case "pending", "approved", "denied", "ended", "revoked", "expired":
+		return true
+	default:
+		return false
+	}
+}

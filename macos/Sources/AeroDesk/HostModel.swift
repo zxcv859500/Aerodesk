@@ -41,6 +41,7 @@ final class HostModel: ObservableObject {
     private var sleepAssertion: IOPMAssertionID?
     private var generation = UUID()
     private var isStopping = false
+    private var pairedSessionEndHandler: (() async -> Void)?
 
     private struct FrameTimingSample {
         let queueWaitNs: Int64
@@ -77,16 +78,34 @@ final class HostModel: ObservableObject {
     }
 
     func start() async {
+        await start(session: nil)
+    }
+
+    func startPairedSession(
+        sessionID: String,
+        pairID: String,
+        authorization: String,
+        endSession: @escaping () async -> Void
+    ) async {
+        guard !isSharing, !isBusy else {
+            await endSession()
+            return
+        }
+        pairedSessionEndHandler = endSession
+        await start(session: (sessionID, pairID, authorization))
+    }
+
+    private func start(session: (sessionID: String, pairID: String, authorization: String)?) async {
         guard !isSharing, !isBusy else { return }
         isBusy = true
         errorMessage = nil
-        status = "화면 캡처 준비 중"
+        status = session == nil ? "화면 캡처 준비 중" : "승인된 세션 화면 캡처 준비 중"
         let currentGeneration = UUID()
         generation = currentGeneration
         defer { if generation == currentGeneration { isBusy = false } }
         do {
             let addresses = try validatedAddresses()
-            guard hostKey.count >= 32 else {
+            guard session != nil || hostKey.count >= 32 else {
                 throw HostError.message("중계 서버에 설정한 32자 이상의 호스트 등록 키를 입력하세요.")
             }
             try await refreshDisplays()
@@ -94,12 +113,37 @@ final class HostModel: ObservableObject {
             guard let display = displays.first(where: { $0.displayID == selectedDisplayID }) else {
                 throw HostError.message("공유할 화면을 선택하세요.")
             }
-            let room = try randomHex(bytes: 16)
-            let token = try randomHex(bytes: 32)
-            var viewerURL = addresses.viewer
-            viewerURL.fragment = "room=\(room)&token=\(token)"
-            guard let link = viewerURL.url?.absoluteString else {
-                throw HostError.message("접속 링크를 만들지 못했습니다.")
+            let room: String
+            let token: String
+            let hostRegistrationKey: String
+            let sessionID: String?
+            let authorization: String?
+            let link: String
+            if let session {
+                guard session.sessionID.count == 32, session.sessionID.allSatisfy(\.isHexDigit),
+                      !session.authorization.isEmpty else {
+                    throw HostError.message("승인된 세션 정보를 확인할 수 없습니다.")
+                }
+                // Paired sessions derive their relay room from AERODESK_SESSION_ID.
+                // Passing it as a legacy room makes the engine reject mixed credentials.
+                room = ""
+                token = ""
+                hostRegistrationKey = ""
+                sessionID = session.sessionID
+                authorization = session.authorization
+                link = ""
+            } else {
+                room = try randomHex(bytes: 16)
+                token = try randomHex(bytes: 32)
+                hostRegistrationKey = hostKey
+                sessionID = nil
+                authorization = nil
+                var viewerURL = addresses.viewer
+                viewerURL.fragment = "room=\(room)&token=\(token)"
+                guard let viewerLink = viewerURL.url?.absoluteString else {
+                    throw HostError.message("접속 링크를 만들지 못했습니다.")
+                }
+                link = viewerLink
             }
             let engine = EngineBridge()
             let capture = makeCapture(engine: engine, generation: currentGeneration)
@@ -121,7 +165,14 @@ final class HostModel: ObservableObject {
             input.displayBounds = CGDisplayBounds(display.displayID)
             targetBitrate = 6_000_000
             try beginPreventingIdleSleep()
-            try engine.start(relayURL: addresses.websocket, room: room, token: token, hostKey: hostKey)
+            try engine.start(
+                relayURL: addresses.websocket,
+                room: room,
+                token: token,
+                hostKey: hostRegistrationKey,
+                sessionID: sessionID,
+                authorization: authorization
+            )
             try await capture.start(display: display, bitrate: targetBitrate)
             guard generation == currentGeneration else {
                 engine.stop()
@@ -133,7 +184,9 @@ final class HostModel: ObservableObject {
             viewerLink = link
             linkCopied = false
             refreshPermissions()
-            if status == "화면 캡처 준비 중" { status = "중계 서버 연결 중" }
+            if status == "화면 캡처 준비 중" || status == "승인된 세션 화면 캡처 준비 중" {
+                status = "중계 서버 연결 중"
+            }
         } catch {
             guard generation == currentGeneration else { return }
             errorMessage = error.localizedDescription
@@ -156,6 +209,8 @@ final class HostModel: ObservableObject {
         }
         let oldCapture = capture
         capture = nil
+        let endSession = pairedSessionEndHandler
+        pairedSessionEndHandler = nil
         engine?.stop()
         engine = nil
         endPreventingIdleSleep()
@@ -167,6 +222,7 @@ final class HostModel: ObservableObject {
         linkCopied = false
         status = "공유 중지됨"
         await oldCapture?.stop()
+        await endSession?()
     }
 
     /// Synchronous cleanup for app termination; macOS tears down capture next.
@@ -174,9 +230,12 @@ final class HostModel: ObservableObject {
         generation = UUID()
         captureRecoveryTask?.cancel()
         captureRecoveryTask = nil
+        let endSession = pairedSessionEndHandler
+        pairedSessionEndHandler = nil
         engine?.stop()
         endPreventingIdleSleep()
         input.releaseAll()
+        if let endSession { Task { await endSession() } }
     }
 
     func disconnectViewer() {

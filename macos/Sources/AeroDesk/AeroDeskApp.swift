@@ -78,7 +78,34 @@ private struct HostView: View {
                     PairingManagementView(
                         model: pairing,
                         relayAddress: model.relayAddress,
-                        hostKey: model.hostKey
+                        hostKey: model.hostKey,
+                        isHostBusy: model.isSharing || model.isBusy,
+                        onSessionApproved: { challenge, authorization in
+                            await model.startPairedSession(
+                                sessionID: challenge.sessionID,
+                                pairID: challenge.pairID,
+                                authorization: authorization
+                            ) {
+                                await pairing.endApprovedSession(
+                                    sessionID: challenge.sessionID,
+                                    pairID: challenge.pairID,
+                                    relayAddress: model.relayAddress
+                                )
+                            }
+                        },
+                        onSessionResumed: { session in
+                            await model.startPairedSession(
+                                sessionID: session.sessionID,
+                                pairID: session.pairID,
+                                authorization: session.authorization
+                            ) {
+                                await pairing.endApprovedSession(
+                                    sessionID: session.sessionID,
+                                    pairID: session.pairID,
+                                    relayAddress: model.relayAddress
+                                )
+                            }
+                        }
                     )
                 } else {
                     computerView
@@ -182,10 +209,16 @@ private struct HostView: View {
 
                     HStack(spacing: 10) {
                         if model.isSharing {
-                            Button(model.linkCopied ? "링크 복사됨" : "접속 링크 복사", action: model.copyLink)
-                                .buttonStyle(.borderedProminent)
+                            if !model.viewerLink.isEmpty {
+                                Button(model.linkCopied ? "링크 복사됨" : "접속 링크 복사", action: model.copyLink)
+                                    .buttonStyle(.borderedProminent)
+                            }
                             if model.isConnected {
-                                Button("접속 종료", action: model.disconnectViewer)
+                                if model.viewerLink.isEmpty {
+                                    Button("세션 종료", role: .destructive) { Task { await model.stop() } }
+                                } else {
+                                    Button("접속 종료", action: model.disconnectViewer)
+                                }
                             }
                             Spacer()
                             Button("공유 중지", role: .destructive) { Task { await model.stop() } }
@@ -197,7 +230,7 @@ private struct HostView: View {
                                 }
                             }
                             .buttonStyle(.borderedProminent)
-                            .disabled(model.isBusy)
+                            .disabled(model.isBusy || pairing.isBusy)
                             Spacer()
                             Button("연결 설정") { selectedPage = .settings }
                         }
@@ -209,7 +242,12 @@ private struct HostView: View {
                 .overlay(RoundedRectangle(cornerRadius: 9).stroke(Color(nsColor: .separatorColor), lineWidth: 0.5))
 
                 if model.isSharing {
-                    Label("접속 링크가 있는 사람은 화면을 볼 수 있습니다. 공유 중지 시 링크가 만료됩니다.", systemImage: "info.circle")
+                    Label(
+                        model.viewerLink.isEmpty
+                            ? "페어링된 기기의 세션 승인으로 화면을 공유하고 있습니다."
+                            : "접속 링크가 있는 사람은 화면을 볼 수 있습니다. 공유 중지 시 링크가 만료됩니다.",
+                        systemImage: "info.circle"
+                    )
                         .font(.caption).foregroundStyle(.secondary)
                 } else if model.relayAddress.isEmpty || model.hostKey.count < 32 {
                     HStack(spacing: 8) {

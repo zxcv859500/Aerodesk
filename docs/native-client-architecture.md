@@ -230,6 +230,31 @@ presence를 한 번 갱신합니다. native session signaling/media는 이 등�
 가상·운영체제 CI는 실기기 간 pairing이나 외부망 동작을 확인하지 않으므로, 그 검증이 끝날 때까지
 AD-027 전체는 미완료입니다.
 
+### AD-033 paired-session authorization and relay
+
+`POST /v1/sessions/challenge` and `/request` bind a client signature, approved pair, host/client IDs,
+session ID, client/server nonces, request ID, and expiry. Hosts fetch pending requests with a signed
+`/pending` request. Each response carries a fresh host nonce in a server-signed challenge; the host
+verifies it with the directory's Ed25519 session public key and signs exactly one approve/deny decision
+with its device identity. Approval creates separate `host` and `viewer` grants, both bound to the same
+session claims and valid for at most one hour. An approved pair alone never receives relay credentials.
+
+The directory signing seed is persisted separately from the JSON pairing state at
+`<AERODESK_DIRECTORY_PATH>.session-key`; POSIX mode is restricted to owner access. Session and challenge
+records remain in memory, so a directory process restart invalidates existing sessions. The API exposes
+client-signed `/status`, host-signed `/active`, and host/client-signed `/end`. `/active` returns only
+unexpired approved grants belonging to the authenticated host so the native host app can resume or end a
+session after an app restart or a lost termination response. Pair revocation and session end clear the
+grants and close the relay room. Pending requests expire after two minutes and host approval challenges
+after 45 seconds. One host can have only one pending or approved session record at a time.
+
+The relay accepts native peers only with a server-signed grant whose audience matches the `host` or
+`viewer` role. Native sessions use isolated `session:<sessionID>` rooms, do not use browser bearer-link
+tokens, and receive TURN credentials that expire no later than the grant. The relay closes the room at
+grant expiry, pair revocation, or session end. Browser `hello` authentication and Origin enforcement
+remain on the existing path. AD-033 includes the macOS host approval screen and virtual keyboard/accessibility
+checks; the native client request, video display, input, and clipboard flow remains AD-034/AD-035.
+
 ### AD-030 macOS client identity 저장 단계
 
 macOS 네이티브 client의 Ed25519 signing seed를 현재 macOS 사용자의 Keychain에

@@ -12,6 +12,7 @@ import (
 	"net"
 	"net/url"
 	"regexp"
+	"strings"
 	"sync"
 	"time"
 
@@ -21,12 +22,16 @@ import (
 )
 
 type Config struct {
-	RelayURL   string
-	Room       string
-	Token      string
-	HostKey    string
-	ForceRelay bool
+	RelayURL      string
+	Room          string
+	Token         string
+	HostKey       string
+	SessionID     string
+	Authorization string
+	ForceRelay    bool
 }
+
+var ErrSessionAuthorizationRejected = errors.New("paired session authorization was ended or revoked")
 
 var roomPattern = regexp.MustCompile(`^[a-f0-9]{32}$`)
 var tokenPattern = regexp.MustCompile(`^[a-f0-9]{64}$`)
@@ -42,6 +47,17 @@ func (c Config) Validate() error {
 	}
 	if u.Scheme != "wss" && !(u.Scheme == "ws" && loopback) {
 		return errors.New("unencrypted signaling is only allowed on loopback")
+	}
+	if c.SessionID != "" {
+		if !roomPattern.MatchString(c.SessionID) || len(c.Authorization) == 0 || len(c.Authorization) > 8192 ||
+			strings.ContainsAny(c.Authorization, "\r\n") || strings.Count(c.Authorization, ".") != 1 ||
+			c.Room != "" || c.Token != "" || c.HostKey != "" {
+			return errors.New("invalid paired session authorization")
+		}
+		return nil
+	}
+	if c.Authorization != "" {
+		return errors.New("paired session authorization requires a session ID")
 	}
 	if !roomPattern.MatchString(c.Room) || !tokenPattern.MatchString(c.Token) {
 		return errors.New("invalid room or session token")
@@ -62,15 +78,16 @@ func RandomCredentials() (room, token string, err error) {
 }
 
 type signalMessage struct {
-	Session    string             `json:"session,omitempty"`
-	Type       string             `json:"type"`
-	Role       string             `json:"role,omitempty"`
-	Room       string             `json:"room,omitempty"`
-	Token      string             `json:"token,omitempty"`
-	HostKey    string             `json:"hostKey,omitempty"`
-	SDP        string             `json:"sdp,omitempty"`
-	Message    string             `json:"message,omitempty"`
-	ICEServers []webrtc.ICEServer `json:"iceServers,omitempty"`
+	Session       string             `json:"session,omitempty"`
+	Type          string             `json:"type"`
+	Role          string             `json:"role,omitempty"`
+	Room          string             `json:"room,omitempty"`
+	Token         string             `json:"token,omitempty"`
+	HostKey       string             `json:"hostKey,omitempty"`
+	Authorization string             `json:"authorization,omitempty"`
+	SDP           string             `json:"sdp,omitempty"`
+	Message       string             `json:"message,omitempty"`
+	ICEServers    []webrtc.ICEServer `json:"iceServers,omitempty"`
 }
 
 type Engine struct {
@@ -175,6 +192,9 @@ func (e *Engine) Run(parent context.Context) error {
 		if ctx.Err() != nil {
 			break
 		}
+		if errors.Is(err, ErrSessionAuthorizationRejected) {
+			return err
+		}
 		e.status("disconnected", "Signaling unavailable; reconnecting")
 		_ = err // Never include signaling payloads or secrets in logs/status.
 		if time.Since(started) > 30*time.Second {
@@ -235,7 +255,12 @@ func (e *Engine) connect(ctx context.Context) error {
 		_ = connection.SetWriteDeadline(time.Now().Add(10 * time.Second))
 		return connection.WriteJSON(message)
 	}
-	if err = write(signalMessage{Type: "hello", Role: "host", Room: e.config.Room, Token: e.config.Token, HostKey: e.config.HostKey}); err != nil {
+	hello := signalMessage{Type: "hello", Role: "host", Room: e.config.Room, Token: e.config.Token, HostKey: e.config.HostKey}
+	if e.config.SessionID != "" {
+		hello.Type, hello.Room, hello.Authorization = "session", e.config.SessionID, e.config.Authorization
+		hello.Token, hello.HostKey = "", ""
+	}
+	if err = write(hello); err != nil {
 		return err
 	}
 	connectionCtx, cancel := context.WithCancel(ctx)
@@ -347,6 +372,9 @@ func (e *Engine) connect(ctx context.Context) error {
 					}
 				}(p, message.SDP)
 			case "error":
+				if e.config.SessionID != "" {
+					return ErrSessionAuthorizationRejected
+				}
 				return errors.New("relay rejected signaling")
 			default:
 				return errors.New("unexpected relay message")
