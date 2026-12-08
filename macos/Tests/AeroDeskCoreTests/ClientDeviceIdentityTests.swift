@@ -14,7 +14,11 @@ final class ClientDeviceIdentityTests: XCTestCase {
     }
 
     override func tearDown() {
-        try? store.deleteIdentity()
+        do {
+            try store.deleteIdentity()
+        } catch {
+            XCTFail("Could not clean up the test Keychain identity: \(error)")
+        }
         store = nil
         service = nil
         super.tearDown()
@@ -87,7 +91,22 @@ final class ClientDeviceIdentityTests: XCTestCase {
         XCTAssertEqual(compilation.status, 0, "Could not build Keychain probe: \(compilation.error)")
         guard compilation.status == 0 else { return }
 
-        defer { _ = try? runKeychainProbe(executable: helperExecutable, action: "delete") }
+        defer {
+            do {
+                let deletion = try runKeychainProbe(executable: helperExecutable, action: "delete")
+                XCTAssertEqual(deletion.status, 0, "Could not delete the test Keychain identity: \(deletion.error)")
+
+                let afterDeletion = try runKeychainProbe(executable: helperExecutable, action: "load")
+                XCTAssertEqual(afterDeletion.status, 1, "The deleted Keychain identity remained readable.")
+                XCTAssertEqual(
+                    afterDeletion.error.trimmingCharacters(in: .whitespacesAndNewlines),
+                    "identity was not present after process restart",
+                    "The post-delete lookup failed for a reason other than a missing item."
+                )
+            } catch {
+                XCTFail("Could not verify test Keychain cleanup: \(error)")
+            }
+        }
 
         let first = try runKeychainProbe(executable: helperExecutable, action: "load-or-create")
         XCTAssertEqual(first.status, 0, "First process failed: \(first.error)")

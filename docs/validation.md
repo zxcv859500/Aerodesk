@@ -333,6 +333,25 @@ credential lifecycle 연결, PC 목록·pairing, 세션 transport, Windows profi
 두 실기기 간 연결은 확인하지 않았습니다. 로컬 Windows 바이너리 교차 컴파일은 실제 Windows
 실행 근거가 아닙니다. AD-027 전체는 계속 미완료입니다.
 
+### AD-032 macOS Keychain client identity 프로세스 지속성 가상 검증 (2026-12-08)
+
+PR #85 최초 head `ebe141cf53d55c45db03667f9b1a5d00ec29a61f`의 macOS 15 runner에서
+`swift test --package-path macos`와 Apple Silicon 앱 빌드가 통과했습니다. 새 테스트는 실제
+`ClientDeviceIdentity.swift`를 격리된 임시 helper 실행 파일에 포함해 컴파일한 뒤, 첫 프로세스가
+Keychain identity를 생성하고 종료하고 두 번째 프로세스가 같은 저장소에서 다시 읽도록 합니다.
+두 실행에서 Ed25519 공개키와 `deviceID`가 일치했고 seed는 출력하지 않았습니다. 최초 버전은
+테스트 항목 삭제 오류를 검사하지 않아 아래 독립 리뷰에서 수정 사항이 발견됐습니다.
+
+전체 Actions run [47994477138](https://github.com/zxcv859500/Aerodesk/actions/runs/47994477138)의
+Linux·Windows·macOS job이 모두 성공했습니다. macOS job의 합성 direct/TURN 경로도 통과했습니다.
+독립 리뷰에서 cleanup 결과를 무시할 수 있는 P2를 발견했습니다
+([리뷰 코멘트](https://github.com/zxcv859500/Aerodesk/pull/85#issuecomment-7507193955)).
+테스트는 이제 helper의 삭제 종료 코드와 새 프로세스의 항목 부재를 검사하도록 수정했으며,
+이 수정 head의 재검증이 끝날 때까지 위 최초 run은 AD-032 완료 근거로 보지 않습니다.
+이 검증은 hosted macOS의 실제 Keychain API를 사용하지만, AeroDesk 앱 자체를 종료·재시작하거나
+pairing/session UI를 연결하지 않습니다. Keychain backup/restore, hardware-backed 저장, 실제 Mac
+기기 동작도 검증 범위 밖입니다. AD-027 전체는 계속 미완료입니다.
+
 ## GitHub Actions 운영체제 검증
 
 `.github/workflows/ci.yml`은 다음 runner에서 같은 합성 경로와 운영체제별 빌드를
