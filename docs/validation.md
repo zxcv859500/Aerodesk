@@ -238,6 +238,12 @@ replay 요청은 전체 12,288개·host별 768개까지만 사용합니다. 남�
 공간은 해당 host의 pairing 취소에 예약합니다. 이로써 한 host의 초대 생성이나 heartbeat가
 다른 host의 quota를 소진하지 못하게 합니다.
 
+이전 버전 상태에는 replay ID의 host owner map이 없을 수 있습니다. 마이그레이션은 ID를
+버리지 않아 재생 방지를 유지하며, owner 없는 ID를 일반 요청의 공용 host quota에 보수적으로
+포함합니다. 이 임시 제한은 해당 10분 TTL 동안 일반 쓰기를 HTTP 503으로 막을 수 있지만,
+취소 전용 예약 용량에는 포함되지 않습니다. 기존 quota보다 pairing이 많은 상태도 읽고 취소할
+수 있으며, 신규 pairing은 정해진 상한을 넘겨 추가되지 않습니다.
+
 첫 수정 head의 추가 가상 검증에서 초대가 mutex 대기 중 만료되는 경로, 전역 host·invite·
 pairing·replay 용량, 예약된 취소 용량과 만료 기록 정리를 단위/통합 테스트로 확인했습니다.
 Docker Go 1.27의 `go test -race ./...`, `go vet ./...`, engine/TURN fixture 정적 빌드와
@@ -252,12 +258,21 @@ directory race 테스트 20회, Windows amd64/macOS arm64 directory 테스트 �
 통과했습니다. 브라우저 테스트 16/16, direct E2E 92프레임, forced-TURN E2E 93프레임,
 `docker compose config --quiet`도 통과했습니다.
 
-이 검증에는 per-host quota 추가 전의 PR #82 head
-`36fd73553f4cd5cce35d12e3b79434d763a71fe8`에 대한 Actions run
-[47975538643](https://github.com/zxcv859500/Aerodesk/actions/runs/47975538643)이 포함되며
-Linux·Windows·macOS job이 모두 성공했습니다. 그 run은 당시 코드의 각 OS 파일 교체 경로를
-실행했습니다. per-host quota 보완의 새 head Actions 검증은 아직 대기 중이며, 위 최신 Linux
-결과를 Windows/macOS 실행 검증으로 간주하지 않습니다.
+per-host quota 적용 전 head `36fd73553f4cd5cce35d12e3b79434d763a71fe8`의 Actions run
+[47975538643](https://github.com/zxcv859500/Aerodesk/actions/runs/47975538643)과 per-host quota
+head `912f8cdbbc115cf5451943f25de3cd7ef8576370`의 run
+[47979181716](https://github.com/zxcv859500/Aerodesk/actions/runs/47979181716)은 Linux·Windows·macOS
+job 모두 성공했습니다. 각 run은 해당 head의 OS별 파일 교체 경로를 실행했습니다. 두 run은 현재
+진행 중인 레거시 상태 마이그레이션 수정을 포함하지 않으며, 새 head에는 별도 CI가 필요합니다.
+
+3차 리뷰에서 발견된 레거시 상태 문제를 보완했습니다. host별 승인 pairing 상한보다 많은
+구버전 JSON을 열고 유효한 host signature로 pairing을 취소한 뒤, 저장 파일을 다시 열어
+취소 상태가 유지되는지 테스트합니다. owner map이 없는 replay ID는 재생 방지를 위해 유지하고
+일반 host quota에 공용 사용량으로 계산하며, 취소 reserve 계산에서는 제외하는 경계를 테스트합니다.
+Docker Go 1.27에서 `go test -race ./...`, `go vet ./...`, `go test -race -count=20
+./internal/directory`가 통과했습니다. Windows amd64와 macOS arm64 directory 테스트 바이너리도
+Linux에서 교차 컴파일했습니다. 이 결과는 현재 수정 중인 로컬 변경에 해당하며, 새 head의
+GitHub Actions와 독립 재리뷰는 아직 실행 전입니다.
 
 이는 단일 relay 프로세스의 Go API·파일 저장 가상 검증입니다. native UI, macOS Keychain,
 Windows CNG/자격 증명 저장소, 두 실제 장치 간 pairing, 세션 signaling에 pair 권한 연결,

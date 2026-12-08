@@ -883,7 +883,9 @@ AD-001의 Mac 전용 동작과 AD-013의 외부 실측은 실제 기기·외부 
     예약합니다. 따라서 한 host가 초대/replay 용량을 모두 점유해 다른 host의 변경을 막지
     못합니다. 30일 지난 pending/revoked pairing과 180일 동안 pair가 없는 비활성 host를
     정리하며 승인된 pairing은 자동 삭제하지 않습니다. 상한에 도달한 변경은 HTTP 503을
-    반환합니다. 상태 파일을 교체한 뒤 POSIX 상위 디렉터리도 동기화하고 Windows는
+    반환합니다. 이전 버전의 owner 정보 없는 replay ID도 만료 전까지 보존하고, 일반 요청의
+    host별 용량 계산에 공용 사용량으로 보수적으로 포함합니다. 이 레거시 ID는 취소 예약
+    공간을 차지하지 않습니다. 상태 파일을 교체한 뒤 POSIX 상위 디렉터리도 동기화하고 Windows는
     write-through 파일 교체를 사용합니다.
   - Cloud Linux 가상 검증 (2026-12-08): Docker Go 1.27에서 `go test -race ./...`,
     `go vet ./...`, engine·TURN fixture 빌드가 통과했습니다. 브라우저 단위 16/16,
@@ -908,9 +910,19 @@ AD-001의 Mac 전용 동작과 AD-013의 외부 실측은 실제 기기·외부 
     engine·TURN fixture 빌드, directory race 테스트 20회, Windows amd64/macOS arm64 directory
     테스트 교차 컴파일이 통과했습니다. 브라우저 테스트 16/16, direct E2E 92프레임,
     forced-TURN E2E 93프레임, Compose 구문 검사도 통과했습니다.
-  - Actions run `47975538643`은 per-host 수정 전 head 결과이므로 새 수정의 Windows/macOS 검증으로
-    재사용하지 않습니다. 새 head Actions 및 같은 리뷰어의 3차 재리뷰가 대기 중입니다.
-    OS 파일 테스트는 macOS Keychain이나 Windows credential store 검증을 뜻하지 않습니다.
+  - 최신 per-host quota head `912f8cdbbc115cf5451943f25de3cd7ef8576370`의 Actions run
+    [47979181716](https://github.com/zxcv859500/Aerodesk/actions/runs/47979181716)은 Linux·Windows·macOS
+    job 모두 성공했습니다. 같은 리뷰어의 3차 재리뷰는 이 head에서 승인된 pairing을 초과 보유한
+    구버전 상태를 취소할 수 없는 문제와 owner 없는 replay ID의 quota 정책을 추가로 지적했습니다
+    ([재리뷰 기록](https://github.com/zxcv859500/Aerodesk/pull/82#issuecomment-7504931554)).
+    현재 이 지적을 수정 중이며, 다음 head에는 별도 Actions 검증과 재리뷰가 필요합니다. OS 파일
+    테스트는 macOS Keychain이나 Windows credential store 검증을 뜻하지 않습니다.
+  - 레거시 상태 보완 가상 검증 (2026-12-08): 초과 승인 pairing을 읽은 뒤 서명된 revoke가
+    저장·재시작 후에도 유지되는지, owner 없는 replay ID가 일반 host quota에 공용 사용량으로
+    포함되면서 revoke 예약 공간은 보존되는지 회귀 테스트를 추가했습니다. Docker Go 1.27에서
+    `go test -race ./...`, `go vet ./...`, directory race 테스트 20회 반복과 Windows amd64 /
+    macOS arm64 테스트 바이너리 교차 컴파일이 통과했습니다. 교차 컴파일은 각 OS 실행 검증이
+    아닙니다. 변경 head의 GitHub Actions와 독립 재리뷰는 아직 실행 전입니다.
   - 남은 범위: persistent native PC 목록/UI, macOS Keychain·Windows CNG/자격 증명 저장소,
     native client transport와 세션 인증, 두 장치 간 실제 pairing·취소 및 두 OS credential
     store 동작은 미구현·미검증입니다. AD-027은 계속 미완료입니다.

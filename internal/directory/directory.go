@@ -278,6 +278,9 @@ func (s *Service) bootstrap(w http.ResponseWriter, r *http.Request) {
 			}
 			return nil
 		}
+		if len(d.Hosts) >= maxHosts {
+			return errCapacity
+		}
 		d.Hosts[id] = hostRecord{PublicKey: req.PublicKey, CreatedAt: now}
 		return nil
 	})
@@ -335,6 +338,18 @@ func (s *Service) createInvitation(w http.ResponseWriter, r *http.Request) {
 		}
 		if _, exists := d.Invites[hex.EncodeToString(codeHash[:])]; exists {
 			return errConflict
+		}
+		if len(d.Invites) >= maxInvites {
+			return errCapacity
+		}
+		hostInvites := 0
+		for _, invite := range d.Invites {
+			if invite.HostID == req.HostID {
+				hostInvites++
+			}
+		}
+		if hostInvites >= maxInvitesPerHost {
+			return errCapacity
 		}
 		recordRequest(d, req.RequestID, req.HostID, now)
 		d.Invites[hex.EncodeToString(codeHash[:])] = invitation{HostID: req.HostID, CodeHash: hex.EncodeToString(codeHash[:]), RequestID: req.RequestID, ExpiresAt: expires, Signature: req.Signature}
@@ -402,7 +417,7 @@ func (s *Service) redeem(w http.ResponseWriter, r *http.Request) {
 				count++
 			}
 		}
-		if count >= maxPairingsHost {
+		if len(d.Pairings) >= maxPairings || count >= maxPairingsHost {
 			return errCapacity
 		}
 		pairBytes := make([]byte, 16)
@@ -619,7 +634,7 @@ func (s *Service) update(change func(*state, time.Time) error, allowRevocationRe
 		requestLimit = maxRequests
 		requestHostLimit = maxRequestsPerHost
 	}
-	if err := checkCapacity(copy, requestLimit, requestHostLimit); err != nil {
+	if err := checkCapacity(copy, requestLimit, requestHostLimit, len(allowRevocationReserve) > 0 && allowRevocationReserve[0]); err != nil {
 		return err
 	}
 	committed, err := s.save(copy)
@@ -667,23 +682,21 @@ func pruneState(d *state, now time.Time) {
 	}
 }
 
-func checkCapacity(d state, requestLimit, requestHostLimit int) error {
-	if len(d.Hosts) > maxHosts || len(d.Invites) > maxInvites || len(d.Pairings) > maxPairings || len(d.Requests) > requestLimit {
+// checkCapacity gates replay storage. Other record quotas are checked only when
+// adding a record, so rows created by an older version cannot prevent revocation.
+func checkCapacity(d state, requestLimit, requestHostLimit int, allowRevocation bool) error {
+	if len(d.RequestHosts) > len(d.Requests) {
 		return errCapacity
 	}
-	invitationsByHost := make(map[string]int)
-	for _, invite := range d.Invites {
-		invitationsByHost[invite.HostID]++
-		if invitationsByHost[invite.HostID] > maxInvitesPerHost {
+	legacyRequests := len(d.Requests) - len(d.RequestHosts)
+	if allowRevocation {
+		// Unattributed legacy IDs remain replay-protected, but cannot consume the
+		// per-host reserve needed to revoke a pairing during a rolling upgrade.
+		if len(d.RequestHosts) > requestLimit {
 			return errCapacity
 		}
-	}
-	pairingsByHost := make(map[string]int)
-	for _, entry := range d.Pairings {
-		pairingsByHost[entry.HostID]++
-		if pairingsByHost[entry.HostID] > maxPairingsHost {
-			return errCapacity
-		}
+	} else if len(d.Requests) > requestLimit || legacyRequests > requestHostLimit {
+		return errCapacity
 	}
 	requestsByHost := make(map[string]int)
 	for requestID, hostID := range d.RequestHosts {
@@ -691,7 +704,11 @@ func checkCapacity(d state, requestLimit, requestHostLimit int) error {
 			return errCapacity
 		}
 		requestsByHost[hostID]++
-		if requestsByHost[hostID] > requestHostLimit {
+		count := requestsByHost[hostID]
+		if !allowRevocation {
+			count += legacyRequests
+		}
+		if count > requestHostLimit {
 			return errCapacity
 		}
 	}
