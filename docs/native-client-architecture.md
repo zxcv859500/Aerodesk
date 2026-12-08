@@ -186,8 +186,9 @@ host별 256개 여유분을 pair 취소 요청에 둡니다. 따라서 한 host�
 
 이 저장소는 단일 relay 프로세스용이며 동시 여러 replica의 잠금·합의나 백업을 제공하지
 않습니다. 다중 replica로 배포하기 전에는 공유 트랜잭션 저장소로 교체해야 합니다. 이 단계는
-backend pairing 계약과 영속성만 제공하며, native PC 목록, pairing UI, 세션 자격 증명 발급,
-Windows/macOS OS 보안 저장소 및 실제 기기 검증은 완료하지 않습니다.
+backend pairing 계약과 영속성을 제공합니다. AD-030에서 macOS Keychain client identity 저장소
+adapter를 추가하고 macOS CI로 가상 검증했지만, native PC 목록, pairing UI, 세션 자격 증명 발급,
+Windows 보안 저장소 및 실제 기기 검증은 완료하지 않습니다.
 
 ### AD-030 macOS client identity 저장 단계
 
@@ -200,7 +201,9 @@ macOS CI는 격리된 Keychain service 이름으로 생성 직후 저장소 재�
 재조회한 identity의 Ed25519 서명 검증, 삭제 후 새 identity 생성을 검사합니다. 테스트는 앱
 프로세스 재시작을 실행하지 않습니다. 이 단계는 persistent PC 목록,
 pairing UI, host/server와의 실제 pairing, session transport, Windows Credential Manager/CNG,
-Keychain backup/restore 및 하드웨어 격리를 검증하지 않습니다. AD-027은 계속 미완료입니다.
+Keychain backup/restore 및 하드웨어 격리를 검증하지 않습니다. PR #83의 macOS CI 검증 근거는
+[`docs/validation.md`](validation.md#ad-030-macos-keychain-client-identity-가상-검증-2026-12-08)에
+기록했습니다. AD-027은 계속 미완료입니다.
 
 ### 3. Signaling과 세션 수명주기
 

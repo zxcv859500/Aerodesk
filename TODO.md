@@ -870,7 +870,8 @@ AD-001의 Mac 전용 동작과 AD-013의 외부 실측은 실제 기기·외부 
     장치 개인키 저장, 서비스의 공개키 디렉터리와 presence를 구현합니다. browser bearer
     session token을 장기 저장하지 않습니다.
   - 검증: 저장·취소·오래된 pairing 거부의 단위/통합 테스트와 Windows/macOS CI를 추가합니다.
-    실제 OS credential store, 두 기기 간 pairing 및 취소는 해당 플랫폼 장비에서 별도로 검증합니다.
+    macOS Keychain adapter 자체는 AD-030에서 hosted macOS CI로 검증했습니다. 앱 흐름과 연결된
+    credential lifecycle 및 두 기기 간 pairing·취소는 해당 플랫폼에서 별도로 검증합니다.
   - 가상 구현 1단계: Go 서비스에 영속 공개키 디렉터리와 서명 검증 pairing API를 추가합니다.
     192-bit one-time code는 5분 안에 한 번만 쓸 수 있고, client 공개키 소유 증명과 host의
     명시적 서명 승인·취소를 요구합니다. directory 파일에는 공개키, pairing/초대 상태와
@@ -942,11 +943,12 @@ AD-001의 Mac 전용 동작과 AD-013의 외부 실측은 실제 기기·외부 
     ([리뷰 기록](https://github.com/zxcv859500/Aerodesk/pull/82#issuecomment-7505590077)). PR #82는
     squash merge commit `a5df8c251c8c4751a9dcfbd33af46fa3b8dcb5ab`로 병합됐고 `origin/main`에서 같은 SHA를
     확인했습니다. 이 병합은 AD-027의 서버 디렉터리 단계만 완료하며 전체 AD-027은 계속 미완료입니다.
-  - 남은 범위: persistent native PC 목록/UI, macOS Keychain·Windows CNG/자격 증명 저장소,
-    native client transport와 세션 인증, 두 장치 간 실제 pairing·취소 및 두 OS credential
-    store 동작은 미구현·미검증입니다. AD-027은 계속 미완료입니다.
+  - 남은 범위: persistent native PC 목록/UI, Windows CNG·자격 증명 저장소, native client
+    transport와 세션 인증, 두 장치 간 실제 pairing·취소, 그리고 macOS adapter의 앱 흐름 통합은
+    미구현·미검증입니다. AD-030은 macOS Keychain 저장소 adapter만 별도로 완료했으며 AD-027은
+    계속 미완료입니다.
 
-- [ ] **AD-030 · macOS native client Ed25519 identity의 Keychain 저장 — 진행 중**
+- [x] **AD-030 · macOS native client Ed25519 identity의 Keychain 저장 — 완료 (가상 검증)**
   - 선행: AD-027 서버 디렉터리의 client 공개키 등록·서명 계약.
   - 범위: macOS 사용자 Keychain에 client signing seed를 비동기화 항목으로 저장하고,
     안정적인 공개키·`deviceID` 파생, 생성 후 재조회, 명시적 삭제를 제공하는 저장소를 만듭니다.
@@ -958,6 +960,13 @@ AD-001의 Mac 전용 동작과 AD-013의 외부 실측은 실제 기기·외부 
   - 제외: native PC 목록 UI, pairing 승인 화면, 세션 자격 증명·transport 연결, Windows
     credential store, Keychain backup/restore와 하드웨어 격리는 이 작업에서 확인하지 않습니다.
     이들은 AD-027의 남은 범위로 유지합니다.
+  - PR #83 head `38ecd179fd353a532fa759c1b6b1714f6547d646`의 macOS 15 runner에서
+    Keychain 테스트, Apple Silicon 앱 빌드 및 전체 Actions run [47986676583](https://github.com/zxcv859500/Aerodesk/actions/runs/47986676583)의
+    Linux·Windows·macOS job이 통과했습니다. 독립 리뷰는 이 head의 실행 가능한 발견 사항이 없다고
+    확인했습니다 ([리뷰 기록](https://github.com/zxcv859500/Aerodesk/pull/83#issuecomment-7505981365)).
+    PR #83은 squash merge `e1bbeaac24cf5fcbde3754859b884363062ad065`로 병합됐고, 병합 뒤 `origin/main`에서
+    같은 SHA를 확인했습니다. 앱 프로세스 재시작, 실제 pairing, 다른 OS credential store 동작은
+    이 완료 근거에 포함하지 않습니다.
 
 ## 선택 항목 — 우선순위·범위 미확정
 

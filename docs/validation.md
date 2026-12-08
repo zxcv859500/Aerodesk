@@ -293,6 +293,26 @@ PR #82는 이 head에서 squash merge commit `a5df8c251c8c4751a9dcfbd33af46fa3b8
 Windows CNG/자격 증명 저장소, 두 실제 장치 간 pairing, 세션 signaling에 pair 권한 연결,
 다중 relay replica, 운영 외부망은 이 시험 범위에 포함되지 않습니다.
 
+### AD-030 macOS Keychain client identity 가상 검증 (2026-12-08)
+
+PR #83 head `38ecd179fd353a532fa759c1b6b1714f6547d646`의 macOS 15 Actions runner에서
+`swift test --package-path macos`가 통과했습니다. 격리된 Keychain service 이름으로 Ed25519
+identity 생성·재조회, 안정적인 공개키와 directory 호환 `SHA-256(publicKey)` `deviceID`,
+재조회 identity의 서명 검증과 다른 메시지 서명 거부, 삭제·멱등 삭제·새 identity 생성 및
+identity가 없을 때 조회만으로 생성하지 않는 동작을 검사했습니다. 같은 run
+[47986676583](https://github.com/zxcv859500/Aerodesk/actions/runs/47986676583)에서 Linux·Windows·macOS
+job이 모두 통과했고, macOS job의 Apple Silicon 앱 빌드 및 합성 direct/TURN 경로도 통과했습니다.
+
+독립 리뷰는 PR #83의 해당 head에서 실행 가능한 발견 사항이 없다고 확인했습니다
+([리뷰 코멘트](https://github.com/zxcv859500/Aerodesk/pull/83#issuecomment-7505981365)). PR #83은
+최신 head를 지정해 squash merge `e1bbeaac24cf5fcbde3754859b884363062ad065`로 병합됐고,
+병합 후 `origin/main`에서 같은 SHA를 확인했습니다.
+
+이는 실제 macOS Keychain API를 사용하는 가상 runner 검증입니다. 앱 프로세스 재시작을 별도
+실행하지 않았고, 실제 host/client pairing, native PC 목록·승인 UI, session transport,
+Windows Credential Manager/CNG, Keychain backup/restore, hardware-backed storage 및 실기기 동작은
+검증하지 않았습니다. AD-027은 전체 범위에서 계속 미완료입니다.
+
 ## GitHub Actions 운영체제 검증
 
 `.github/workflows/ci.yml`은 다음 runner에서 같은 합성 경로와 운영체제별 빌드를
