@@ -8,6 +8,7 @@ public enum DirectoryClientError: LocalizedError {
     case invalidEndpoint
     case invalidArgument
     case invalidResponse
+    case sessionRequestOutcomeUnknown(DirectoryViewerSession)
     case httpStatus(Int)
     case randomFailure(OSStatus)
 
@@ -19,6 +20,8 @@ public enum DirectoryClientError: LocalizedError {
             return "The pairing information is invalid or expired."
         case .invalidResponse:
             return "The directory returned an invalid response."
+        case .sessionRequestOutcomeUnknown:
+            return "The session request may have reached the directory; checking its status before retrying."
         case let .httpStatus(status):
             return "The directory request failed with HTTP \(status)."
         case let .randomFailure(status):
@@ -127,6 +130,37 @@ public struct DirectorySessionDecision: Equatable {
 
     public init(sessionID: String, state: String, expiresAt: Int64?, authorization: String?) {
         self.sessionID = sessionID
+        self.state = state
+        self.expiresAt = expiresAt
+        self.authorization = authorization
+    }
+}
+
+public struct DirectoryViewerSession: Equatable, Identifiable {
+    public let sessionID: String
+    public let pairID: String
+    public let clientID: String
+    public let hostID: String
+    public let state: String
+    public let expiresAt: Int64
+    /// Audience-bound, short-lived credential. Keep it in memory and never log it.
+    public let authorization: String?
+
+    public var id: String { sessionID }
+
+    public init(
+        sessionID: String,
+        pairID: String,
+        clientID: String,
+        hostID: String,
+        state: String,
+        expiresAt: Int64,
+        authorization: String?
+    ) {
+        self.sessionID = sessionID
+        self.pairID = pairID
+        self.clientID = clientID
+        self.hostID = hostID
         self.state = state
         self.expiresAt = expiresAt
         self.authorization = authorization
@@ -429,6 +463,156 @@ public struct DirectoryClient {
         )
     }
 
+    /// Creates the client challenge and signed request for one approved pairing.
+    public func requestSession(
+        pairID: String,
+        expectedHostID: String,
+        expectedHostPublicKey: Data
+    ) async throws -> DirectoryViewerSession {
+        guard Self.validHex(pairID, byteCount: 16), Self.validHex(expectedHostID, byteCount: 32),
+              expectedHostPublicKey.count == 32 else {
+            throw DirectoryClientError.invalidArgument
+        }
+        let pairing = try await pairingStatus(pairID: pairID)
+        guard pairing.state == "approved", pairing.hostID == expectedHostID,
+              pairing.hostPublicKey == expectedHostPublicKey else {
+            throw DirectoryClientError.invalidArgument
+        }
+
+        let clientNonce = try randomHex(byteCount: 32)
+        let issuedAt = Int64(Date().timeIntervalSince1970)
+        let challengeRequestID = try randomHex(byteCount: 16)
+        let challenge: ClientSessionChallengeResponse = try await post(
+            "/v1/sessions/challenge",
+            body: ClientSessionChallengeRequest(
+                pairId: pairID,
+                clientId: identity.deviceID,
+                clientNonce: clientNonce,
+                requestId: challengeRequestID,
+                issuedAt: issuedAt,
+                signature: try sign(
+                    "session-challenge", pairID, identity.deviceID, clientNonce,
+                    challengeRequestID, String(issuedAt)
+                )
+            )
+        )
+        let now = Int64(Date().timeIntervalSince1970)
+        guard Self.validHex(challenge.sessionId, byteCount: 16), challenge.pairId == pairID,
+              challenge.clientId == identity.deviceID, challenge.hostId == pairing.hostID,
+              challenge.clientNonce == clientNonce, Self.validHex(challenge.serverNonce, byteCount: 32),
+              challenge.state == "challenge", challenge.expiresAt > now,
+              challenge.expiresAt <= now + 2 * 60 else {
+            throw DirectoryClientError.invalidResponse
+        }
+
+        let requestID = try randomHex(byteCount: 16)
+        let pending = DirectoryViewerSession(
+            sessionID: challenge.sessionId,
+            pairID: pairID,
+            clientID: identity.deviceID,
+            hostID: pairing.hostID,
+            state: "pending",
+            expiresAt: challenge.expiresAt,
+            authorization: nil
+        )
+        let response: ClientSessionRequestResponse
+        do {
+            response = try await post(
+                "/v1/sessions/request",
+                body: ClientSessionRequest(
+                    sessionId: challenge.sessionId,
+                    pairId: pairID,
+                    clientId: identity.deviceID,
+                    hostId: pairing.hostID,
+                    clientNonce: clientNonce,
+                    serverNonce: challenge.serverNonce,
+                    expiresAt: challenge.expiresAt,
+                    requestId: requestID,
+                    signature: try sign(
+                        "session-request", challenge.sessionId, identity.deviceID, pairing.hostID,
+                        pairID, clientNonce, challenge.serverNonce, String(challenge.expiresAt), requestID
+                    )
+                )
+            )
+        } catch {
+            if let directoryError = error as? DirectoryClientError,
+               case let .httpStatus(status) = directoryError,
+               (400..<500).contains(status) {
+                throw directoryError
+            }
+            throw DirectoryClientError.sessionRequestOutcomeUnknown(pending)
+        }
+        guard response.sessionId == challenge.sessionId, response.pairId == pairID,
+              response.state == "pending", response.expiresAt == challenge.expiresAt else {
+            throw DirectoryClientError.sessionRequestOutcomeUnknown(pending)
+        }
+        return pending
+    }
+
+    /// Polls the signed session status and verifies the viewer-only relay grant.
+    public func viewerSessionStatus(
+        sessionID: String,
+        pairID: String,
+        expectedHostID: String
+    ) async throws -> DirectoryViewerSession {
+        guard Self.validHex(sessionID, byteCount: 16), Self.validHex(pairID, byteCount: 16),
+              Self.validHex(expectedHostID, byteCount: 32) else {
+            throw DirectoryClientError.invalidArgument
+        }
+        let requestID = try randomHex(byteCount: 16)
+        let issuedAt = Int64(Date().timeIntervalSince1970)
+        let response: ViewerSessionStatusResponse = try await post(
+            "/v1/sessions/status",
+            body: ViewerSessionStatusRequest(
+                sessionId: sessionID,
+                pairId: pairID,
+                clientId: identity.deviceID,
+                requestId: requestID,
+                issuedAt: issuedAt,
+                signature: try sign(
+                    "session-status", sessionID, pairID, identity.deviceID, requestID, String(issuedAt)
+                )
+            )
+        )
+        guard response.sessionId == sessionID, response.pairId == pairID,
+              ["pending", "approved", "denied", "ended", "revoked", "expired"].contains(response.state) else {
+            throw DirectoryClientError.invalidResponse
+        }
+
+        var authorization: String?
+        if response.state == "approved" {
+            guard let grant = response.authorization, grant.utf8.count <= 8192 else {
+                throw DirectoryClientError.invalidResponse
+            }
+            let keyResponse: SessionKeyResponse = try await get("/v1/session-key")
+            guard let serverKey = Self.decodeRawBase64(keyResponse.publicKey), serverKey.count == 32 else {
+                throw DirectoryClientError.invalidResponse
+            }
+            try Self.verifyViewerAuthorization(
+                grant,
+                serverKey: serverKey,
+                sessionID: sessionID,
+                pairID: pairID,
+                clientID: identity.deviceID,
+                hostID: expectedHostID,
+                expiresAt: response.expiresAt,
+                now: Date()
+            )
+            authorization = grant
+        } else if response.authorization != nil {
+            throw DirectoryClientError.invalidResponse
+        }
+        return DirectoryViewerSession(
+            sessionID: sessionID,
+            pairID: pairID,
+            clientID: identity.deviceID,
+            hostID: expectedHostID,
+            state: response.state,
+            expiresAt: response.expiresAt,
+            authorization: authorization
+        )
+    }
+
     public func endSession(sessionID: String, pairID: String, actorRole: String) async throws {
         guard Self.validHex(sessionID, byteCount: 16), Self.validHex(pairID, byteCount: 16),
               actorRole == "host" || actorRole == "viewer" else {
@@ -524,6 +708,39 @@ public struct DirectoryClient {
               let signature = decodeRawBase64(challenge.signature), signature.count == 64,
               let key = try? Curve25519.Signing.PublicKey(rawRepresentation: serverKey),
               key.isValidSignature(signature, for: sessionChallengeMessage(challenge)) else {
+            throw DirectoryClientError.invalidResponse
+        }
+    }
+
+    private static func verifyViewerAuthorization(
+        _ token: String,
+        serverKey: Data,
+        sessionID: String,
+        pairID: String,
+        clientID: String,
+        hostID: String,
+        expiresAt: Int64,
+        now: Date
+    ) throws {
+        let parts = token.split(separator: ".", omittingEmptySubsequences: false)
+        guard parts.count == 2,
+              let payload = decodeBase64URL(String(parts[0])),
+              let signature = decodeBase64URL(String(parts[1])), signature.count == 64,
+              let claims = try? JSONDecoder().decode(SessionAuthorizationClaims.self, from: payload),
+              claims.version == 1, claims.audience == "viewer",
+              claims.sessionID == sessionID, claims.pairID == pairID,
+              claims.clientID == clientID, claims.hostID == hostID,
+              claims.approval == "approved", claims.issuedAt > 0,
+              claims.expiresAt == expiresAt, claims.expiresAt > Int64(now.timeIntervalSince1970),
+              claims.issuedAt <= Int64(now.timeIntervalSince1970) + 30,
+              claims.expiresAt > claims.issuedAt,
+              claims.expiresAt - claims.issuedAt <= 60 * 60,
+              validHex(claims.clientNonce, byteCount: 32),
+              validHex(claims.serverNonce, byteCount: 32),
+              validHex(claims.hostNonce, byteCount: 32),
+              payload == claims.canonicalData,
+              let key = try? Curve25519.Signing.PublicKey(rawRepresentation: serverKey),
+              key.isValidSignature(signature, for: Data("aerodesk-session-authorization-v1\n".utf8) + payload) else {
             throw DirectoryClientError.invalidResponse
         }
     }
@@ -755,3 +972,41 @@ private struct EndSessionRequest: Encodable {
     let signature: String
 }
 private struct EndSessionResponse: Decodable { let sessionId: String; let state: String }
+private struct ClientSessionChallengeRequest: Encodable {
+    let pairId: String; let clientId: String; let clientNonce: String
+    let requestId: String; let issuedAt: Int64; let signature: String
+}
+private struct ClientSessionChallengeResponse: Decodable {
+    let sessionId: String; let pairId: String; let clientId: String; let hostId: String
+    let clientNonce: String; let serverNonce: String; let expiresAt: Int64; let state: String
+}
+private struct ClientSessionRequest: Encodable {
+    let sessionId: String; let pairId: String; let clientId: String; let hostId: String
+    let clientNonce: String; let serverNonce: String; let expiresAt: Int64
+    let requestId: String; let signature: String
+}
+private struct ClientSessionRequestResponse: Decodable {
+    let sessionId: String; let pairId: String; let state: String; let expiresAt: Int64
+}
+private struct ViewerSessionStatusRequest: Encodable {
+    let sessionId: String; let pairId: String; let clientId: String
+    let requestId: String; let issuedAt: Int64; let signature: String
+}
+private struct ViewerSessionStatusResponse: Decodable {
+    let sessionId: String; let pairId: String; let state: String
+    let expiresAt: Int64; let authorization: String?
+}
+private struct SessionAuthorizationClaims: Decodable {
+    let version: Int; let audience: String; let sessionID: String; let clientID: String
+    let hostID: String; let pairID: String; let clientNonce: String; let serverNonce: String
+    let hostNonce: String; let approval: String; let issuedAt: Int64; let expiresAt: Int64
+
+    private enum CodingKeys: String, CodingKey {
+        case version, audience, clientNonce, serverNonce, hostNonce, approval, issuedAt, expiresAt
+        case sessionID = "sessionId"; case clientID = "clientId"; case hostID = "hostId"; case pairID = "pairId"
+    }
+
+    var canonicalData: Data {
+        Data("{\"version\":\(version),\"audience\":\"\(audience)\",\"sessionId\":\"\(sessionID)\",\"clientId\":\"\(clientID)\",\"hostId\":\"\(hostID)\",\"pairId\":\"\(pairID)\",\"clientNonce\":\"\(clientNonce)\",\"serverNonce\":\"\(serverNonce)\",\"hostNonce\":\"\(hostNonce)\",\"approval\":\"\(approval)\",\"issuedAt\":\(issuedAt),\"expiresAt\":\(expiresAt)}".utf8)
+    }
+}

@@ -253,7 +253,51 @@ The relay accepts native peers only with a server-signed grant whose audience ma
 tokens, and receive TURN credentials that expire no later than the grant. The relay closes the room at
 grant expiry, pair revocation, or session end. Browser `hello` authentication and Origin enforcement
 remain on the existing path. AD-033 includes the macOS host approval screen and virtual keyboard/accessibility
-checks; the native client request, video display, input, and clipboard flow remains AD-034/AD-035.
+checks. AD-034 adds the macOS client request, viewer sidecar, H.264 renderer, remote input and explicit
+text transfer. AD-035 remains the Windows native client implementation.
+
+### AD-034 macOS paired-session viewer implementation
+
+The existing macOS host app now has a separate **원격 연결** screen. It loads saved `PairedHost`
+records, requests sessions through the client identity in Keychain, polls signed session status, verifies
+the canonical server-signed `viewer` grant, and offers request cancellation and session termination.
+The grant stays in memory and is handed to the `viewer` mode of `aerodesk-engine` only after signature,
+audience, ID, nonce, and expiry checks pass.
+
+The viewer sidecar joins the existing isolated relay session, waits for `peer-joined`, then creates a
+recv-only H.264 WebRTC peer and the ordered `control` channel. The relay sends the peer-join identifier
+to both native roles so a viewer that arrives before the host can wait without sending an early offer.
+Incoming RTP single-NAL, STAP-A, and FU-A payloads are reassembled into bounded Annex-B frames. The
+assembler checks RTP sequence continuity and timestamps, discarding damaged or incomplete access
+units instead of joining them across packet loss. Timestamp deltas are widened before conversion to
+microseconds. Frames are coalesced to one pending main-thread delivery before
+`AVSampleBufferDisplayLayer`, so a slow UI does not accumulate an unbounded queue of frame data.
+macOS captures pointer, drag, wheel, and supported physical keys in the viewer surface; focus loss
+sends `release`. Text transfer is explicit: the viewer sends text only after a button action, and
+received host text reaches the system pasteboard only after the user presses **클립보드에 복사**.
+Both paths enforce the 8 KiB UTF-8 limit.
+
+If the directory accepts a session request but its response is lost, the client retains the challenge's
+session ID and polls signed status. A missing or expired session clears the uncertain request so the user
+can retry or cancel without stranding a hidden pending session.
+Before creating a challenge, the client also compares the directory pairing's host ID and public key
+with the selected Keychain-backed `PairedHost`; a pairing that has changed identity is rejected before
+it can create a session at an unexpected host.
+
+Linux/Docker verification passed `go test -count=1 ./...`, `go test -race -count=1 ./...`,
+`go vet ./...`, and a Windows/amd64 Go cross-build. The viewer sidecar also completed a loopback
+approved-session test that exchanged a synthetic H.264 IDR frame and viewer control text. Hosted macOS
+run [48452775110](https://github.com/zxcv859500/Aerodesk/actions/runs/48452775110) compiled the Swift
+code and passed all 20 Core tests, but its headless window server exposed no SwiftUI accessibility button;
+the viewer UI test then exited with signal 11, and the approval UI suite did not run. The workflow now
+builds all Swift test targets and executes the Core suite without treating runtime UI checks as passed.
+Actual screen presentation, OS input/pasteboard permission behavior, accessible UI interaction, and
+VoiceOver remain unverified.
+The native client enables input only after the control DataChannel's open event, not the earlier
+PeerConnection connected event, which can arrive before that channel is ready. The sidecar preserves
+relay and malformed-pipe errors for the app; explicit parent cancellation and input-pipe EOF are clean exits.
+The frame callback updates main-actor view state directly, preserving the bridge's single-pending-frame
+bound instead of queueing another unbounded set of actor tasks.
 
 ### AD-030 macOS client identity 저장 단계
 
@@ -343,10 +387,11 @@ PC 선택, 세션 요청, host 승인, 취소·종료는 키보드만으로 탐�
 
 ### macOS 앱
 
-현재 SwiftUI host 앱과 별도의 client target 또는 명확히 분리된 client 화면을
-둡니다. ScreenCaptureKit과 `CGEvent`는 host 권한 경계이고, client의 수신·렌더링
-및 로컬 입력 캡처 권한은 별도 검토 대상입니다. host target의 캡처 검증을
-통과했다고 client가 검증된 것으로 간주하지 않습니다.
+현재 SwiftUI host 앱의 **원격 연결** sidebar 화면에서 native client 흐름을 제공합니다.
+ScreenCaptureKit과 `CGEvent`는 host 권한 경계이고, client는 CoreMedia H.264 rendering과
+별도 로컬 입력 캡처 adapter를 사용합니다. host target의 캡처 검증을 통과했다고 client의
+실제 렌더링·입력 동작까지 검증된 것으로 간주하지 않습니다. AD-034의 Mac 빌드·Swift 테스트와
+실제 권한·VoiceOver 검증은 각기 별도 근거로 기록합니다.
 
 ### 브라우저 viewer
 

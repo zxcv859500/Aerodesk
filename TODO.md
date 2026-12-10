@@ -1347,16 +1347,49 @@ AD-001의 Mac 전용 동작과 AD-013의 외부 실측은 실제 기기·외부 
     `swift test --package-path macos --filter AeroDeskUITests.SessionApprovalAccessibilityTests`로 남아 있고,
     실제 Mac 권한·입력, 장치 간 pairing과 외부망 검증도 미완료이므로 AD-033은 완료 처리하지 않습니다.
 
-- [ ] **AD-034 · macOS native paired-session client**
+- [ ] **AD-034 · macOS native paired-session client — 진행 중**
   - 선행: AD-033.
   - 범위: Keychain identity로 paired host를 선택해 세션을 요청하고 승인 대기/취소/종료 상태를
     표시하며, 합의된 native transport에서 영상을 표시하고 입력·텍스트 클립보드를 연결합니다.
-  - 가상 완료 기준: Swift 상태 모델·UI 구성 테스트, API/signaling mock, macOS CI 빌드와
-    합성 미디어 계약을 검증합니다. clipboard adapter 시험은 명시적 사용자 동작만 전송하고
-    UTF-8 8,192바이트를 허용하며 8,193바이트는 pasteboard를 변경하지 않고 거부하는지 확인합니다.
-    접근성 트리의 이름/역할·상태 알림, 키보드만으로의 주요 흐름 이동·실행, 큰 글자 레이아웃도
-    확인합니다. 실제 화면 표시·키보드/포인터 및 pasteboard 권한, VoiceOver 실제 사용감은
-    별도 플랫폼 검증으로 남깁니다.
+  - 구현: **원격 연결** 화면, Keychain 기반 pair 선택·세션 요청/승인 대기/취소/종료, server-signed
+    viewer grant 검증, native Go viewer sidecar, H.264 RTP reassembly와 CoreMedia renderer,
+    pointer/wheel/supported-key control, focus-loss `release`, 명시적 양방향 text transfer를 연결했습니다.
+    Viewer가 먼저 relay에 도착해도 host 합류 알림을 기다린 뒤 offer를 보내도록 relay 계약을 확장했습니다.
+  - Cloud Linux/Docker 가상 검증: `go test -count=1 ./...`, `go test -race -count=1 ./...`,
+    `go vet ./...`, `GOOS=windows GOARCH=amd64 go build -buildvcs=false ./...` 통과.
+    viewer sidecar가 loopback approved session에서 합성 H.264 IDR과 `clipboard-set` control을
+    주고받는 통합 시험, H.264 single-NAL/STAP-A/FU-A·Annex-B와 8 KiB 경계 단위 시험,
+    relay direct/TURN E2E도 통과했습니다. Windows 교차 빌드는 Go 공통 엔진만 확인합니다.
+    2026-12-08 추가 코드 점검에서는 PeerConnection 연결 알림이 control DataChannel 준비보다
+    먼저 도착할 수 있어 입력 버튼이 너무 일찍 활성화될 경로를 제거했습니다. DataChannel의
+    실제 open 이벤트만 viewer 입력 준비 상태로 보고, 수정 뒤 Go 전체·race 테스트, vet,
+    Windows amd64 교차 빌드와 `git diff --check`를 다시 통과했습니다.
+    독립 리뷰 P2에서 sidecar가 자체 취소 직후 context 상태를 검사해 relay 접속 및 입력
+    오류를 정상 종료로 삼키는 경로를 찾았습니다. 부모의 명시적 취소·pipe EOF만 정상으로
+    처리하도록 고치고 relay 오류·잘못된 입력·부모 취소 회귀를 10회 race 테스트했습니다.
+    추가 독립 리뷰의 P2도 반영했습니다: main actor 프레임 callback의 중복 Task를 제거하고,
+    RTP sequence gap/timestamp 경계에서 손상 access unit을 버리며, RTP duration 곱셈을
+    64-bit로 넓혔습니다. 좌·우·기타 마우스 drag 이벤트를 전달하고, 서버가 요청을 만들고
+    응답만 잃은 경우 session ID를 보존해 조회·취소하며, 세션이 없으면 UI가 재요청 상태로
+    복구하도록 했습니다. sequence gap·timestamp reset·sequence wrap·50ms duration과 오류/
+    취소 회귀를 추가했습니다. Docker Go 전체·race 테스트, vet, Windows amd64 교차 빌드와
+    `git diff --check`가 통과했습니다. Swift/CoreMedia/macOS UI 시험은 여전히 Mac에서 실행해야 합니다.
+    후속 독립 리뷰에서는 pairing 응답이 저장된 host ID나 공개키와 다를 때 세션 challenge를
+    만들기 전에 거부해야 한다는 P2를 발견했습니다. 선택한 `PairedHost`의 ID·공개키를 요청
+    경계까지 전달해 비교하고, 둘 중 하나라도 바뀐 pairing은 `/sessions/challenge`에 도달하지
+    않는 Core 테스트를 추가했습니다. 추가 리뷰에서 지적된 malformed input 시험이 relay 접속
+    실패를 잘못 통과로 볼 수 있던 점도 고쳤습니다. 이제 loopback WebSocket relay가 `ready`를
+    응답한 뒤 잘못된 입력을 보내고 정확한 `invalid control event` 오류를 확인합니다. 두 수정 뒤
+    Docker Go 전체·race 테스트, vet, Windows amd64 교차 빌드와 `git diff --check`가 통과했습니다.
+  - Hosted macOS 가상 검증: Actions run [48452775110](https://github.com/zxcv859500/Aerodesk/actions/runs/48452775110)
+    (head `ece24cd4142f92a56e2bae6d4b3be7057ee286a4`)에서 macOS SDK·앱 코드가 컴파일되고
+    Core 계약 테스트 20개가 통과했습니다. `ViewerSessionAccessibilityTests`는 hosted runner의
+    접근성 트리에서 버튼을 찾지 못해 실패 후 signal 11로 끝났고, `SessionApprovalAccessibilityTests`는
+    실행되지 않았습니다. 이 runner는 interactive WindowServer를 제공하지 않으므로 workflow는 UI test
+    target을 빌드해 컴파일만 확인하고 Core 계약 테스트만 실행하도록 변경했습니다. 최신 head의
+    결과는 PR #89 Actions check로 추적합니다. UI 접근성·키보드 흐름을 통과한 것으로 간주하지 않습니다.
+  - 실제 화면 표시·키보드/포인터 주입, OS pasteboard 권한, VoiceOver 사용감과 장치 간 pairing/외부망은
+    검증되지 않은 상태입니다. 해당 동작을 확인하기 전에는 AD-034를 완료 처리하지 않습니다.
 
 - [ ] **AD-035 · Windows native paired-session client**
   - 선행: AD-033.

@@ -542,6 +542,200 @@ final class DirectoryClientTests: XCTestCase {
         ])
     }
 
+    func testPairedClientRequestsSessionAndVerifiesViewerGrant() async throws {
+        let identityStore = KeychainClientDeviceIdentityStore(
+            service: "io.aerodesk.tests.viewer-session.\(UUID().uuidString)", account: "test"
+        )
+        defer { try? identityStore.deleteIdentity() }
+        let identity = try identityStore.loadOrCreateIdentity()
+        let hostPrivateKey = Curve25519.Signing.PrivateKey()
+        let hostPublicKey = hostPrivateKey.publicKey.rawRepresentation
+        let hostID = identityID(hostPublicKey)
+        let serverPrivateKey = Curve25519.Signing.PrivateKey()
+        let pairID = String(repeating: "a4", count: 16)
+        let sessionID = String(repeating: "b5", count: 16)
+        let serverNonce = String(repeating: "d7", count: 32)
+        var sessionExpiry: Int64 = 0
+        var observedClientNonce = ""
+        var checkedChallenge = false
+        var checkedRequest = false
+        var checkedStatus = false
+        var sessionRequestAccepted = false
+        var loseFirstRequestResponse = true
+
+        DirectoryStubProtocol.handler = { request in
+            guard let path = request.url?.path else { return (400, Data()) }
+            let body = self.jsonBody(request) ?? [:]
+            switch path {
+            case "/api/directory/v1/pairings/status":
+                guard let requestedPairID = body["pairId"] as? String,
+                      let clientID = body["clientId"] as? String,
+                      let requestID = body["requestId"] as? String,
+                      let signature = body["signature"] as? String,
+                      let signatureData = self.decodeRawBase64(signature) else { return (400, Data()) }
+                XCTAssertEqual(requestedPairID, pairID)
+                XCTAssertEqual(clientID, identity.deviceID)
+                XCTAssertTrue(self.verify(
+                    signatureData,
+                    message: self.signingMessage("pairing-status", pairID, identity.deviceID, requestID),
+                    publicKey: identity.publicKey
+                ))
+                return (200, self.jsonData([
+                    "pairId": pairID, "hostId": hostID,
+                    "hostPublicKey": self.rawBase64(hostPublicKey), "state": "approved",
+                    "presence": "online", "lastSeen": self.iso8601(Date())
+                ]))
+
+            case "/api/directory/v1/sessions/challenge":
+                guard let requestPairID = body["pairId"] as? String,
+                      let clientID = body["clientId"] as? String,
+                      let nonce = body["clientNonce"] as? String,
+                      let requestID = body["requestId"] as? String,
+                      let issuedAt = (body["issuedAt"] as? NSNumber)?.int64Value,
+                      let signature = body["signature"] as? String,
+                      let signatureData = self.decodeRawBase64(signature) else { return (400, Data()) }
+                checkedChallenge = true
+                XCTAssertEqual(requestPairID, pairID)
+                XCTAssertEqual(clientID, identity.deviceID)
+                XCTAssertEqual(nonce.count, 64)
+                observedClientNonce = nonce
+                XCTAssertTrue(self.verify(
+                    signatureData,
+                    message: self.signingMessage(
+                        "session-challenge", pairID, identity.deviceID, nonce, requestID, String(issuedAt)
+                    ),
+                    publicKey: identity.publicKey
+                ))
+                sessionExpiry = Int64(Date().timeIntervalSince1970) + 70
+                return (201, self.jsonData([
+                    "sessionId": sessionID, "pairId": pairID, "clientId": identity.deviceID,
+                    "hostId": hostID, "clientNonce": nonce, "serverNonce": serverNonce,
+                    "expiresAt": sessionExpiry, "state": "challenge"
+                ]))
+
+            case "/api/directory/v1/sessions/request":
+                guard let requestSessionID = body["sessionId"] as? String,
+                      let requestPairID = body["pairId"] as? String,
+                      let clientID = body["clientId"] as? String,
+                      let requestHostID = body["hostId"] as? String,
+                      let nonce = body["clientNonce"] as? String,
+                      let serverNonce = body["serverNonce"] as? String,
+                      let expiresAt = (body["expiresAt"] as? NSNumber)?.int64Value,
+                      let requestID = body["requestId"] as? String,
+                      let signature = body["signature"] as? String,
+                      let signatureData = self.decodeRawBase64(signature) else { return (400, Data()) }
+                checkedRequest = true
+                XCTAssertEqual(requestSessionID, sessionID)
+                XCTAssertEqual(requestPairID, pairID)
+                XCTAssertEqual(clientID, identity.deviceID)
+                XCTAssertEqual(requestHostID, hostID)
+                XCTAssertEqual(nonce, observedClientNonce)
+                XCTAssertEqual(serverNonce, String(repeating: "d7", count: 32))
+                XCTAssertEqual(expiresAt, sessionExpiry)
+                XCTAssertTrue(self.verify(
+                    signatureData,
+                    message: self.signingMessage(
+                        "session-request", sessionID, identity.deviceID, hostID, pairID,
+                        nonce, serverNonce, String(expiresAt), requestID
+                    ),
+                    publicKey: identity.publicKey
+                ))
+                sessionRequestAccepted = true
+                if loseFirstRequestResponse {
+                    loseFirstRequestResponse = false
+                    return (201, Data())
+                }
+                return (201, self.jsonData([
+                    "sessionId": sessionID, "pairId": pairID, "state": "pending", "expiresAt": expiresAt
+                ]))
+
+            case "/api/directory/v1/sessions/status":
+                guard let requestSessionID = body["sessionId"] as? String,
+                      let requestPairID = body["pairId"] as? String,
+                      let clientID = body["clientId"] as? String,
+                      let requestID = body["requestId"] as? String,
+                      let issuedAt = (body["issuedAt"] as? NSNumber)?.int64Value,
+                      let signature = body["signature"] as? String,
+                      let signatureData = self.decodeRawBase64(signature) else { return (400, Data()) }
+                checkedStatus = true
+                guard sessionRequestAccepted else { return (404, self.jsonData(["error": "not found"])) }
+                XCTAssertTrue(self.verify(
+                    signatureData,
+                    message: self.signingMessage(
+                        "session-status", requestSessionID, requestPairID, clientID, requestID, String(issuedAt)
+                    ),
+                    publicKey: identity.publicKey
+                ))
+                let tokenIssuedAt = Int64(Date().timeIntervalSince1970)
+                let tokenExpiresAt = tokenIssuedAt + 3_500
+                let tokenPayload = Data("{\"version\":1,\"audience\":\"viewer\",\"sessionId\":\"\(sessionID)\",\"clientId\":\"\(identity.deviceID)\",\"hostId\":\"\(hostID)\",\"pairId\":\"\(pairID)\",\"clientNonce\":\"\(observedClientNonce)\",\"serverNonce\":\"\(serverNonce)\",\"hostNonce\":\"\(String(repeating: "e8", count: 32))\",\"approval\":\"approved\",\"issuedAt\":\(tokenIssuedAt),\"expiresAt\":\(tokenExpiresAt)}".utf8)
+                let tokenSignature = try? serverPrivateKey.signature(
+                    for: Data("aerodesk-session-authorization-v1\n".utf8) + tokenPayload
+                )
+                guard let tokenSignature else { return (500, Data()) }
+                let token = self.base64URL(tokenPayload) + "." + self.base64URL(tokenSignature)
+                return (200, self.jsonData([
+                    "sessionId": sessionID, "pairId": pairID, "state": "approved",
+                    "expiresAt": tokenExpiresAt, "authorization": token
+                ]))
+
+            case "/api/directory/v1/session-key":
+                return (200, self.jsonData(["publicKey": self.rawBase64(serverPrivateKey.publicKey.rawRepresentation)]))
+            default:
+                return (404, Data())
+            }
+        }
+
+        let client = try makeClient(identity: identity)
+        let mismatchedHostID = (hostID.first == "0" ? "1" : "0") + String(hostID.dropFirst())
+        do {
+            _ = try await client.requestSession(
+                pairID: pairID,
+                expectedHostID: mismatchedHostID,
+                expectedHostPublicKey: hostPublicKey
+            )
+            XCTFail("A pairing redirected to a different host ID must be rejected before requesting a session")
+        } catch DirectoryClientError.invalidArgument {
+        }
+        var mismatchedHostKeyBytes = Array(hostPublicKey)
+        mismatchedHostKeyBytes[0] ^= 1
+        do {
+            _ = try await client.requestSession(
+                pairID: pairID,
+                expectedHostID: hostID,
+                expectedHostPublicKey: Data(mismatchedHostKeyBytes)
+            )
+            XCTFail("A pairing redirected to a different host key must be rejected before requesting a session")
+        } catch DirectoryClientError.invalidArgument {
+        }
+        XCTAssertFalse(checkedChallenge, "The client must verify the saved host before creating a session request")
+
+        let pending: DirectoryViewerSession
+        do {
+            pending = try await client.requestSession(
+                pairID: pairID,
+                expectedHostID: hostID,
+                expectedHostPublicKey: hostPublicKey
+            )
+            XCTFail("A lost accepted-session response must preserve an uncertain session handle")
+        } catch let DirectoryClientError.sessionRequestOutcomeUnknown(uncertain) {
+            pending = uncertain
+        }
+        XCTAssertTrue(checkedChallenge)
+        XCTAssertTrue(checkedRequest)
+        XCTAssertEqual(pending.state, "pending")
+        XCTAssertEqual(pending.sessionID, sessionID)
+        XCTAssertNil(pending.authorization)
+
+        let approved = try await client.viewerSessionStatus(
+            sessionID: pending.sessionID, pairID: pairID, expectedHostID: hostID
+        )
+        XCTAssertTrue(checkedStatus)
+        XCTAssertEqual(approved.state, "approved")
+        XCTAssertEqual(approved.hostID, hostID)
+        XCTAssertNotNil(approved.authorization)
+    }
+
     private func makeClient(identity: ClientDeviceIdentity) throws -> DirectoryClient {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [DirectoryStubProtocol.self]
@@ -593,6 +787,10 @@ final class DirectoryClientTests: XCTestCase {
 
     private func rawBase64(_ data: Data) -> String {
         data.base64EncodedString().replacingOccurrences(of: "=", with: "")
+    }
+
+    private func base64URL(_ data: Data) -> String {
+        rawBase64(data).replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_")
     }
 
     private func decodeRawBase64(_ value: String) -> Data? {

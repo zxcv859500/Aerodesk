@@ -466,7 +466,8 @@ func (s *Server) registerSession(p *peer, role string, claims sessionauth.Claims
 				return errors.New("relay unavailable")
 			}
 		}
-		if !r.host.send(message{Type: "peer-joined", Session: r.session, ICEServers: hostICE}) {
+		joined := message{Type: "peer-joined", Session: r.session, ICEServers: hostICE}
+		if !r.host.send(joined) || !r.viewer.send(message{Type: "peer-joined", Session: r.session}) {
 			stopRoomExpiry(r)
 			delete(s.rooms, roomID)
 			r.host.close()

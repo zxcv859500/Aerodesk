@@ -17,11 +17,7 @@ struct AeroDeskApp: App {
 
     var body: some Scene {
         WindowGroup("AeroDesk") {
-            HostView(model: model)
-                .onAppear {
-                    delegate.onTerminate = { model.stopImmediately() }
-                    model.refreshPermissions()
-                }
+            HostView(model: model, delegate: delegate)
         }
         .windowResizability(.contentSize)
         .commands {
@@ -45,6 +41,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 private enum HostPage: String, CaseIterable, Identifiable, Hashable {
     case thisMac = "이 Mac"
     case devices = "기기"
+    case remote = "원격 연결"
     case settings = "설정"
 
     var id: Self { self }
@@ -52,6 +49,7 @@ private enum HostPage: String, CaseIterable, Identifiable, Hashable {
         switch self {
         case .thisMac: return "desktopcomputer"
         case .devices: return "laptopcomputer.and.iphone"
+        case .remote: return "rectangle.connected.to.line.below"
         case .settings: return "gearshape"
         }
     }
@@ -60,7 +58,9 @@ private enum HostPage: String, CaseIterable, Identifiable, Hashable {
 @MainActor
 private struct HostView: View {
     @ObservedObject var model: HostModel
+    let delegate: AppDelegate
     @StateObject private var pairing = PairingManager()
+    @StateObject private var viewer = ViewerSessionManager()
     @State private var selectedPage: HostPage? = .thisMac
 
     var body: some View {
@@ -107,6 +107,8 @@ private struct HostView: View {
                             }
                         }
                     )
+                } else if selectedPage == .remote {
+                    ViewerSessionView(model: viewer)
                 } else {
                     computerView
                 }
@@ -129,7 +131,15 @@ private struct HostView: View {
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             model.refreshPermissions()
         }
-        .onAppear { pairing.loadSavedHosts() }
+        .onAppear {
+            delegate.onTerminate = {
+                model.stopImmediately()
+                viewer.stopImmediately()
+            }
+            model.refreshPermissions()
+            pairing.loadSavedHosts()
+            viewer.loadSavedHosts()
+        }
         .task(id: HostPresenceConfiguration(relayAddress: model.relayAddress, hostKey: model.hostKey)) {
             await pairing.maintainHostPresence(relayAddress: model.relayAddress, hostKey: model.hostKey)
         }

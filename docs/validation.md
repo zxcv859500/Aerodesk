@@ -8,6 +8,33 @@ GitHub Actions 저장공간을 사용할 수 없는 경우에는 저장소의
 
 ## 실행한 검증
 
+### AD-034 macOS paired-session viewer 후속 가상 검증 (2026-12-08)
+
+독립 리뷰에서 나온 pairing host ID/공개키 불일치와 malformed viewer input 오류 검증 문제를
+수정한 뒤, Cloud Linux의 Docker Go 1.27 runner에서 `go test -count=1 ./...`,
+`go test -race -count=1 ./...`, `go vet ./...`,
+`GOOS=windows GOARCH=amd64 go build -buildvcs=false ./...` 및 `git diff --check`가 통과했습니다.
+Core 테스트에는 저장된 host ID나 공개키와 다른 pairing을 `/sessions/challenge` 전에 거부하는
+검증을 추가했습니다. Viewer 회귀 시험은 loopback WebSocket relay가 `ready`를 보낸 뒤 malformed
+input을 전달해 `invalid control event`를 정확히 확인합니다. Windows 교차 빌드는 공통 Go 코드를
+검사하며 Windows 앱을 빌드하지 않습니다. 이 실행은 로컬 Docker 결과이며 GitHub status check가
+아닙니다. Linux에서는 Swift/macOS를 실행할 수 없습니다. Hosted macOS 결과와 headless UI 제한은
+다음 절에 기록합니다.
+
+### AD-034 hosted macOS UI 시험 (2026-12-10)
+
+Actions run [48452775110](https://github.com/zxcv859500/Aerodesk/actions/runs/48452775110),
+head `ece24cd4142f92a56e2bae6d4b3be7057ee286a4`, passed Linux and Windows jobs. The macOS job
+compiled the Swift app and test targets, and all 20 `AeroDeskCoreTests` passed. The first
+`ViewerSessionAccessibilityTests` case could not find its request button in the hosted runner's
+accessibility tree and XCTest exited with signal 11; `SessionApprovalAccessibilityTests` did not run.
+The actual app archive step was skipped after the failure.
+
+The hosted macOS runner has no interactive AppKit accessibility tree, matching earlier AD-033
+attempts. CI now runs `swift build --package-path macos --build-tests`, runs the Core contract suite,
+and leaves the accessibility UI suites compiled but unexecuted. Their runtime checks are not counted
+as passing. The revised workflow's current-head result is tracked in [PR #89](https://github.com/zxcv859500/Aerodesk/pull/89).
+
 초기 구현 작업에서 다음 항목을 실행해 통과했습니다.
 
 - Go 1.27: `go test -race ./...`, `go vet ./...`.

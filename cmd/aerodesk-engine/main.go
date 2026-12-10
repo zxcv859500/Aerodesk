@@ -17,6 +17,7 @@ import (
 	"github.com/zxcv859500/Aerodesk/internal/directory"
 	"github.com/zxcv859500/Aerodesk/internal/host"
 	"github.com/zxcv859500/Aerodesk/internal/relay"
+	"github.com/zxcv859500/Aerodesk/internal/viewer"
 	"github.com/zxcv859500/Aerodesk/web"
 )
 
@@ -43,7 +44,7 @@ func splitEnv(name string) []string {
 
 func run(ctx context.Context, args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: aerodesk-engine relay [--listen 127.0.0.1:3000] | host")
+		return errors.New("usage: aerodesk-engine relay [--listen 127.0.0.1:3000] | host | viewer")
 	}
 	switch args[0] {
 	case "host":
@@ -53,6 +54,19 @@ func run(ctx context.Context, args []string) error {
 		engine, err := host.New(host.Config{
 			RelayURL: os.Getenv("AERODESK_RELAY_URL"), Room: os.Getenv("AERODESK_ROOM"), Token: os.Getenv("AERODESK_TOKEN"),
 			HostKey: os.Getenv("AERODESK_HOST_KEY"), SessionID: os.Getenv("AERODESK_SESSION_ID"),
+			Authorization: os.Getenv("AERODESK_SESSION_AUTHORIZATION"),
+			ForceRelay:    os.Getenv("AERODESK_FORCE_RELAY") == "1",
+		}, os.Stdin, os.Stdout)
+		if err != nil {
+			return err
+		}
+		return engine.Run(ctx)
+	case "viewer":
+		if len(args) != 1 {
+			return errors.New("viewer takes configuration from AERODESK_* environment variables")
+		}
+		engine, err := viewer.New(viewer.Config{
+			RelayURL: os.Getenv("AERODESK_RELAY_URL"), SessionID: os.Getenv("AERODESK_SESSION_ID"),
 			Authorization: os.Getenv("AERODESK_SESSION_AUTHORIZATION"),
 			ForceRelay:    os.Getenv("AERODESK_FORCE_RELAY") == "1",
 		}, os.Stdin, os.Stdout)
@@ -136,7 +150,7 @@ func run(ctx context.Context, args []string) error {
 			return server.Shutdown(shutdownCtx)
 		}
 	default:
-		return errors.New("unknown command: use relay or host")
+		return errors.New("unknown command: use relay, host, or viewer")
 	}
 }
 
