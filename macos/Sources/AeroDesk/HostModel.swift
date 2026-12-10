@@ -225,6 +225,12 @@ final class HostModel: ObservableObject {
             if status == "화면 캡처 준비 중" || status == "승인된 세션 화면 캡처 준비 중" {
                 status = "중계 서버 연결 중"
             }
+            // Negotiated viewer capacity may arrive while capture startup is busy.
+            // Reconcile once this method returns and clears isBusy.
+            Task { @MainActor [weak self] in
+                guard let self, self.generation == currentGeneration else { return }
+                await self.reconcileCaptures()
+            }
         } catch {
             guard generation == currentGeneration else { return }
             errorMessage = error.localizedDescription
