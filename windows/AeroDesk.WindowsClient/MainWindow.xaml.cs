@@ -16,6 +16,8 @@ namespace AeroDesk.WindowsClient;
 public partial class MainWindow : Window
 {
     private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNameCaseInsensitive = true };
+    internal const string ViewerReadyAutomationHelpText = "원격 화면이 준비되었습니다.";
+    internal const string ViewerInitializationFailedAutomationHelpText = "원격 화면 초기화에 실패했습니다.";
     private readonly IClientProcess _clientProcess;
     private readonly IClipboardService _clipboard;
     private readonly bool _initializeViewer;
@@ -27,6 +29,7 @@ public partial class MainWindow : Window
     private string _sessionState = "idle";
     private bool _busy;
     private bool _viewerReady;
+    private bool _viewerInitializationFailed;
     private bool _viewerConnected;
     private bool _allowClose;
     private bool _closePending;
@@ -101,7 +104,9 @@ public partial class MainWindow : Window
             Viewer.CoreWebView2.NavigationCompleted += (_, args) =>
             {
                 if (!args.IsSuccess)
-                    SessionStatus.Text = "원격 화면 페이지를 불러오지 못했습니다. " + args.WebErrorStatus;
+                {
+                    SetViewerInitializationFailure("원격 화면 페이지를 불러오지 못했습니다. " + args.WebErrorStatus);
+                }
             };
             Viewer.CoreWebView2.WebMessageReceived += Viewer_WebMessageReceived;
             Viewer.CoreWebView2.SetVirtualHostNameToFolderMapping(
@@ -110,7 +115,8 @@ public partial class MainWindow : Window
         }
         catch (Exception error)
         {
-            SessionStatus.Text = "원격 화면을 초기화하지 못했습니다. Microsoft Edge WebView2 Runtime 설치를 확인하세요. " + SafeMessage(error);
+            SetViewerInitializationFailure(
+                "원격 화면을 초기화하지 못했습니다. Microsoft Edge WebView2 Runtime 설치를 확인하세요. " + SafeMessage(error));
         }
     }
 
@@ -133,14 +139,18 @@ public partial class MainWindow : Window
             HostPicker.SelectedValue = Devices.Any(device => device.PairId == selectedPairId)
                 ? selectedPairId
                 : Devices.FirstOrDefault()?.PairId;
-            if (Devices.Count == 0)
-                SessionStatus.Text = "저장된 PC가 없습니다. AeroDesk CLI에서 PC를 먼저 페어링하세요.";
-            else if (HostPicker.SelectedItem is PairedDevice selected)
-                ShowDeviceStatus(selected);
+            if (!_viewerInitializationFailed)
+            {
+                if (Devices.Count == 0)
+                    SessionStatus.Text = "저장된 PC가 없습니다. AeroDesk CLI에서 PC를 먼저 페어링하세요.";
+                else if (HostPicker.SelectedItem is PairedDevice selected)
+                    ShowDeviceStatus(selected);
+            }
         }
         catch (Exception error)
         {
-            SessionStatus.Text = SafeMessage(error);
+            if (!_viewerInitializationFailed)
+                SessionStatus.Text = SafeMessage(error);
         }
         finally
         {
@@ -320,6 +330,7 @@ public partial class MainWindow : Window
             {
                 case "ready":
                     _viewerReady = true;
+                    AutomationProperties.SetHelpText(Viewer, ViewerReadyAutomationHelpText);
                     _viewerReadySignal.TrySetResult(true);
                     break;
                 case "status":
@@ -596,6 +607,13 @@ public partial class MainWindow : Window
 
     private static TaskCompletionSource<bool> NewViewerReadySignal() =>
         new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    private void SetViewerInitializationFailure(string message)
+    {
+        _viewerInitializationFailed = true;
+        AutomationProperties.SetHelpText(Viewer, ViewerInitializationFailedAutomationHelpText);
+        SessionStatus.Text = message;
+    }
 
     private static string ReadString(JsonElement root, string name, string fallback) =>
         root.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String

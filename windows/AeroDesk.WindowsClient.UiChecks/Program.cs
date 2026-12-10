@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Automation;
@@ -80,8 +81,18 @@ internal static class Program
     }
 
     [STAThread]
-    private static int Main()
+    private static int Main(string[] args)
     {
+        if (args.Length > 0)
+        {
+            if (args.Length == 2 && args[0] == "--verify-installed-app" &&
+                int.TryParse(args[1], out var processId) && processId > 0)
+                return VerifyInstalledApp(processId);
+
+            Console.Error.WriteLine("Usage: AeroDesk.WindowsClient.UiChecks [--verify-installed-app PID]");
+            return 2;
+        }
+
         AppContext.TryGetSwitch("Switch.UseLegacyAccessibilityFeatures", out var legacyAccessibility);
         Console.WriteLine($"Legacy WPF accessibility compatibility: {legacyAccessibility}");
         var client = new FakeClientProcess();
@@ -112,6 +123,52 @@ internal static class Program
         };
         app.Run(window);
         return exitCode;
+    }
+
+    private static int VerifyInstalledApp(int processId)
+    {
+        try
+        {
+            using var process = Process.GetProcessById(processId);
+            var timeout = Stopwatch.StartNew();
+            while (timeout.Elapsed < TimeSpan.FromSeconds(30))
+            {
+                process.Refresh();
+                if (process.HasExited)
+                    throw new InvalidOperationException("Installed AeroDesk exited before its remote viewer became ready.");
+
+                if (process.MainWindowHandle != 0)
+                {
+                    try
+                    {
+                        var root = AutomationElement.FromHandle(process.MainWindowHandle);
+                        var viewer = root.FindFirst(TreeScope.Descendants,
+                            new PropertyCondition(AutomationElement.AutomationIdProperty, "remote-viewer"));
+                        var helpText = viewer?.Current.HelpText;
+                        if (helpText == MainWindow.ViewerReadyAutomationHelpText)
+                        {
+                            Console.WriteLine("Installed AeroDesk WebView2 page is ready.");
+                            return 0;
+                        }
+                        if (helpText == MainWindow.ViewerInitializationFailedAutomationHelpText)
+                            throw new InvalidOperationException("Installed AeroDesk reported a WebView2 initialization failure.");
+                    }
+                    catch (ElementNotAvailableException)
+                    {
+                        // The WPF automation tree can be rebuilt during startup; try again.
+                    }
+                }
+
+                Thread.Sleep(250);
+            }
+
+            throw new TimeoutException("Installed AeroDesk did not report a ready WebView2 page within 30 seconds.");
+        }
+        catch (Exception error)
+        {
+            Console.Error.WriteLine($"Installed app readiness check failed: {error.Message}");
+            return 1;
+        }
     }
 
     private static async Task RunChecksAsync(MainWindow window, FakeClientProcess client, FakeClipboardService clipboard)
@@ -145,6 +202,8 @@ internal static class Program
         var inputToggle = Find(root, "remote-input-toggle");
         var viewer = Find(root, "remote-viewer");
 
+        Assert(viewer.Current.HelpText == MainWindow.ViewerReadyAutomationHelpText,
+            "WebView2 readiness is exposed to UI Automation");
         Assert(picker.Current.ControlType == ControlType.ComboBox, "paired host picker exposes a ComboBox role");
         Assert(picker.Current.Name == "연결할 PC", "paired host picker has a localized accessible name");
         Assert(refresh.Current.Name == "기기 새로 고침", "refresh button has an accessible name");
