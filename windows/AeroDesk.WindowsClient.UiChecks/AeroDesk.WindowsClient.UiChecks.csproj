@@ -11,4 +11,7 @@
   <ItemGroup>
     <ProjectReference Include="../AeroDesk.WindowsClient/AeroDesk.WindowsClient.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <RuntimeHostConfigurationOption Include="Switch.UseLegacyAccessibilityFeatures" Value="false" />
+  </ItemGroup>
 </Project>

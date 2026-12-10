@@ -15,6 +15,8 @@ internal static class Program
     [STAThread]
     private static int Main()
     {
+        AppContext.TryGetSwitch("Switch.UseLegacyAccessibilityFeatures", out var legacyAccessibility);
+        Console.WriteLine($"Legacy WPF accessibility compatibility: {legacyAccessibility}");
         var client = new FakeClientProcess();
         var clipboard = new FakeClipboardService();
         var app = new App { ShutdownMode = ShutdownMode.OnExplicitShutdown };

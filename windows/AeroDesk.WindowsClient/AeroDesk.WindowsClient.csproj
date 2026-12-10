@@ -13,6 +13,9 @@
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.3537.50" />
   </ItemGroup>
   <ItemGroup>
+    <RuntimeHostConfigurationOption Include="Switch.UseLegacyAccessibilityFeatures" Value="false" />
+  </ItemGroup>
+  <ItemGroup>
     <Content Include="../../web/windows-viewer.html" Link="web/windows-viewer.html" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="../../web/windows-viewer.js" Link="web/windows-viewer.js" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="../../web/windows-viewer-protocol.js" Link="web/windows-viewer-protocol.js" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />

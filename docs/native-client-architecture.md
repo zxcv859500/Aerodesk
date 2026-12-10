@@ -329,6 +329,8 @@ session; if cancellation fails, the window stays open so the user can retry.
 The session status uses a WPF automation peer that explicitly exposes the polite live-region value because
 the base TextBlock provider does not publish that UI Automation property. Text changes raise a
 `LiveRegionChanged` event so screen readers are notified when the session state updates.
+Both the app and UI-check runtime explicitly disable WPF's legacy accessibility compatibility switch so
+the runtime provider exposes `LiveSetting` through UI Automation.
 
 Local Go/API, JavaScript protocol, synthetic direct/TURN browser decode, Windows-target .NET build, and Windows
 publish checks pass. The Windows UI Automation executable is configured for the Windows runner and is not counted
