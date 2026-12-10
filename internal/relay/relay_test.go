@@ -721,6 +721,12 @@ func TestNativeViewerOfferBeforeHostClosesAndCanReconnect(t *testing.T) {
 	viewer := connect("viewer", viewerToken)
 	send(t, viewer, message{Type: "offer", SDP: "offer-before-host"})
 	closed(t, viewer)
+	eventually(t, func() bool {
+		h.server.mu.Lock()
+		defer h.server.mu.Unlock()
+		current := h.server.rooms["session:"+claims.SessionID]
+		return current != nil && current.viewer == nil
+	})
 
 	host := connect("host", hostToken)
 	viewer = connect("viewer", viewerToken)
