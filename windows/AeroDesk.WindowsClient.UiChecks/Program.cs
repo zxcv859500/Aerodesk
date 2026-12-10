@@ -18,7 +18,6 @@ internal static class Program
         var clipboard = new FakeClipboardService();
         var app = new App { ShutdownMode = ShutdownMode.OnExplicitShutdown };
         app.InitializeComponent();
-        app.StartupUri = null;
         var window = new MainWindow(initializeViewer: true, client, clipboard);
         app.MainWindow = window;
         var exitCode = 0;
