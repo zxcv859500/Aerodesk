@@ -252,7 +252,8 @@ internal static class Program
         copyClipboard = Find(root, "copy-clipboard-button");
         Assert(copyClipboard.Current.IsEnabled, "copy action becomes available after receiving text");
         ((InvokePattern)copyClipboard.GetCurrentPattern(InvokePattern.Pattern)).Invoke();
-        Assert(clipboard.Value == "host clipboard text", "explicit copy action writes the local clipboard adapter");
+        await WaitUntilAsync(() => clipboard.Value == "host clipboard text",
+            "explicit copy action writes the local clipboard adapter");
 
         action = Find(root, "session-action-button");
         await FocusForKeyboardInputAsync(window, action, "session-action-button", windowHandle);
