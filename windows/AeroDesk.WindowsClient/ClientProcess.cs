@@ -6,12 +6,18 @@ namespace AeroDesk.WindowsClient;
 
 internal interface IClientProcess
 {
-    Task<string> RunAsync(IReadOnlyList<string> arguments, CancellationToken cancellationToken = default);
+    Task<string> RunAsync(
+        IReadOnlyList<string> arguments,
+        CancellationToken cancellationToken = default,
+        string? standardInput = null);
 }
 
 internal sealed class ClientProcess : IClientProcess
 {
-    public async Task<string> RunAsync(IReadOnlyList<string> arguments, CancellationToken cancellationToken = default)
+    public async Task<string> RunAsync(
+        IReadOnlyList<string> arguments,
+        CancellationToken cancellationToken = default,
+        string? standardInput = null)
     {
         var executable = Path.Combine(AppContext.BaseDirectory, "aerodesk-client.exe");
         if (!File.Exists(executable))
@@ -23,6 +29,7 @@ internal sealed class ClientProcess : IClientProcess
         {
             UseShellExecute = false,
             CreateNoWindow = true,
+            RedirectStandardInput = standardInput is not null,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
         };
@@ -37,11 +44,24 @@ internal sealed class ClientProcess : IClientProcess
         var errorTask = process.StandardError.ReadToEndAsync(cancellationToken);
         try
         {
+            if (standardInput is not null)
+            {
+                await process.StandardInput.WriteLineAsync(standardInput);
+                process.StandardInput.Close();
+            }
             await process.WaitForExitAsync(cancellationToken);
         }
-        catch (OperationCanceledException)
+        catch
         {
-            try { process.Kill(entireProcessTree: true); } catch (InvalidOperationException) { }
+            try
+            {
+                if (!process.HasExited)
+                    process.Kill(entireProcessTree: true);
+            }
+            catch (InvalidOperationException) { }
+            try { await Task.WhenAll(outputTask, errorTask); }
+            catch (OperationCanceledException) { }
+            catch (IOException) { }
             throw;
         }
 

@@ -1,5 +1,7 @@
 #define AppName "AeroDesk"
+#ifndef AppVersion
 #define AppVersion "0.1.0"
+#endif
 #define AppPublisher "AeroDesk"
 #define AppExeName "AeroDesk.WindowsClient.exe"
 #define WebView2RuntimeClientId "{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"

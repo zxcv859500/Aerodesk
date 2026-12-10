@@ -27,6 +27,7 @@
       <Grid.ColumnDefinitions>
         <ColumnDefinition Width="*" />
         <ColumnDefinition Width="Auto" />
+        <ColumnDefinition Width="Auto" />
       </Grid.ColumnDefinitions>
       <ComboBox x:Name="HostPicker" Grid.Column="0" Margin="0,0,8,0"
                 ItemsSource="{Binding Devices}" DisplayMemberPath="DisplayName" SelectedValuePath="PairId"
@@ -36,6 +37,9 @@
       <Button x:Name="RefreshButton" Grid.Column="1" Content="기기 새로 고침" Click="RefreshButton_Click"
               AutomationProperties.AutomationId="refresh-devices-button"
               KeyboardNavigation.TabIndex="1" />
+      <Button x:Name="PairButton" Grid.Column="2" Content="PC 추가" Click="PairButton_Click"
+              AutomationProperties.Name="새 PC 등록" AutomationProperties.AutomationId="pair-device-button"
+              KeyboardNavigation.TabIndex="2" />
     </Grid>
 
     <Grid Grid.Row="2" Margin="0,0,0,12" KeyboardNavigation.TabNavigation="Local">
@@ -50,17 +54,17 @@
                  AutomationProperties.LiveSetting="Polite" />
       <CheckBox x:Name="InputToggle" Grid.Column="1" Content="원격 입력 사용" VerticalAlignment="Center"
                 Margin="0,0,12,0" IsEnabled="False" Checked="InputToggle_Changed" Unchecked="InputToggle_Changed"
-                AutomationProperties.AutomationId="remote-input-toggle" KeyboardNavigation.TabIndex="2" />
+                AutomationProperties.AutomationId="remote-input-toggle" KeyboardNavigation.TabIndex="3" />
       <Button x:Name="SessionActionButton" Grid.Column="2" Content="선택한 PC에 연결 요청"
               Background="{StaticResource AccentBrush}" Foreground="White" IsEnabled="False"
               Click="SessionActionButton_Click" AutomationProperties.Name="선택한 PC에 연결 요청"
-              AutomationProperties.AutomationId="session-action-button" KeyboardNavigation.TabIndex="3" />
+              AutomationProperties.AutomationId="session-action-button" KeyboardNavigation.TabIndex="4" />
     </Grid>
 
     <Border Grid.Row="3" MinHeight="180" Background="#111827" CornerRadius="8" ClipToBounds="True">
       <wv2:WebView2 x:Name="Viewer" AutomationProperties.Name="원격 화면" AutomationProperties.AutomationId="remote-viewer"
                     AutomationProperties.HelpText="원격 화면 초기화 중입니다."
-                    KeyboardNavigation.TabIndex="4" />
+                    KeyboardNavigation.TabIndex="5" />
     </Border>
 
     <Grid Grid.Row="4" Margin="0,12,0,0" KeyboardNavigation.TabNavigation="Local">
@@ -71,10 +75,10 @@
       <TextBox x:Name="ClipboardInput" Grid.Column="0" MinHeight="42" AcceptsReturn="True" TextWrapping="Wrap"
                VerticalScrollBarVisibility="Auto" MaxHeight="96" TextChanged="ClipboardInput_TextChanged"
                AutomationProperties.Name="호스트로 보낼 텍스트"
-               AutomationProperties.AutomationId="clipboard-input" KeyboardNavigation.TabIndex="5" />
+               AutomationProperties.AutomationId="clipboard-input" KeyboardNavigation.TabIndex="6" />
       <Button x:Name="SendClipboardButton" Grid.Column="1" Content="호스트로 보내기" Margin="8,0,0,0"
               IsEnabled="False" Click="SendClipboardButton_Click" AutomationProperties.Name="호스트로 보내기"
-              AutomationProperties.AutomationId="send-clipboard-button" KeyboardNavigation.TabIndex="6" />
+              AutomationProperties.AutomationId="send-clipboard-button" KeyboardNavigation.TabIndex="7" />
     </Grid>
 
     <Grid Grid.Row="5" Margin="0,10,0,0" KeyboardNavigation.TabNavigation="Local">
@@ -84,14 +88,15 @@
         <ColumnDefinition Width="Auto" />
       </Grid.ColumnDefinitions>
       <TextBox x:Name="RemoteClipboardText" Grid.Column="0" IsReadOnly="True" MinHeight="38"
-               TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" MaxHeight="76" KeyboardNavigation.TabIndex="7"
-               AutomationProperties.Name="호스트에서 받은 텍스트" AutomationProperties.AutomationId="remote-clipboard-text" />
+               TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" MaxHeight="76"
+               AutomationProperties.Name="호스트에서 받은 텍스트" AutomationProperties.AutomationId="remote-clipboard-text"
+               KeyboardNavigation.TabIndex="8" />
       <Button x:Name="RequestClipboardButton" Grid.Column="1" Content="호스트 텍스트 요청" Margin="8,0,0,0"
               IsEnabled="False" Click="RequestClipboardButton_Click" AutomationProperties.Name="호스트 텍스트 요청"
-              AutomationProperties.AutomationId="request-host-clipboard-button" KeyboardNavigation.TabIndex="8" />
+              AutomationProperties.AutomationId="request-host-clipboard-button" KeyboardNavigation.TabIndex="9" />
       <Button x:Name="CopyClipboardButton" Grid.Column="2" Content="클립보드에 복사" Margin="8,0,0,0"
               IsEnabled="False" Click="CopyClipboardButton_Click" AutomationProperties.Name="클립보드에 복사"
-              AutomationProperties.AutomationId="copy-clipboard-button" KeyboardNavigation.TabIndex="9" />
+              AutomationProperties.AutomationId="copy-clipboard-button" KeyboardNavigation.TabIndex="10" />
     </Grid>
   </Grid>
 </Window>
