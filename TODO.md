@@ -413,6 +413,14 @@ UI는 Microsoft Remote Desktop처럼 PC 목록과 원격 세션을 분리하는 
     새 peer 영상 10프레임을 확인했습니다. 전체 명령·환경은 [가상 검증 기록](docs/validation.md#ad-015-가상-turn-자격-증명-갱신-2026-12-10)에 있습니다.
     실제 12시간 만료 전후·운영 coturn·외부망 복구·macOS capture와 장시간 동작은 확인하지 않았으므로
     AD-015는 미완료입니다. 이번 계획 재접속은 무중단 갱신이 아닙니다.
+  - PR [#96](https://github.com/zxcv859500/Aerodesk/pull/96) 병합 근거 (2026-12-10): 최종 head
+    `8dce726f11c934b57c8502adeb21373a12cf913e`에 대해 같은 독립 리뷰어가 두 번째 회차에서
+    [실행 가능한 추가 지적 없음](https://github.com/zxcv859500/Aerodesk/pull/96#issuecomment-7596780197)을
+    확인했습니다. [첫 리뷰와 수정·재검증 기록](https://github.com/zxcv859500/Aerodesk/pull/96#issuecomment-7596733131)은
+    선택 후보 오판과 route 변경 추적 누락의 수정, 로컬 검증 결과를 기록합니다. 해당 head에 GitHub
+    Actions run 및 combined status가 없었고 미해결 review thread도 없었습니다. PR은 squash merge commit
+    `c122807705ee34f4a17c59db4ffcad1f2c698768`로 병합됐으며 GitHub의 Merged 상태와 `origin/main` ancestry에서
+    확인했습니다. AD-015는 실제 12시간 만료·운영 coturn·외부망·실기기 동작이 미검증이므로 계속 미완료입니다.
 - [x] **AD-016 · 동적 해상도·다중 디스플레이 범위 결정 — 완료 (설계 결정만)**
   - 코드 확인: 호스트는 공유 시작 전에 `SCDisplay` 하나를 선택하고, 캡처 시작 시
     원본 픽셀 크기를 최대 1920×1080으로 축소해 H.264 인코더와 ScreenCaptureKit 설정을
