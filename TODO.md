@@ -1430,6 +1430,11 @@ AD-001의 Mac 전용 동작과 AD-013의 외부 실측은 실제 기기·외부 
     macOS Swift identity 검사와 Apple Silicon 앱 빌드도 통과했습니다. 상세 근거는
     `docs/validation.md`와 `docs/native-client-architecture.md`에 있습니다. relay viewer가 host보다
     먼저 연결·offer하는 경로의 nil-host 종료도 수정하고 race 회귀 시험을 추가했습니다.
+  - 최신 문서 head `e18e6d840437937e149047d886ea5d4e8b048064`의 Actions run
+    [48498933884](https://github.com/zxcv859500/Aerodesk/actions/runs/48498933884)에서도 Linux·Windows·macOS
+    세 job이 모두 성공했습니다. PR [#90](https://github.com/zxcv859500/Aerodesk/pull/90)은 독립 리뷰에서
+    실행 가능한 발견 사항이 없음을 확인한 뒤 squash merge commit
+    `32c703e351312f22abb4fcf256e9597dcff1e5ac`로 병합했고, 같은 SHA를 `origin/main`에서 확인했습니다.
   - 플랫폼 검증 미실시: 실제 Windows 입력, OS clipboard, Narrator, 실제 기기 간 pairing·외부망 연결은
     확인하지 않았으므로 작업 전체를 완료로 표시하지 않습니다. 실기기 검증을 진행하지 않는 계획에 따라
     이 조건들은 미검증으로 남기며, 가상으로 완료 가능한 후속 작업은 진행합니다.
@@ -1439,8 +1444,18 @@ AD-001의 Mac 전용 동작과 AD-013의 외부 실측은 실제 기기·외부 
     합성 화면을 사용한 가상 구현·검증은 실제 장비 시험을 기다리지 않고 진행할 수 있습니다.
   - 범위: 사용자가 승인한 화면만 세션에 포함하고 화면별 크기·배율·포인터 좌표를 분리합니다.
     macOS 디스플레이 모드는 변경하지 않습니다.
-  - 가상 완료 기준: 두 개 이상의 합성 화면·track을 direct/TURN으로 보내고 선택·추가·제거,
-    좌표 경계와 화면 변경 중 재협상을 검사합니다. 실제 외장/Retina 화면은 AD-001에서 확인합니다.
+  - 가상 완료 기준: 최대 4개 video slot을 미리 협상하고 두 개 이상의 합성 track을 direct/TURN으로
+    전송·디코딩합니다. 화면 선택·추가·제거는 기존 PeerConnection을 재사용하고, 화면별 resize·입력·
+    RTP 프레임 상관관계와 좌표 경계를 확인합니다.
+  - 가상 검증 (2026-12-10): `go vet ./...`, `go test -race ./...`, `npm --prefix web test`,
+    `npm run test:e2e`, `E2E_TURN=1 npm run test:e2e` 통과. direct는 host 후보, TURN은 relay 후보로
+    확인했습니다. 두 화면 동시 디코딩, metadata에 따른 추가·제거와 사전 협상 slot 재사용,
+    화면별 입력·해상도·프레임 상관관계, native viewer sidecar의 screen-tagged frame 전달을
+    합성 검증했습니다. Windows WebView JavaScript는 fake DOM/data channel 단위 시험으로 화면
+    metadata·입력·해상도 전달을 확인했습니다.
+  - 미검증: macOS ScreenCaptureKit에서 여러 실제 디스플레이 캡처, 실제 Retina 배율·화면 분리/재연결,
+    권한 변화 중 복구 및 OS 입력 효과는 확인하지 않았습니다. 실제 외장/Retina 화면은 AD-001에 남깁니다.
+    이 때문에 전체 작업은 완료 표시하지 않습니다.
 
 - [ ] **AD-037 · 호스트 시스템 오디오 재생**
   - 선행: AD-033~AD-035.
@@ -1449,6 +1464,16 @@ AD-001의 Mac 전용 동작과 AD-013의 외부 실측은 실제 기기·외부 
   - 가상 완료 기준: 결정한 오디오 포맷·전송·mute·세션 종료 계약을 합성 PCM으로 시험하고,
     패킷 손실·재연결·영상과의 동기화 동작을 가상 경로에서 검사합니다. 실제 오디오 장치·지연은
     별도 Mac/Windows 검증으로 남깁니다.
+
+- [ ] **AD-038 · macOS·Windows 설치 절차 단순화**
+  - 선행: AD-034와 AD-035의 native client 패키징.
+  - 범위: 개발 도구 설치와 터미널 빌드 없이 macOS·Windows 사용자가 앱을 설치하고 실행·제거할 수
+    있는 배포 패키지와 안내를 제공합니다. 재설치/업데이트가 pairing·자격 증명 같은 사용자 데이터를
+    의도치 않게 지우지 않도록 동작을 정하고, Windows WebView2와 macOS 권한 요청을 설치·첫 실행
+    흐름에 안내합니다.
+  - 가상 완료 기준: CI에서 두 OS 패키지를 만들고, 깨끗한 가상 runner에서 설치·실행 파일/필수 자산
+    존재·제거 흐름을 자동 확인합니다. 설치 파일 서명·공증과 SmartScreen/Gatekeeper 신뢰는 AD-008의
+    외부 인증서 조건으로 남기며, 서명되지 않은 빌드를 일반 배포용 완료로 취급하지 않습니다.
 
 WindowServer 그리기 명령 전송, 별도 로그인 세션, FileVault 부팅 전 접속은
 **현재 설계 범위 밖**입니다. 커널 드라이버를 추가한다고 이 기능들이 자동으로

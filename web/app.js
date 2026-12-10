@@ -15,7 +15,8 @@ import { resolutionRequest } from "./resolution.js";
 
 const $ = (id) => document.getElementById(id);
 const video = $("remote-video");
-const stage = $("remote-stage");
+const screenGrid = $("remote-screens");
+const screenVideos = new Map([[0, video]]);
 const controlToggle = $("control-toggle");
 const pasteClipboard = $("paste-clipboard");
 const copyClipboard = $("copy-clipboard");
@@ -26,6 +27,7 @@ const pressedKeys = new Set();
 const pressedButtons = new Set();
 let pendingMove = null;
 let moveFrame = 0;
+let activePointerScreen = null;
 let pendingClipboardCopy = false;
 const profiles = [];
 const MAX_PENDING_INPUT_ACKS = 4096;
@@ -238,17 +240,22 @@ function resetMetrics() {
 
 function setControl(enabled) {
   enabled = Boolean(
-    enabled && current?.channel?.readyState === "open" && video.videoWidth,
+    enabled && current?.channel?.readyState === "open" &&
+      Array.from(screenVideos.values()).some((screen) =>
+        !screen.closest(".remote-screen-tile")?.hidden && screen.videoWidth > 0),
   );
   if (!enabled) releaseInput();
   controlling = enabled;
   controlToggle.checked = enabled;
-  video.classList.toggle("controlling", enabled);
+  screenVideos.forEach((screen) => screen.classList.toggle("controlling", enabled));
   $("control-badge").hidden = !enabled;
   $("view-mode").textContent = enabled ? "원격 제어" : "보기 전용";
   pasteClipboard.disabled = !enabled;
   copyClipboard.disabled = !enabled;
-  if (enabled) video.focus({ preventScroll: true });
+  if (enabled) {
+    const focused = document.activeElement?.matches?.("video[data-screen]") ? document.activeElement : video;
+    focused.focus({ preventScroll: true });
+  }
 }
 
 function releaseInput() {
@@ -259,6 +266,7 @@ function releaseInput() {
     sendControl({ type: "release" });
   pressedKeys.clear();
   pressedButtons.clear();
+  activePointerScreen = null;
   pendingClipboardCopy = false;
 }
 
@@ -268,7 +276,7 @@ function closeSession(context = current) {
   if (context === current) setControl(false);
   clearTimeout(context.connectionTimer);
   clearTimeout(context.recoveryTimer);
-  clearTimeout(context.resolutionTimer);
+  context.resolutionTimers?.forEach(clearTimeout);
   clearInterval(context.statsTimer);
   context.cancelGather?.();
   context.channel?.close();
@@ -281,12 +289,159 @@ function closeSession(context = current) {
     copyClipboard.disabled = true;
     $("fullscreen").disabled = true;
     $("play-video").hidden = true;
-    video.pause();
-    video.srcObject = null;
-    video.hidden = true;
+    for (const [index, screen] of screenVideos) {
+      screen.pause();
+      screen.srcObject = null;
+      if (index === 0) screen.closest(".remote-screen-tile").hidden = true;
+      else {
+        screen.closest(".remote-screen-tile").remove();
+        screenVideos.delete(index);
+      }
+    }
     $("empty-state").hidden = false;
     resetMetrics();
   }
+}
+
+function trackScreenIndex(track, mid = null) {
+  if (track.id === "screen") return 0;
+  const match = /^screen-([0-3])$/.exec(track.id);
+  if (match) return Number(match[1]);
+  const negotiated = typeof mid === "string" && /^[0-3]$/.test(mid) ? Number(mid) : null;
+  return negotiated;
+}
+
+function attachFrameTelemetry(context, index, element, track) {
+  if (!("requestVideoFrameCallback" in element)) return;
+  const sample = (now, metadata) => {
+    if (
+      !context.active || context !== current ||
+      context.remoteTracks.get(index) !== track || track.readyState === "ended"
+    ) return;
+    const rtpTimestamp = Number.isInteger(metadata.rtpTimestamp) &&
+      metadata.rtpTimestamp >= 0 && metadata.rtpTimestamp <= 0xffffffff
+      ? metadata.rtpTimestamp
+      : null;
+    const frameEvent = context.telemetry.record("video-frame", {
+      screen: index,
+      callbackAtMs: now,
+      mediaTime: metadata.mediaTime,
+      presentedFrames: metadata.presentedFrames,
+      expectedDisplayTimeMs: Number.isFinite(metadata.expectedDisplayTime)
+        ? metadata.expectedDisplayTime
+        : null,
+      presentationTimeMs: Number.isFinite(metadata.presentationTime)
+        ? metadata.presentationTime
+        : null,
+      receiveTimeMs: Number.isFinite(metadata.receiveTime)
+        ? metadata.receiveTime
+        : null,
+      captureTimeMs: Number.isFinite(metadata.captureTime)
+        ? metadata.captureTime
+        : null,
+      processingDurationSec: Number.isFinite(metadata.processingDuration)
+        ? metadata.processingDuration
+        : null,
+      rtpTimestamp,
+    });
+    const sequence = (context.displayFrameSequences.get(index) || 0) + 1;
+    context.displayFrameSequences.set(index, sequence);
+    const correlationKey = `${index}:${rtpTimestamp}`;
+    if (
+      rtpTimestamp !== null &&
+      sequence % 4 === 0 &&
+      context.channel?.readyState === "open" &&
+      context.channel.bufferedAmount <= 16384
+    ) {
+      setBoundedMapEntry(context.pendingFrameReports, correlationKey, frameEvent, 256);
+      try {
+        context.channel.send(JSON.stringify({ type: "frame-presented", screen: index, rtpTimestamp }));
+      } catch {
+        context.pendingFrameReports.delete(correlationKey);
+      }
+    }
+    element.requestVideoFrameCallback(sample);
+  };
+  element.requestVideoFrameCallback(sample);
+}
+
+function attachRemoteTrack(context, index, track) {
+  if (!Number.isInteger(index) || index < 0 || index > 3) return;
+  context.remoteTracks.set(index, track);
+  const descriptor = context.screens.get(index);
+  const element = screenVideo(index, descriptor?.name || `화면 ${index + 1}`);
+  element.srcObject = new MediaStream([track]);
+  element.closest(".remote-screen-tile").hidden = false;
+  element.hidden = false;
+  $("empty-state").hidden = true;
+  element.play().catch(() => {
+    if (context.active) $("play-video").hidden = false;
+  });
+  attachFrameTelemetry(context, index, element, track);
+}
+
+function screenVideo(index, name = `화면 ${index + 1}`) {
+  let element = screenVideos.get(index);
+  if (!element) {
+    const tile = document.createElement("section");
+    tile.className = "remote-screen-tile";
+    tile.dataset.screen = String(index);
+    const title = document.createElement("h2");
+    title.className = "remote-screen-title";
+    const next = document.createElement("video");
+    next.dataset.screen = String(index);
+    next.autoplay = true;
+    next.muted = true;
+    next.playsInline = true;
+    next.tabIndex = 0;
+    next.setAttribute("aria-label", `원격 ${name}`);
+    tile.append(title, next);
+    screenGrid.append(tile);
+    element = next;
+    screenVideos.set(index, element);
+    attachScreenInputHandlers(element, index);
+  }
+  const tile = element.closest(".remote-screen-tile");
+  if (tile) {
+    const title = tile.querySelector(".remote-screen-title");
+    if (title) title.textContent = name;
+    element.setAttribute("aria-label", `원격 ${name}`);
+  }
+  return element;
+}
+
+function applyScreenList(context, descriptors) {
+  if (!Array.isArray(descriptors) || descriptors.length > 4) return;
+  const next = new Map();
+  let previous = -1;
+  for (const item of descriptors) {
+    if (!item || !Number.isInteger(item.index) || item.index < 0 || item.index > 3 ||
+        item.index <= previous || typeof item.name !== "string" || !item.name.trim() ||
+        item.name.length > 128 || !Number.isInteger(item.width) || item.width < 1 || item.width > 32768 ||
+        !Number.isInteger(item.height) || item.height < 1 || item.height > 32768) return;
+    next.set(item.index, { ...item });
+    previous = item.index;
+  }
+  for (const [index, screen] of next) {
+    const previous = context.screens.get(index);
+    if (!previous || previous.width !== screen.width || previous.height !== screen.height) {
+      context.requestedResolutions.delete(index);
+      context.pendingResolutions.delete(index);
+    }
+  }
+  context.screens = next;
+  for (const [index, screen] of next) {
+    const element = screenVideo(index, screen.name);
+    element.closest(".remote-screen-tile").hidden = false;
+    const track = context.remoteTracks.get(index);
+    if (track && element.srcObject?.getVideoTracks?.()[0] !== track)
+      attachRemoteTrack(context, index, track);
+    if (context.channel?.readyState === "open") requestResolution(context, index);
+  }
+  for (const [index, element] of screenVideos) {
+    if (!next.has(index)) element.closest(".remote-screen-tile").hidden = true;
+  }
+  if (!next.size) $("empty-state").hidden = false;
 }
 
 function fail(context, message) {
@@ -379,7 +534,9 @@ async function startPeer(context, iceServers) {
     iceTransportPolicy: context.relayOnly ? "relay" : "all",
     bundlePolicy: "max-bundle",
   }));
-  const receiver = pc.addTransceiver("video", { direction: "recvonly" });
+  const receivers = Array.from({ length: 4 }, () =>
+    pc.addTransceiver("video", { direction: "recvonly" }),
+  );
   const capabilities = RTCRtpReceiver.getCapabilities("video");
   const codecs = capabilities?.codecs.filter((codec) =>
     /video\/(h264|rtx)/i.test(codec.mimeType),
@@ -388,61 +545,12 @@ async function startPeer(context, iceServers) {
     throw new Error(
       "이 브라우저는 H.264 WebRTC 수신을 지원하지 않습니다. 최신 Chrome 또는 Edge를 사용해주세요.",
     );
-  if (receiver.setCodecPreferences) receiver.setCodecPreferences(codecs);
+  receivers.forEach((receiver) => receiver.setCodecPreferences?.(codecs));
   pc.ontrack = (event) => {
     if (!context.active) return;
-    video.srcObject = event.streams[0] || new MediaStream([event.track]);
-    video.hidden = false;
-    $("empty-state").hidden = true;
-    video.play().catch(() => {
-      if (context.active) $("play-video").hidden = false;
-    });
-    const sample = (now, metadata) => {
-      if (!context.active) return;
-      const rtpTimestamp = Number.isInteger(metadata.rtpTimestamp) &&
-        metadata.rtpTimestamp >= 0 && metadata.rtpTimestamp <= 0xffffffff
-        ? metadata.rtpTimestamp
-        : null;
-      const frameEvent = context.telemetry.record("video-frame", {
-        callbackAtMs: now,
-        mediaTime: metadata.mediaTime,
-        presentedFrames: metadata.presentedFrames,
-        expectedDisplayTimeMs: Number.isFinite(metadata.expectedDisplayTime)
-          ? metadata.expectedDisplayTime
-          : null,
-        presentationTimeMs: Number.isFinite(metadata.presentationTime)
-          ? metadata.presentationTime
-          : null,
-        receiveTimeMs: Number.isFinite(metadata.receiveTime)
-          ? metadata.receiveTime
-          : null,
-        captureTimeMs: Number.isFinite(metadata.captureTime)
-          ? metadata.captureTime
-          : null,
-        processingDurationSec: Number.isFinite(metadata.processingDuration)
-          ? metadata.processingDuration
-          : null,
-        rtpTimestamp,
-      });
-      context.displayFrameSequence++;
-      if (
-        rtpTimestamp !== null &&
-        context.displayFrameSequence % 4 === 0 &&
-        context.channel?.readyState === "open" &&
-        context.channel.bufferedAmount <= 16384
-      ) {
-        setBoundedMapEntry(context.pendingFrameReports, rtpTimestamp, frameEvent, 256);
-        try {
-          context.channel.send(JSON.stringify({ type: "frame-presented", rtpTimestamp }));
-        } catch {
-          context.pendingFrameReports.delete(rtpTimestamp);
-        }
-      }
-      if ("requestVideoFrameCallback" in video)
-        video.requestVideoFrameCallback(sample);
-    };
-    if ("requestVideoFrameCallback" in video)
-      video.requestVideoFrameCallback(sample);
+    const index = trackScreenIndex(event.track, event.transceiver?.mid);
+    if (index === null) return;
+    attachRemoteTrack(context, index, event.track);
   };
   pc.onconnectionstatechange = () => {
     if (!context.active) return;
@@ -471,11 +579,12 @@ async function startPeer(context, iceServers) {
   }));
   channel.onopen = () => {
     if (!context.active) return;
-    controlToggle.disabled = !video.videoWidth;
+    controlToggle.disabled = !Array.from(screenVideos.values()).some((screen) =>
+      !screen.closest(".remote-screen-tile")?.hidden && screen.videoWidth);
     pasteClipboard.disabled = true;
     copyClipboard.disabled = true;
     sendControl({ type: "quality", bitrate: Number($("quality").value) });
-    requestResolution(context);
+    for (const index of context.screens.keys()) requestResolution(context, index);
     context.statsTimer = setInterval(() => updateStats(context), 1000);
     updateStats(context);
   };
@@ -498,7 +607,9 @@ async function startPeer(context, iceServers) {
       return;
     try {
       const data = JSON.parse(event.data);
-      if (data.type === "pong" && context.pings.has(data.id)) {
+      if (data.type === "screens") {
+        applyScreenList(context, data.screens);
+      } else if (data.type === "pong" && context.pings.has(data.id)) {
         metric(
           "metric-rtt",
           String(Math.round(performance.now() - context.pings.get(data.id))),
@@ -530,17 +641,20 @@ async function startPeer(context, iceServers) {
         }
       } else if (
         data.type === "frame-presented-ack" &&
+        (data.screen === undefined || (Number.isInteger(data.screen) && data.screen >= 0 && data.screen < 4)) &&
         Number.isInteger(data.rtpTimestamp) &&
         data.rtpTimestamp >= 0 &&
         data.rtpTimestamp <= 0xffffffff
       ) {
-        const frameEvent = context.pendingFrameReports.get(data.rtpTimestamp);
+        const screen = Number.isInteger(data.screen) ? data.screen : 0;
+        const correlationKey = `${screen}:${data.rtpTimestamp}`;
+        const frameEvent = context.pendingFrameReports.get(correlationKey);
         if (frameEvent) {
           frameEvent.frameCorrelationMatched = data.matched === true;
           if (data.matched === true && Number.isSafeInteger(data.frameId))
             frameEvent.frameId = data.frameId;
           frameEvent.correlationAckAtMs = performance.now();
-          context.pendingFrameReports.delete(data.rtpTimestamp);
+          context.pendingFrameReports.delete(correlationKey);
         }
       }
     } catch {
@@ -566,6 +680,7 @@ async function updateStats(context) {
   try {
     const stats = await context.pc.getStats();
     if (!context.active) return;
+    const videoReports = [];
     for (const report of stats.values()) {
       if (report.type === "candidate-pair" && report.state === "succeeded" && report.nominated) {
         context.telemetry.record("ice-candidate-pair", {
@@ -576,24 +691,33 @@ async function updateStats(context) {
         });
       }
       if (report.type !== "inbound-rtp" || report.kind !== "video") continue;
-      const snapshot = {
-        timestamp: report.timestamp,
-        bytesReceived: report.bytesReceived || 0,
-        framesDecoded: report.framesDecoded || 0,
-        packetsReceived: report.packetsReceived || 0,
-        packetsLost: report.packetsLost || 0,
-      };
+      videoReports.push(report);
+    }
+    if (videoReports.length) {
+      const snapshot = videoReports.reduce((total, report) => ({
+        timestamp: Math.max(total.timestamp, report.timestamp || 0),
+        bytesReceived: total.bytesReceived + (report.bytesReceived || 0),
+        framesDecoded: total.framesDecoded + (report.framesDecoded || 0),
+        packetsReceived: total.packetsReceived + (report.packetsReceived || 0),
+        packetsLost: total.packetsLost + (report.packetsLost || 0),
+      }), { timestamp: 0, bytesReceived: 0, framesDecoded: 0, packetsReceived: 0, packetsLost: 0 });
       const metrics = calculateMetrics(snapshot, context.previousStats);
       context.previousStats = snapshot;
-      context.telemetry.record("inbound-rtp", {
-        timestamp: report.timestamp,
-        bytesReceived: snapshot.bytesReceived,
-        framesDecoded: snapshot.framesDecoded,
-        packetsReceived: snapshot.packetsReceived,
-        packetsLost: snapshot.packetsLost,
-        jitter: report.jitter ?? null,
-        framesDropped: report.framesDropped ?? null,
-      });
+      for (const report of videoReports) {
+        context.telemetry.record("inbound-rtp", {
+          screen: trackScreenIndex(
+            { id: report.trackIdentifier || "" },
+            typeof report.mid === "string" ? report.mid : null,
+          ),
+          timestamp: report.timestamp,
+          bytesReceived: report.bytesReceived || 0,
+          framesDecoded: report.framesDecoded || 0,
+          packetsReceived: report.packetsReceived || 0,
+          packetsLost: report.packetsLost || 0,
+          jitter: report.jitter ?? null,
+          framesDropped: report.framesDropped ?? null,
+        });
+      }
       if (metrics) {
         metric("metric-fps", metrics.fps.toFixed(0), "fps");
         metric("metric-bitrate", metrics.mbps.toFixed(2), "Mbps");
@@ -644,38 +768,48 @@ function sendControl(data) {
   }
 }
 
-function requestResolution(context) {
+function requestResolution(context, index) {
   if (!context?.active || context !== current) return;
-  const rect = stage.getBoundingClientRect();
+  const element = screenVideos.get(index);
+  if (!element || element.closest(".remote-screen-tile")?.hidden) return;
+  const rect = element.closest(".remote-screen-tile").getBoundingClientRect();
   const requested = resolutionRequest(
     rect.width,
     rect.height,
     window.devicePixelRatio || 1,
   );
   if (!requested) return;
+  const sameSize = (value) =>
+    value?.width === requested.width && value?.height === requested.height;
   if (
-    (context.pendingResolution?.width === requested.width &&
-      context.pendingResolution?.height === requested.height) ||
-    (context.requestedResolution?.width === requested.width &&
-      context.requestedResolution?.height === requested.height)
+    sameSize(context.pendingResolutions.get(index)) ||
+    sameSize(context.requestedResolutions.get(index))
   ) return;
-  context.pendingResolution = requested;
-  clearTimeout(context.resolutionTimer);
-  context.resolutionTimer = setTimeout(() => {
-    context.resolutionTimer = 0;
-    const next = context.pendingResolution;
-    context.pendingResolution = null;
+  context.pendingResolutions.set(index, requested);
+  clearTimeout(context.resolutionTimers.get(index));
+  context.resolutionTimers.set(index, setTimeout(() => {
+    context.resolutionTimers.delete(index);
+    const next = context.pendingResolutions.get(index);
+    context.pendingResolutions.delete(index);
     if (!next || !context.active || context !== current) return;
-    if (sendControl({ type: "resize", width: next.width, height: next.height }))
-      context.requestedResolution = next;
-  }, 250);
+    if (sendControl({
+      type: "resize", screen: index, width: next.width, height: next.height,
+    }))
+      context.requestedResolutions.set(index, next);
+  }, 250));
 }
 
 if (typeof ResizeObserver !== "undefined") {
-  const stageResolutionObserver = new ResizeObserver(() => requestResolution(current));
-  stageResolutionObserver.observe(stage);
+  const stageResolutionObserver = new ResizeObserver(() => {
+    for (const [index, screen] of screenVideos)
+      if (!screen.closest(".remote-screen-tile")?.hidden) requestResolution(current, index);
+  });
+  stageResolutionObserver.observe(screenGrid);
 }
-window.addEventListener("resize", () => requestResolution(current));
+window.addEventListener("resize", () => {
+  for (const [index, screen] of screenVideos)
+    if (!screen.closest(".remote-screen-tile")?.hidden) requestResolution(current, index);
+});
 
 function isClipboardCopyShortcut(event) {
   return (
@@ -719,7 +853,12 @@ function connectProfile(profile, recoveryAttempts = 0) {
     telemetryID: 0,
     inputSent: new Map(),
     pendingFrameReports: new Map(),
-    displayFrameSequence: 0,
+    displayFrameSequences: new Map(),
+    remoteTracks: new Map(),
+    screens: new Map(),
+    resolutionTimers: new Map(),
+    pendingResolutions: new Map(),
+    requestedResolutions: new Map(),
     telemetry: createTelemetry(),
     relayOnly: profile.relayOnly,
   });
@@ -832,7 +971,9 @@ $("fullscreen").addEventListener("click", async () => {
 });
 $("play-video").addEventListener("click", async () => {
   try {
-    await video.play();
+    await Promise.all(Array.from(screenVideos.values())
+      .filter((screen) => !screen.closest(".remote-screen-tile")?.hidden)
+      .map((screen) => screen.play()));
     $("play-video").hidden = true;
   } catch {
     showMessage(
@@ -841,18 +982,13 @@ $("play-video").addEventListener("click", async () => {
     );
   }
 });
-video.addEventListener("loadeddata", () => {
-  if (current?.active)
-    controlToggle.disabled = current.channel?.readyState !== "open";
-});
-
-function pointerPosition(event, clamp = false) {
+function pointerPosition(event, target, clamp = false) {
   return mapPointer(
     event.clientX,
     event.clientY,
-    video.getBoundingClientRect(),
-    video.videoWidth,
-    video.videoHeight,
+    target.getBoundingClientRect(),
+    target.videoWidth,
+    target.videoHeight,
     clamp,
   );
 }
@@ -864,84 +1000,78 @@ function flushMove() {
   pendingMove = null;
 }
 
-video.addEventListener("pointermove", (event) => {
-  if (!controlling || event.pointerType === "touch") return;
-  const position = pointerPosition(event, pressedButtons.size > 0);
-  if (!position) return;
-  pendingMove = {
-    type: "pointer",
-    action: "move",
-    ...position,
-    button: pressedButtons.values().next().value ?? 0,
-  };
-  if (!moveFrame) moveFrame = requestAnimationFrame(flushMove);
-});
-video.addEventListener("pointerdown", (event) => {
-  if (
-    !controlling ||
-    ![0, 1, 2].includes(event.button) ||
-    event.pointerType === "touch"
-  )
-    return;
-  const position = pointerPosition(event);
-  if (!position) return;
-  event.preventDefault();
-  video.focus({ preventScroll: true });
-  video.setPointerCapture(event.pointerId);
-  flushMove();
-  pressedButtons.add(event.button);
-  sendControl({
-    type: "pointer",
-    action: "down",
-    ...position,
-    button: event.button,
+function attachScreenInputHandlers(target, screen) {
+  target.addEventListener("loadeddata", () => {
+    if (current?.active)
+      controlToggle.disabled = current.channel?.readyState !== "open" ||
+        !Array.from(screenVideos.values()).some((element) =>
+          !element.closest(".remote-screen-tile")?.hidden && element.videoWidth > 0);
   });
-});
-video.addEventListener("pointerup", (event) => {
-  if (!controlling || !pressedButtons.has(event.button)) return;
-  event.preventDefault();
-  flushMove();
-  const position = pointerPosition(event, true);
-  if (position)
-    sendControl({
+  target.addEventListener("pointermove", (event) => {
+    if (!controlling || event.pointerType === "touch" ||
+        (pressedButtons.size > 0 && activePointerScreen !== screen)) return;
+    const position = pointerPosition(event, target, pressedButtons.size > 0);
+    if (!position) return;
+    pendingMove = {
       type: "pointer",
-      action: "up",
+      action: "move",
+      screen,
       ...position,
-      button: event.button,
-    });
-  else sendControl({ type: "release" });
-  pressedButtons.delete(event.button);
-  if (!pressedButtons.size && video.hasPointerCapture(event.pointerId))
-    video.releasePointerCapture(event.pointerId);
-});
-video.addEventListener("pointercancel", releaseInput);
-video.addEventListener("lostpointercapture", () => {
-  if (pressedButtons.size) releaseInput();
-});
-video.addEventListener("contextmenu", (event) => {
-  if (controlling) event.preventDefault();
-});
-video.addEventListener(
-  "wheel",
-  (event) => {
-    if (!controlling || !pointerPosition(event)) return;
+      button: pressedButtons.values().next().value ?? 0,
+    };
+    if (!moveFrame) moveFrame = requestAnimationFrame(flushMove);
+  });
+  target.addEventListener("pointerdown", (event) => {
+    if (!controlling || ![0, 1, 2].includes(event.button) || event.pointerType === "touch" ||
+        (pressedButtons.size > 0 && activePointerScreen !== screen)) return;
+    const position = pointerPosition(event, target);
+    if (!position) return;
     event.preventDefault();
-    sendControl({
-      type: "wheel",
-      ...normalizeWheel(event, video.clientHeight),
-    });
-  },
-  { passive: false },
-);
-video.addEventListener("keydown", (event) => {
-  if (!controlling || event.code === "Escape") return;
-  // IME composition and browser-reserved shortcuts cannot reliably be remoted.
-  if (event.isComposing || !isSupportedKeyCode(event.code)) return;
-  event.preventDefault();
-  if (isClipboardCopyShortcut(event)) pendingClipboardCopy = true;
-  pressedKeys.add(event.code);
-  sendControl({ type: "key", action: "down", code: event.code });
-});
+    target.focus({ preventScroll: true });
+    target.setPointerCapture(event.pointerId);
+    flushMove();
+    activePointerScreen = screen;
+    pressedButtons.add(event.button);
+    sendControl({ type: "pointer", action: "down", screen, ...position, button: event.button });
+  });
+  target.addEventListener("pointerup", (event) => {
+    if (!controlling || activePointerScreen !== screen || !pressedButtons.has(event.button)) return;
+    event.preventDefault();
+    flushMove();
+    const position = pointerPosition(event, target, true);
+    if (position)
+      sendControl({ type: "pointer", action: "up", screen, ...position, button: event.button });
+    else sendControl({ type: "release" });
+    pressedButtons.delete(event.button);
+    if (!pressedButtons.size) activePointerScreen = null;
+    if (!pressedButtons.size && target.hasPointerCapture(event.pointerId))
+      target.releasePointerCapture(event.pointerId);
+  });
+  target.addEventListener("pointercancel", releaseInput);
+  target.addEventListener("lostpointercapture", () => {
+    if (pressedButtons.size) releaseInput();
+  });
+  target.addEventListener("contextmenu", (event) => {
+    if (controlling) event.preventDefault();
+  });
+  target.addEventListener("wheel", (event) => {
+    if (!controlling || !pointerPosition(event, target)) return;
+    event.preventDefault();
+    sendControl({ type: "wheel", screen, ...normalizeWheel(event, target.clientHeight) });
+  }, { passive: false });
+  target.addEventListener("keydown", (event) => {
+    if (!controlling || event.code === "Escape") return;
+    // IME composition and browser-reserved shortcuts cannot reliably be remoted.
+    if (event.isComposing || !isSupportedKeyCode(event.code)) return;
+    event.preventDefault();
+    if (isClipboardCopyShortcut(event)) pendingClipboardCopy = true;
+    pressedKeys.add(event.code);
+    sendControl({ type: "key", action: "down", code: event.code });
+  });
+  target.addEventListener("blur", releaseInput);
+}
+
+attachScreenInputHandlers(video, 0);
 window.addEventListener(
   "keyup",
   (event) => {
@@ -973,7 +1103,6 @@ window.addEventListener(
   },
   true,
 );
-video.addEventListener("blur", releaseInput);
 window.addEventListener("blur", () => setControl(false));
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) setControl(false);

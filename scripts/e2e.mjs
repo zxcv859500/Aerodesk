@@ -327,7 +327,16 @@ try {
   });
   const events = hostEvents;
   const resizeRequests = [];
-  let activeFrameSet = "small";
+  const activeFrameSets = new Map([[0, "small"], [1, "small"]]);
+  const frameSequences = [0, 0];
+  const writeHostPipeCommand = (command) => {
+    const payload = Buffer.from(JSON.stringify(command));
+    const packet = Buffer.alloc(5 + payload.length);
+    packet.writeUInt32BE(payload.length + 1, 0);
+    packet[4] = 2;
+    payload.copy(packet, 5);
+    host.stdin.write(packet);
+  };
   let partial = "";
   host.stdout.on("data", (chunk) => {
     partial += chunk;
@@ -339,11 +348,8 @@ try {
         events.push(event);
         if (event.type === "resize") {
           resizeRequests.push(event);
-          const nextFrameSet = event.width >= 800 ? "large" : "small";
-          if (nextFrameSet !== activeFrameSet) {
-            activeFrameSet = nextFrameSet;
-            frame = 0;
-          }
+          const screen = Number.isInteger(event.screen) ? event.screen : 0;
+          if (screen === 0) activeFrameSets.set(screen, event.width >= 500 ? "large" : "small");
         }
       } catch {
         throw new Error("Non-JSON engine stdout");
@@ -355,25 +361,37 @@ try {
     () => events.some((e) => e.type === "status" && e.state === "ready"),
     "host registration",
   );
-  let frame = 0;
+  writeHostPipeCommand({
+    type: "screens",
+    screens: [
+      { index: 0, name: "Synthetic primary", width: 1280, height: 720 },
+      { index: 1, name: "Synthetic secondary", width: 640, height: 360 },
+    ],
+  });
   let writePending = false;
   frameTimer = setInterval(() => {
     if (writePending || host.stdin.destroyed) return;
-    const frames = framesBySize.get(activeFrameSet);
-    const sample = frames[frame++ % frames.length];
-    const packet = Buffer.alloc(33 + sample.length);
-    packet.writeUInt32BE(29 + sample.length, 0);
-    packet[4] = 1;
-    packet.writeUInt32BE(33333, 5);
-    packet.writeBigUInt64BE(BigInt(frame), 9);
-    packet.writeBigUInt64BE(500_000n, 17);
-    packet.writeBigUInt64BE(200_000n, 25);
-    sample.copy(packet, 33);
-    if (!host.stdin.write(packet)) {
-      writePending = true;
-      host.stdin.once("drain", () => {
-        writePending = false;
-      });
+    for (let screen = 0; screen < 2; screen++) {
+      const frames = framesBySize.get(activeFrameSets.get(screen));
+      const frame = ++frameSequences[screen];
+      const sample = frames[frame % frames.length];
+      const packet = Buffer.alloc(34 + sample.length);
+      packet.writeUInt32BE(30 + sample.length, 0);
+      packet[4] = 1;
+      packet[5] = screen;
+      packet.writeUInt32BE(33333, 6);
+      packet.writeBigUInt64BE(BigInt(frame), 10);
+      packet.writeBigUInt64BE(500_000n, 18);
+      packet.writeBigUInt64BE(200_000n, 26);
+      sample.copy(packet, 34);
+      if (!host.stdin.write(packet)) {
+        if (!writePending) {
+          writePending = true;
+          host.stdin.once("drain", () => {
+            writePending = false;
+          });
+        }
+      }
     }
   }, 1000 / 30);
 
@@ -383,7 +401,7 @@ try {
     args: ["--no-sandbox", "--autoplay-policy=no-user-gesture-required"],
   });
   const context = await browser.newContext({
-    viewport: { width: 1440, height: 1000 },
+    viewport: { width: 1920, height: 1080 },
   });
   await context.addInitScript(
     ({ forceTURN }) => {
@@ -399,6 +417,7 @@ try {
       const Original = window.RTCPeerConnection;
       window.__testPeers = [];
       window.__testChannels = [];
+      window.__testTracks = [];
       window.__testStates = [];
       window.__testCandidates = [];
       const originalSetTimeout = window.setTimeout.bind(window);
@@ -430,6 +449,11 @@ try {
           if (forceTURN) config.iceTransportPolicy = "relay";
           const pc = new target(config);
           window.__testPeers.push(pc);
+          pc.addEventListener("track", (event) => window.__testTracks.push({
+            id: event.track.id,
+            mid: event.transceiver?.mid,
+            streamIds: event.streams.map((stream) => stream.id),
+          }));
           const createDataChannel = pc.createDataChannel.bind(pc);
           pc.createDataChannel = (...channelArgs) => {
             const channel = createDataChannel(...channelArgs);
@@ -605,6 +629,34 @@ try {
   await page.locator("#connect").click();
   await waitForVideo(page);
 
+  const secondaryVideo = page.locator('.remote-screen-tile[data-screen="1"] video');
+  await secondaryVideo.waitFor({ state: "visible" });
+  await page.waitForFunction(() => {
+    const screen = document.querySelector('.remote-screen-tile[data-screen="1"] video');
+    return screen?.videoWidth === 640 && screen.videoHeight === 360 &&
+      screen.getVideoPlaybackQuality().totalVideoFrames >= 5;
+  });
+  const negotiatedPeerCount = await page.evaluate(() => window.__testPeers.length);
+  const negotiatedTransceiverCount = await page.evaluate(() => window.__testPeers[0].getTransceivers().length);
+  const removeSecondScreen = [
+    { index: 0, name: "Synthetic primary", width: 1280, height: 720 },
+  ];
+  writeHostPipeCommand({ type: "screens", screens: removeSecondScreen });
+  await page.waitForFunction(() =>
+    document.querySelector('.remote-screen-tile[data-screen="1"]')?.hidden === true);
+  assert.equal(await page.evaluate(() => window.__testPeers.length), negotiatedPeerCount,
+    "removing a selected screen keeps the negotiated session active");
+  assert.equal(await page.evaluate(() => window.__testPeers[0].getTransceivers().length), negotiatedTransceiverCount);
+  writeHostPipeCommand({ type: "screens", screens: [
+    ...removeSecondScreen,
+    { index: 1, name: "Synthetic secondary", width: 640, height: 360 },
+  ] });
+  await page.waitForFunction(() =>
+    document.querySelector('.remote-screen-tile[data-screen="1"]')?.hidden === false);
+  assert.equal(await page.evaluate(() => window.__testPeers.length), negotiatedPeerCount,
+    "adding a pre-negotiated screen keeps the negotiated session active");
+  assert.equal(await page.evaluate(() => window.__testPeers[0].getTransceivers().length), negotiatedTransceiverCount);
+
   const video = page.locator("#remote-video");
   const initialPointers = events.filter((e) => e.type === "pointer").length;
   await video.click();
@@ -616,9 +668,9 @@ try {
   );
   await page.locator("#control-toggle").check();
   let resizeIndex = resizeRequests.length;
-  await page.setViewportSize({ width: 600, height: 900 });
+  await page.setViewportSize({ width: 480, height: 900 });
   await until(
-    () => resizeRequests.slice(resizeIndex).some((event) => event.width < 800),
+    () => resizeRequests.slice(resizeIndex).some((event) => (event.screen ?? 0) === 0 && event.width < 500),
     "viewer sends a bounded resize request after the stage shrinks",
   );
   await page.waitForFunction(() => {
@@ -626,9 +678,9 @@ try {
     return video.videoWidth === 640 && video.videoHeight === 360;
   });
   resizeIndex = resizeRequests.length;
-  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.setViewportSize({ width: 1920, height: 1080 });
   await until(
-    () => resizeRequests.slice(resizeIndex).some((event) => event.width >= 800),
+    () => resizeRequests.slice(resizeIndex).some((event) => (event.screen ?? 0) === 0 && event.width >= 500),
     "viewer sends a larger resize request after the stage grows",
   );
   await page.waitForFunction(() => {
@@ -651,6 +703,11 @@ try {
       Math.abs(event.x - 0.25) < 0.03 && Math.abs(event.y - 0.65) < 0.03),
     "pointer mapping follows the new decoded video size",
   );
+  const screenOneBox = await secondaryVideo.boundingBox();
+  assert.ok(screenOneBox);
+  await page.mouse.click(screenOneBox.x + screenOneBox.width * 0.4, screenOneBox.y + screenOneBox.height * 0.6);
+  await until(() => events.some((event) => event.type === "pointer" && event.screen === 1 && event.action === "down"),
+    "input is tagged for the second screen");
   await page.locator("#session-options > summary").click();
   const clipboardText = "virtual clipboard 가\nline two";
   await page.evaluate((text) => {
@@ -770,6 +827,16 @@ try {
     ).length,
   );
   assert.ok(correlatedFrames > 0, "viewer callback RTP timestamps map to host frame IDs");
+  const correlatedScreens = await page.evaluate(() => {
+    const counts = new Map();
+    for (const event of window.__aerodeskDiagnostics().events) {
+      if (event.type === "video-frame" && Number.isSafeInteger(event.frameId) && event.frameCorrelationMatched === true)
+        counts.set(event.screen, (counts.get(event.screen) || 0) + 1);
+    }
+    return Object.fromEntries(counts);
+  });
+  assert.ok(correlatedScreens[0] > 0 && correlatedScreens[1] > 0,
+    "both synthetic screen tracks retain independent frame correlation");
   const candidate = await selectedCandidate(page);
   assert.ok(candidate, "selected ICE candidate pair exists");
   if (forceTURN)
@@ -1205,6 +1272,9 @@ try {
         decoded,
         checks: [
           "encrypted WebRTC video decode",
+          "two synthetic screens decode in the same negotiated session",
+          "screen add/remove reuses pre-negotiated video transceivers",
+          "per-screen input, resize, and RTP frame correlation",
           "viewer RTP timestamps correlate with host frame IDs",
           "view-only default",
           "clipboard text transfer and 8 KiB limits",
@@ -1243,6 +1313,20 @@ try {
           message: document.querySelector("#message")?.textContent,
           width: video?.videoWidth,
           ready: video?.readyState,
+          remoteTracks: window.__testTracks,
+          screens: Array.from(document.querySelectorAll(".remote-screen-tile")).map((tile) => ({
+            screen: tile.dataset.screen, hidden: tile.hidden,
+            width: tile.querySelector("video")?.videoWidth,
+            ready: tile.querySelector("video")?.readyState,
+            currentTime: tile.querySelector("video")?.currentTime,
+            paused: tile.querySelector("video")?.paused,
+            sourceTracks: tile.querySelector("video")?.srcObject?.getVideoTracks?.().map((track) => ({
+              id: track.id, readyState: track.readyState, muted: track.muted,
+            })),
+            bounds: (() => { const rect = tile.getBoundingClientRect(); return [rect.width, rect.height]; })(),
+          })),
+          videoFrameTelemetry: window.__aerodeskDiagnostics?.().events.filter((event) => event.type === "video-frame").length,
+          channels: window.__testChannels.map((channel) => channel.readyState),
           codecs: RTCRtpReceiver.getCapabilities("video").codecs.map(
             (c) => c.mimeType,
           ),
@@ -1265,6 +1349,7 @@ try {
     console.error(JSON.stringify(diagnostics));
   }
   console.error(JSON.stringify(signalEvents));
+  console.error(JSON.stringify(hostEvents.filter((event) => event.type === "resize").slice(-10)));
   console.error(
     JSON.stringify(hostEvents.filter((e) => e.type === "status").slice(-10)),
   );

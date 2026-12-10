@@ -184,20 +184,23 @@ private struct HostView: View {
 
                     VStack(alignment: .leading, spacing: 16) {
                         HStack {
-                            Text("화면").foregroundStyle(.secondary)
+                            Text("공유할 화면").foregroundStyle(.secondary)
                             Spacer()
-                            if model.displays.isEmpty {
-                                Text("화면을 불러오세요").foregroundStyle(.secondary)
-                            } else {
-                                Picker("화면", selection: $model.selectedDisplayID) {
-                                    ForEach(Array(model.displays.enumerated()), id: \.element.displayID) { index, display in
-                                        Text("화면 \(index + 1) · \(display.width) × \(display.height)")
-                                            .tag(display.displayID)
-                                    }
-                                }
-                                .labelsHidden()
-                                .frame(maxWidth: 250)
-                                .disabled(model.isSharing || model.isBusy)
+                            Button("화면 새로 고침", systemImage: "arrow.clockwise") {
+                                Task { await model.loadDisplays() }
+                            }
+                            .disabled(model.isBusy)
+                        }
+                        if model.displays.isEmpty {
+                            Text("화면을 불러오세요").foregroundStyle(.secondary)
+                        } else {
+                            ForEach(Array(model.displays.enumerated()), id: \.element.displayID) { index, display in
+                                Toggle("화면 \(index + 1) · \(display.width) × \(display.height)",
+                                       isOn: Binding(
+                                        get: { model.selectedDisplayIDs.contains(display.displayID) },
+                                        set: { model.setScreenSelected(display.displayID, selected: $0) }
+                                       ))
+                                    .disabled(model.isBusy)
                             }
                         }
                         Toggle("키보드 및 마우스 제어 허용", isOn: $model.allowControl)

@@ -36,6 +36,7 @@ func ReadPacket(r io.Reader) (Packet, error) {
 }
 
 type Frame struct {
+	Screen                  int
 	ID                      uint64
 	Data                    []byte
 	Duration                time.Duration
@@ -49,14 +50,18 @@ type Frame struct {
 }
 
 func ParseFrame(data []byte) (Frame, error) {
-	const headerSize = 28
+	const headerSize = 29
 	if len(data) < headerSize+4 {
 		return Frame{}, errors.New("short video frame")
 	}
-	duration := binary.BigEndian.Uint32(data[:4])
-	id := binary.BigEndian.Uint64(data[4:12])
-	captureToEncodeNs := binary.BigEndian.Uint64(data[12:20])
-	encodeCallbackNs := binary.BigEndian.Uint64(data[20:28])
+	screen := int(data[0])
+	if screen >= MaxScreens {
+		return Frame{}, errors.New("invalid screen index")
+	}
+	duration := binary.BigEndian.Uint32(data[1:5])
+	id := binary.BigEndian.Uint64(data[5:13])
+	captureToEncodeNs := binary.BigEndian.Uint64(data[13:21])
+	encodeCallbackNs := binary.BigEndian.Uint64(data[21:29])
 	hasCaptureTiming := captureToEncodeNs != ^uint64(0)
 	if duration == 0 || duration > 1_000_000 {
 		return Frame{}, errors.New("invalid video duration")
@@ -81,6 +86,7 @@ func ParseFrame(data []byte) (Frame, error) {
 		captureToEncodeDuration = time.Duration(captureToEncodeNs)
 	}
 	return Frame{
+		Screen:                  screen,
 		ID:                      id,
 		Data:                    video,
 		Duration:                time.Duration(duration) * time.Microsecond,

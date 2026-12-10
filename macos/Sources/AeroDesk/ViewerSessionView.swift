@@ -71,26 +71,47 @@ struct ViewerSessionView: View {
                 }
 
                 if isSessionActive {
+                    let visibleScreens = model.visibleScreens
                     VStack(alignment: .leading, spacing: 12) {
                         Text("공유 화면").font(.headline)
-                        ZStack {
-                            H264VideoSurface(frame: model.latestFrame, durationUS: model.frameDurationUS)
-                            ViewerInputSurface { model.sendControl($0) }
-                                .allowsHitTesting(model.isConnected)
-                                .accessibilityLabel("원격 화면 입력 영역")
-                                .accessibilityIdentifier("viewer-input-surface")
-                        }
-                        .frame(minHeight: 260, idealHeight: 420)
-                        .background(Color.black)
-                        .clipShape(RoundedRectangle(cornerRadius: 8))
-                        .overlay {
-                            if model.latestFrame == nil {
-                                Text("호스트 영상 연결을 기다리고 있습니다.")
-                                    .font(.body).foregroundStyle(Color.white.opacity(0.8))
-                                    .allowsHitTesting(false)
+                        if visibleScreens.isEmpty {
+                            Text("호스트에서 공유 중인 화면이 없습니다.")
+                                .font(.body).foregroundStyle(.secondary)
+                                .accessibilityIdentifier("viewer-no-shared-screens")
+                        } else {
+                            LazyVGrid(columns: [GridItem(.adaptive(minimum: 320), spacing: 12)], alignment: .leading, spacing: 12) {
+                                ForEach(visibleScreens) { screen in
+                                    VStack(alignment: .leading, spacing: 6) {
+                                        Text(screen.name).font(.subheadline).foregroundStyle(.secondary)
+                                        ZStack {
+                                            H264VideoSurface(
+                                                frame: model.screenFrames[screen.index],
+                                                durationUS: model.screenFrameDurations[screen.index] ?? 16_667
+                                            )
+                                            ViewerInputSurface(
+                                                screenIndex: screen.index,
+                                                sourceWidth: screen.width,
+                                                sourceHeight: screen.height
+                                            ) { model.sendControl($0) }
+                                                .allowsHitTesting(model.isConnected)
+                                                .accessibilityLabel("원격 \(screen.name) 입력 영역")
+                                                .accessibilityIdentifier(screen.index == 0 ? "viewer-input-surface" : "viewer-input-surface-\(screen.index)")
+                                        }
+                                        .frame(minHeight: 260, idealHeight: 420)
+                                        .background(Color.black)
+                                        .clipShape(RoundedRectangle(cornerRadius: 8))
+                                        .overlay {
+                                            if model.screenFrames[screen.index] == nil {
+                                                Text("호스트 영상 연결을 기다리고 있습니다.")
+                                                    .font(.body).foregroundStyle(Color.white.opacity(0.8))
+                                                    .allowsHitTesting(false)
+                                            }
+                                        }
+                                    }
+                                    .accessibilityElement(children: .contain)
+                                }
                             }
                         }
-                        .accessibilityElement(children: .contain)
 
                         GroupBox("텍스트 보내기") {
                             VStack(alignment: .leading, spacing: 8) {
@@ -284,20 +305,35 @@ private final class H264SampleBufferView: NSView {
 }
 
 private struct ViewerInputSurface: NSViewRepresentable {
+    let screenIndex: Int
+    let sourceWidth: Int
+    let sourceHeight: Int
     let send: ([String: Any]) -> Void
 
     func makeNSView(context: Context) -> ViewerInputNSView {
         let view = ViewerInputNSView()
+        view.screenIndex = screenIndex
+        view.sourceWidth = sourceWidth
+        view.sourceHeight = sourceHeight
         view.send = send
         return view
     }
 
-    func updateNSView(_ view: ViewerInputNSView, context: Context) { view.send = send }
+    func updateNSView(_ view: ViewerInputNSView, context: Context) {
+        view.screenIndex = screenIndex
+        view.sourceWidth = sourceWidth
+        view.sourceHeight = sourceHeight
+        view.send = send
+    }
 }
 
 private final class ViewerInputNSView: NSView {
     var send: (([String: Any]) -> Void)?
+    var screenIndex = 0
+    var sourceWidth = 1
+    var sourceHeight = 1
     private var pressedKeys: Set<String> = []
+    private var pressedButtons: Set<Int> = []
     private var tracking: NSTrackingArea?
 
     override var acceptsFirstResponder: Bool { true }
@@ -311,11 +347,20 @@ private final class ViewerInputNSView: NSView {
         window?.acceptsMouseMovedEvents = true
     }
 
-    override func mouseDown(with event: NSEvent) { pointer(event, action: "down", button: 0); _ = window?.makeFirstResponder(self) }
+    override func mouseDown(with event: NSEvent) {
+        _ = window?.makeFirstResponder(self)
+        _ = pointer(event, action: "down", button: 0)
+    }
     override func mouseUp(with event: NSEvent) { pointer(event, action: "up", button: 0) }
-    override func rightMouseDown(with event: NSEvent) { pointer(event, action: "down", button: 2); _ = window?.makeFirstResponder(self) }
+    override func rightMouseDown(with event: NSEvent) {
+        _ = window?.makeFirstResponder(self)
+        _ = pointer(event, action: "down", button: 2)
+    }
     override func rightMouseUp(with event: NSEvent) { pointer(event, action: "up", button: 2) }
-    override func otherMouseDown(with event: NSEvent) { pointer(event, action: "down", button: 1) }
+    override func otherMouseDown(with event: NSEvent) {
+        _ = window?.makeFirstResponder(self)
+        _ = pointer(event, action: "down", button: 1)
+    }
     override func otherMouseUp(with event: NSEvent) { pointer(event, action: "up", button: 1) }
     override func mouseMoved(with event: NSEvent) { pointer(event, action: "move", button: 0) }
     override func mouseDragged(with event: NSEvent) { pointer(event, action: "move", button: 0) }
@@ -325,7 +370,7 @@ private final class ViewerInputNSView: NSView {
     override func scrollWheel(with event: NSEvent) {
         let dx = min(2_000, max(-2_000, event.scrollingDeltaX))
         let dy = min(2_000, max(-2_000, -event.scrollingDeltaY))
-        send?(["type": "wheel", "dx": dx, "dy": dy])
+        send?(["type": "wheel", "screen": screenIndex, "dx": dx, "dy": dy])
     }
 
     override func keyDown(with event: NSEvent) {
@@ -361,16 +406,34 @@ private final class ViewerInputNSView: NSView {
         if window == nil { releaseAll() }
     }
 
-    private func pointer(_ event: NSEvent, action: String, button: Int) {
+    @discardableResult
+    private func pointer(_ event: NSEvent, action: String, button: Int) -> Bool {
+        if action == "up", !pressedButtons.contains(button) { return false }
         let location = convert(event.locationInWindow, from: nil)
-        let x = min(1, max(0, Double(location.x / max(bounds.width, 1))))
-        let y = 1 - min(1, max(0, Double(location.y / max(bounds.height, 1))))
-        send?(["type": "pointer", "action": action, "x": x, "y": y, "button": button])
+        let width = CGFloat(max(1, sourceWidth))
+        let height = CGFloat(max(1, sourceHeight))
+        let scale = min(bounds.width / width, bounds.height / height)
+        guard scale.isFinite, scale > 0 else { return false }
+        let contentWidth = width * scale
+        let contentHeight = height * scale
+        let xInContent = location.x - (bounds.width - contentWidth) / 2
+        let yInContent = location.y - (bounds.height - contentHeight) / 2
+        let clampToImage = action == "up" || (action == "move" && !pressedButtons.isEmpty)
+        if !clampToImage && (xInContent < 0 || xInContent > contentWidth ||
+                             yInContent < 0 || yInContent > contentHeight) { return false }
+        let x = Double(min(contentWidth, max(0, xInContent)) / contentWidth)
+        let y = 1 - Double(min(contentHeight, max(0, yInContent)) / contentHeight)
+        send?(["type": "pointer", "screen": screenIndex, "action": action,
+               "x": x, "y": y, "button": button])
+        if action == "down" { pressedButtons.insert(button) }
+        if action == "up" { pressedButtons.remove(button) }
+        return true
     }
 
     private func releaseAll() {
         for code in pressedKeys { send?(["type": "key", "action": "up", "code": code]) }
         pressedKeys.removeAll()
+        pressedButtons.removeAll()
         send?( ["type": "release"] )
     }
 

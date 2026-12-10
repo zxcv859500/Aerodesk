@@ -7,7 +7,7 @@ private let maxControlMessageBytes = 64 * 1024
 final class EngineBridge {
     var onEvent: (([String: Any]) -> Void)?
     var onFailure: ((String) -> Void)?
-    var onKeyframeNeeded: (() -> Void)?
+    var onKeyframeNeeded: ((Int) -> Void)?
 
     private let process = Process()
     private let input = Pipe()
@@ -16,8 +16,8 @@ final class EngineBridge {
     private let reader = DispatchQueue(label: "io.aerodesk.engine.reader", qos: .userInteractive)
     private let lock = NSLock()
     private var stopped = false
-    private var pendingFrames = 0
-    private var waitingForKeyframe = true
+    private var pendingFrames = [Int](repeating: 0, count: 4)
+    private var waitingForKeyframe = [Bool](repeating: true, count: 4)
     private var didReportFailure = false
 
     func start(
@@ -60,26 +60,27 @@ final class EngineBridge {
         reader.async { [weak self] in self?.readEvents() }
     }
 
-    func sendFrame(_ annexB: Data, durationUS: UInt32, frameID: UInt64, isKeyframe: Bool,
+    func sendFrame(screenIndex: Int, _ annexB: Data, durationUS: UInt32, frameID: UInt64, isKeyframe: Bool,
                    timing: EncodedFrameTiming) {
-        guard !annexB.isEmpty, annexB.count <= 8 * 1024 * 1024 - 29 else { return }
+        guard (0..<4).contains(screenIndex), !annexB.isEmpty, annexB.count <= 8 * 1024 * 1024 - 30 else { return }
         lock.lock()
-        if stopped || (waitingForKeyframe && !isKeyframe) {
+        if stopped || (waitingForKeyframe[screenIndex] && !isKeyframe) {
             lock.unlock()
             return
         }
-        if pendingFrames >= 2 {
-            let request = !waitingForKeyframe
-            waitingForKeyframe = true
+        if pendingFrames[screenIndex] >= 2 {
+            let request = !waitingForKeyframe[screenIndex]
+            waitingForKeyframe[screenIndex] = true
             lock.unlock()
-            if request { onKeyframeNeeded?() }
+            if request { onKeyframeNeeded?(screenIndex) }
             return
         }
-        if isKeyframe { waitingForKeyframe = false }
-        pendingFrames += 1
+        if isKeyframe { waitingForKeyframe[screenIndex] = false }
+        pendingFrames[screenIndex] += 1
         lock.unlock()
 
         var payload = Data([1])
+        payload.append(UInt8(screenIndex))
         payload.appendBigEndian(durationUS)
         payload.appendBigEndian(frameID)
         payload.appendBigEndian(timing.captureToEncodeCallbackNs ?? UInt64.max)
@@ -90,12 +91,12 @@ final class EngineBridge {
             guard let self else { return }
             defer {
                 self.lock.lock()
-                self.pendingFrames -= 1
-                let request = !self.stopped && self.waitingForKeyframe && self.pendingFrames < 2
+                self.pendingFrames[screenIndex] -= 1
+                let request = !self.stopped && self.waitingForKeyframe[screenIndex] && self.pendingFrames[screenIndex] < 2
                 self.lock.unlock()
                 // An IDR requested at overflow may itself arrive while the pipe
                 // is full. Request again once it drains, including on idle Macs.
-                if request { self.onKeyframeNeeded?() }
+                if request { self.onKeyframeNeeded?(screenIndex) }
             }
             self.write(packet)
         }
@@ -108,6 +109,10 @@ final class EngineBridge {
     func sendClipboard(text: String) {
         guard text.utf8.count <= 8 * 1024 else { return }
         sendCommand(type: "clipboard-text", text: text)
+    }
+
+    func sendScreens(_ screens: [[String: Any]]) {
+        sendCommand(type: "screens", screens: screens)
     }
 
     func stop() {
@@ -129,9 +134,10 @@ final class EngineBridge {
         catch { fail("전송 엔진에 프레임을 전달하지 못했습니다. 다시 공유를 시작하세요.") }
     }
 
-    private func sendCommand(type: String, text: String? = nil) {
+    private func sendCommand(type: String, text: String? = nil, screens: [[String: Any]]? = nil) {
         var command: [String: Any] = ["type": type]
         if let text { command["text"] = text }
+        if let screens { command["screens"] = screens }
         guard let data = try? JSONSerialization.data(withJSONObject: command),
               data.count <= maxControlMessageBytes else { return }
         let packet = framed(Data([2]) + data)

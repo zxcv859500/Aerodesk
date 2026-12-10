@@ -91,14 +91,16 @@ type signalMessage struct {
 }
 
 type Engine struct {
-	config   Config
-	input    io.Reader
-	output   io.Writer
-	outMu    sync.Mutex
-	mu       sync.Mutex
-	peer     *peer
-	commands chan struct{}
-	failures chan *peer
+	config    Config
+	input     io.Reader
+	output    io.Writer
+	outMu     sync.Mutex
+	mu        sync.Mutex
+	peer      *peer
+	commands  chan struct{}
+	failures  chan *peer
+	screensMu sync.RWMutex
+	screens   []ScreenDescriptor
 }
 
 func New(config Config, input io.Reader, output io.Writer) (*Engine, error) {
@@ -151,8 +153,9 @@ func (e *Engine) readInput() error {
 			}
 		case 2:
 			var command struct {
-				Type string `json:"type"`
-				Text string `json:"text,omitempty"`
+				Type    string             `json:"type"`
+				Text    string             `json:"text,omitempty"`
+				Screens []ScreenDescriptor `json:"screens,omitempty"`
 			}
 			if len(packet.Payload) > protocol.MaxControlMessageBytes || json.Unmarshal(packet.Payload, &command) != nil {
 				return errors.New("invalid host command")
@@ -170,11 +173,44 @@ func (e *Engine) readInput() error {
 				if p := e.current(); p != nil {
 					_ = p.sendClipboard(command.Text)
 				}
+			case "screens":
+				if err := e.setScreens(command.Screens); err != nil {
+					return errors.New("invalid screen selection")
+				}
 			default:
 				return errors.New("invalid host command")
 			}
 		}
 	}
+}
+
+func (e *Engine) setScreens(screens []ScreenDescriptor) error {
+	if err := validateScreens(screens); err != nil {
+		return err
+	}
+	e.screensMu.Lock()
+	e.screens = append([]ScreenDescriptor(nil), screens...)
+	e.screensMu.Unlock()
+	if p := e.current(); p != nil {
+		_ = p.sendScreens(screens)
+	}
+	return nil
+}
+
+func (e *Engine) currentScreens() []ScreenDescriptor {
+	e.screensMu.RLock()
+	defer e.screensMu.RUnlock()
+	return append([]ScreenDescriptor(nil), e.screens...)
+}
+
+func countVideoTracks(sdp string) int {
+	count := 0
+	for _, line := range strings.Split(sdp, "\n") {
+		if strings.HasPrefix(strings.TrimSpace(line), "m=video ") {
+			count++
+		}
+	}
+	return count
 }
 
 func (e *Engine) Run(parent context.Context) error {
@@ -345,9 +381,13 @@ func (e *Engine) connect(ctx context.Context) error {
 				if !ready || !roomPattern.MatchString(message.Session) || len(message.SDP) == 0 || len(message.SDP) > 100*1024 {
 					return errors.New("invalid offer")
 				}
+				screenCount := countVideoTracks(message.SDP)
+				if screenCount < 1 || screenCount > protocol.MaxScreens {
+					return errors.New("invalid screen offer")
+				}
 				e.setPeer(nil)
 				var p *peer
-				p, err = newPeer(connectionCtx, ice, e.config.ForceRelay, func(value any) {
+				p, err = newPeer(connectionCtx, ice, e.config.ForceRelay, screenCount, func(value any) {
 					e.mu.Lock()
 					defer e.mu.Unlock()
 					if e.peer == p {
@@ -363,7 +403,12 @@ func (e *Engine) connect(ctx context.Context) error {
 					return err
 				}
 				p.signalID = message.Session
+				if err = p.sendScreens(e.currentScreens()); err != nil {
+					p.close()
+					return errors.New("invalid host screen selection")
+				}
 				e.setPeer(p)
+				e.emit(map[string]any{"type": "screen-capacity", "count": screenCount})
 				go func(p *peer, sdp string) {
 					answer, answerErr := p.answer(sdp)
 					select {

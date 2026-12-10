@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"encoding/binary"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -25,6 +26,19 @@ import (
 type nativeTestPacket struct {
 	kind    byte
 	payload []byte
+}
+
+func TestScreenIndexFromTrackID(t *testing.T) {
+	for id, expected := range map[string]int{"screen": 0, "screen-0": 0, "screen-3": 3} {
+		if actual, ok := screenIndexFromTrackID(id); !ok || actual != expected {
+			t.Errorf("screenIndexFromTrackID(%q) = %d, %v; want %d", id, actual, ok, expected)
+		}
+	}
+	for _, id := range []string{"", "video", "screen-4", "screen--1"} {
+		if actual, ok := screenIndexFromTrackID(id); ok {
+			t.Errorf("screenIndexFromTrackID(%q) = %d, want rejection", id, actual)
+		}
+	}
 }
 
 func TestEngineNegotiatesApprovedSessionAndReceivesH264AndControl(t *testing.T) {
@@ -108,21 +122,29 @@ func TestEngineNegotiatesApprovedSessionAndReceivesH264AndControl(t *testing.T) 
 		t.Fatal(err)
 	}
 	defer hostPC.Close()
-	track, err := webrtc.NewTrackLocalStaticSample(
-		webrtc.RTPCodecCapability{MimeType: webrtc.MimeTypeH264}, "screen", "synthetic-host",
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := hostPC.AddTrack(track); err != nil {
-		t.Fatal(err)
+	tracks := make([]*webrtc.TrackLocalStaticSample, 2)
+	for screen := range tracks {
+		tracks[screen], err = webrtc.NewTrackLocalStaticSample(
+			webrtc.RTPCodecCapability{MimeType: webrtc.MimeTypeH264}, fmt.Sprintf("screen-%d", screen), "synthetic-host",
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := hostPC.AddTrack(tracks[screen]); err != nil {
+			t.Fatal(err)
+		}
 	}
 	clipboardReceived := make(chan string, 1)
 	controlOpened := make(chan struct{}, 1)
+	hostDataChannel := make(chan *webrtc.DataChannel, 1)
 	hostPC.OnDataChannel(func(channel *webrtc.DataChannel) {
 		channel.OnOpen(func() {
 			select {
 			case controlOpened <- struct{}{}:
+			default:
+			}
+			select {
+			case hostDataChannel <- channel:
 			default:
 			}
 		})
@@ -178,37 +200,65 @@ func TestEngineNegotiatesApprovedSessionAndReceivesH264AndControl(t *testing.T) 
 		}
 	}
 
-	var frame nativeTestPacket
+	frames := make(map[int]nativeTestPacket)
 	frameDeadline := time.After(10 * time.Second)
-	for frame.kind != 3 {
-		if err := track.WriteSample(media.Sample{
-			Data: []byte{0, 0, 0, 1, 0x65, 0x88, 0x84}, Duration: 16 * time.Millisecond,
-		}); err != nil {
-			t.Fatal(err)
+	for len(frames) < len(tracks) {
+		for _, track := range tracks {
+			if err := track.WriteSample(media.Sample{
+				Data: []byte{0, 0, 0, 1, 0x65, 0x88, 0x84}, Duration: 16 * time.Millisecond,
+			}); err != nil {
+				t.Fatal(err)
+			}
 		}
 		select {
 		case packet := <-packets:
 			if packet.kind == 3 {
-				frame = packet
+				if len(packet.payload) <= 5 || packet.payload[0] >= protocol.MaxScreens {
+					t.Fatalf("invalid native screen frame payload: %x", packet.payload)
+				}
+				frames[int(packet.payload[0])] = packet
 			}
 		case <-time.After(100 * time.Millisecond):
 		case <-frameDeadline:
 			t.Fatal("viewer did not receive a synthetic H.264 frame")
 		}
 	}
-	if len(frame.payload) <= 8 || binary.BigEndian.Uint32(frame.payload[:4]) == 0 {
-		t.Fatalf("invalid native frame payload: %x", frame.payload)
-	}
-	if !bytes.HasPrefix(frame.payload[4:], []byte{0, 0, 0, 1}) || frame.payload[8]&0x1f != 5 {
-		t.Fatalf("received H.264 access unit is not an Annex-B IDR: %x", frame.payload[4:])
+	for screen := range tracks {
+		frame := frames[screen]
+		if len(frame.payload) <= 9 || int(frame.payload[0]) != screen || binary.BigEndian.Uint32(frame.payload[1:5]) == 0 {
+			t.Fatalf("invalid native frame payload for screen %d: %x", screen, frame.payload)
+		}
+		if !bytes.HasPrefix(frame.payload[5:], []byte{0, 0, 0, 1}) || frame.payload[9]&0x1f != 5 {
+			t.Fatalf("screen %d received a non-IDR Annex-B access unit: %x", screen, frame.payload[5:])
+		}
 	}
 
-	text := strings.Repeat("\"", 8*1024)
 	select {
 	case <-controlOpened:
 	case <-time.After(5 * time.Second):
 		t.Fatal("viewer control data channel did not open")
 	}
+	channel := <-hostDataChannel
+	if err := channel.SendText(`{"type":"screens","screens":[{"index":0,"name":"Synthetic primary","width":1280,"height":720},{"index":1,"name":"Synthetic secondary","width":640,"height":360}]}`); err != nil {
+		t.Fatal(err)
+	}
+	metadataSeen := false
+	screenDeadline := time.After(5 * time.Second)
+	for !metadataSeen {
+		select {
+		case packet := <-packets:
+			if packet.kind != 4 {
+				continue
+			}
+			var event map[string]any
+			if json.Unmarshal(packet.payload, &event) == nil && event["type"] == "screens" {
+				metadataSeen = true
+			}
+		case <-screenDeadline:
+			t.Fatal("viewer sidecar did not forward screen metadata")
+		}
+	}
+	text := strings.Repeat("\"", 8*1024)
 	command, _ := json.Marshal(map[string]string{"type": "clipboard-set", "text": text})
 	if len(command) <= 16*1024 || len(command) > protocol.MaxControlMessageBytes {
 		t.Fatalf("escaped clipboard command has unexpected size %d", len(command))

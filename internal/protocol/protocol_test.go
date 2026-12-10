@@ -27,14 +27,15 @@ func TestPacketRejectsUnboundedAndTruncatedData(t *testing.T) {
 }
 
 func TestFrameFindsIDRAfterParameterSets(t *testing.T) {
-	data := make([]byte, 28, 40)
-	binary.BigEndian.PutUint32(data[:4], 16_666)
-	binary.BigEndian.PutUint64(data[4:12], 7)
-	binary.BigEndian.PutUint64(data[12:20], 750_000)
-	binary.BigEndian.PutUint64(data[20:28], 500_000)
+	data := make([]byte, 29, 41)
+	data[0] = 2
+	binary.BigEndian.PutUint32(data[1:5], 16_666)
+	binary.BigEndian.PutUint64(data[5:13], 7)
+	binary.BigEndian.PutUint64(data[13:21], 750_000)
+	binary.BigEndian.PutUint64(data[21:29], 500_000)
 	data = append(data, 0, 0, 0, 1, 0x67, 0x42, 0, 0, 0, 1, 0x68, 0, 0, 1, 0x65, 0x88)
 	frame, err := ParseFrame(data)
-	if err != nil || frame.ID != 7 || !frame.Keyframe || !frame.HasCaptureTiming || frame.Duration.Microseconds() != 16666 ||
+	if err != nil || frame.Screen != 2 || frame.ID != 7 || !frame.Keyframe || !frame.HasCaptureTiming || frame.Duration.Microseconds() != 16666 ||
 		frame.CaptureToEncodeCallback.Nanoseconds() != 750_000 || frame.EncodeCallbackLatency.Nanoseconds() != 500_000 {
 		t.Fatalf("frame %+v %v", frame, err)
 	}
@@ -44,17 +45,22 @@ func TestFrameFindsIDRAfterParameterSets(t *testing.T) {
 		t.Fatalf("non-IDR %+v %v", frame, err)
 	}
 	invalidDuration := append([]byte(nil), data...)
-	binary.BigEndian.PutUint32(invalidDuration[:4], 0)
+	binary.BigEndian.PutUint32(invalidDuration[1:5], 0)
 	if _, err = ParseFrame(invalidDuration); err == nil {
 		t.Fatal("accepted zero duration")
 	}
+	invalidScreen := append([]byte(nil), data...)
+	invalidScreen[0] = MaxScreens
+	if _, err = ParseFrame(invalidScreen); err == nil {
+		t.Fatal("accepted an unnegotiated screen index")
+	}
 	invalidTiming := append([]byte(nil), data...)
-	binary.BigEndian.PutUint64(invalidTiming[12:20], ^uint64(0)-1)
+	binary.BigEndian.PutUint64(invalidTiming[13:21], ^uint64(0)-1)
 	if _, err = ParseFrame(invalidTiming); err == nil {
 		t.Fatal("accepted an overflowing frame timing duration")
 	}
 	reencodedFrame := append([]byte(nil), data...)
-	binary.BigEndian.PutUint64(reencodedFrame[12:20], ^uint64(0))
+	binary.BigEndian.PutUint64(reencodedFrame[13:21], ^uint64(0))
 	frame, err = ParseFrame(reencodedFrame)
 	if err != nil || frame.HasCaptureTiming || frame.EncodeCallbackLatency.Nanoseconds() != 500_000 {
 		t.Fatalf("re-encoded frame timing %+v %v", frame, err)
@@ -64,6 +70,7 @@ func TestFrameFindsIDRAfterParameterSets(t *testing.T) {
 func TestControlInputValidation(t *testing.T) {
 	valid := []string{
 		`{"type":"pointer","action":"down","x":0.3,"y":1,"button":0}`,
+		`{"type":"pointer","action":"move","x":0,"y":1,"button":0,"screen":3}`,
 		`{"type":"key","action":"up","code":"MetaLeft"}`,
 		`{"type":"wheel","dx":-100,"dy":2000}`,
 		`{"type":"frame-presented","rtpTimestamp":4294967295}`,
@@ -83,6 +90,8 @@ func TestControlInputValidation(t *testing.T) {
 		`{"type":"frame-presented","rtpTimestamp":1.5}`,
 		`{"type":"pointer","action":"down","x":-0.1,"y":0,"button":0}`,
 		`{"type":"pointer","action":"down","x":0,"y":0,"button":4}`,
+		`{"type":"pointer","action":"down","x":0,"y":0,"button":0,"screen":4}`,
+		`{"type":"wheel","dx":0,"dy":0,"screen":-1}`,
 		`{"type":"pointer","action":"down","x":null,"y":0,"button":0}`,
 		`{"type":"wheel","dx":0,"dy":2001}`, `{"type":"key","action":"press","code":"KeyA"}`,
 		`{"type":"key","action":"down","code":"LaunchShell"}`, `{"type":"quality","bitrate":499999}`,

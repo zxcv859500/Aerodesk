@@ -13,6 +13,7 @@ const MinBitrate = 500_000
 const MaxBitrate = 20_000_000
 const MaxClipboardText = 8 * 1024
 const MaxControlMessageBytes = 64 * 1024
+const MaxScreens = 4
 const MinResizeWidth = 320
 const MinResizeHeight = 180
 const MaxResizeWidth = 3840
@@ -21,6 +22,7 @@ const MaxResizeHeight = 2160
 // Input uses pointers so missing required values cannot silently become coordinates (0,0).
 type Input struct {
 	Type         string   `json:"type"`
+	Screen       int      `json:"screen"`
 	Action       string   `json:"action,omitempty"`
 	X            *float64 `json:"x,omitempty"`
 	Y            *float64 `json:"y,omitempty"`
@@ -56,6 +58,9 @@ func ParseInput(data []byte) (Input, error) {
 	}
 	if err := decoder.Decode(new(any)); err != io.EOF {
 		return in, bad
+	}
+	if in.Screen < 0 || in.Screen >= MaxScreens {
+		return Input{}, bad
 	}
 	switch in.Type {
 	case "pointer":

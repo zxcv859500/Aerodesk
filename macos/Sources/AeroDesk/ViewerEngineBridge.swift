@@ -5,7 +5,7 @@ private let maxControlMessageBytes = 64 * 1024
 /// Owns the native viewer sidecar. Session grants stay in process memory and
 /// are never written to the app's logs or diagnostic events.
 final class ViewerEngineBridge {
-    var onFrame: (@MainActor (Data, UInt32) -> Void)?
+    var onFrame: (@MainActor (Int, Data, UInt32) -> Void)?
     var onEvent: (([String: Any]) -> Void)?
     var onFailure: ((String) -> Void)?
 
@@ -18,7 +18,7 @@ final class ViewerEngineBridge {
     private let frameLock = NSLock()
     private var stopped = false
     private var didReportFailure = false
-    private var pendingFrame: (Data, UInt32)?
+    private var pendingFrames: [Int: (Data, UInt32)] = [:]
     private var frameDeliveryScheduled = false
 
     func start(relayURL: String, sessionID: String, authorization: String) throws {
@@ -67,7 +67,7 @@ final class ViewerEngineBridge {
         stopped = true
         lock.unlock()
         frameLock.lock()
-        pendingFrame = nil
+        pendingFrames.removeAll()
         frameLock.unlock()
         if process.isRunning { process.terminate() }
         writer.async { [input] in try? input.fileHandleForWriting.close() }
@@ -106,10 +106,10 @@ final class ViewerEngineBridge {
                     buffered.removeSubrange(0..<(4 + length))
                     switch kind {
                     case 3:
-                        guard payload.count > 4 else { continue }
-                        let duration = UInt32(payload[0]) << 24 | UInt32(payload[1]) << 16 |
-                            UInt32(payload[2]) << 8 | UInt32(payload[3])
-                        deliverFrame(Data(payload.dropFirst(4)), duration: duration)
+                        guard payload.count > 5, payload[0] < 4 else { continue }
+                        let duration = UInt32(payload[1]) << 24 | UInt32(payload[2]) << 16 |
+                            UInt32(payload[3]) << 8 | UInt32(payload[4])
+                        deliverFrame(Data(payload.dropFirst(5)), screen: Int(payload[0]), duration: duration)
                     case 4:
                         guard let event = try? JSONSerialization.jsonObject(with: payload) as? [String: Any] else {
                             continue
@@ -139,26 +139,29 @@ final class ViewerEngineBridge {
         if report { onFailure?(message) }
     }
 
-    private func deliverFrame(_ frame: Data, duration: UInt32) {
+    private func deliverFrame(_ frame: Data, screen: Int, duration: UInt32) {
         frameLock.lock()
-        pendingFrame = (frame, duration)
+        pendingFrames[screen] = (frame, duration)
         guard !frameDeliveryScheduled else { frameLock.unlock(); return }
         frameDeliveryScheduled = true
         frameLock.unlock()
 
         Task { @MainActor [weak self] in
-            guard let self, let next = self.takePendingFrame() else { return }
-            self.onFrame?(next.0, next.1)
+            guard let self, let next = self.takePendingFrames() else { return }
+            for (screen, frame, duration) in next {
+                self.onFrame?(screen, frame, duration)
+            }
         }
     }
 
-    private func takePendingFrame() -> (Data, UInt32)? {
+    private func takePendingFrames() -> [(Int, Data, UInt32)]? {
         frameLock.lock()
         defer { frameLock.unlock() }
-        let next = pendingFrame
-        pendingFrame = nil
+        let next = pendingFrames.map { ($0.key, $0.value.0, $0.value.1) }
+            .sorted { $0.0 < $1.0 }
+        pendingFrames.removeAll()
         frameDeliveryScheduled = false
-        return next
+        return next.isEmpty ? nil : next
     }
 
     deinit { stop() }

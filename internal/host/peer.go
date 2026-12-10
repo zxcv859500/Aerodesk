@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -20,24 +21,29 @@ type peer struct {
 	connected        atomic.Bool
 	signalID         string
 	pc               *webrtc.PeerConnection
-	track            *webrtc.TrackLocalStaticSample
+	tracks           []*webrtc.TrackLocalStaticSample
 	ctx              context.Context
 	cancel           context.CancelFunc
-	queue            *frameQueue
+	queues           []*frameQueue
 	frameCorrelation *frameCorrelation
 	emit             func(any)
 	onFailure        func()
 	closeOnce        sync.Once
 	controlOnce      sync.Once
+	screensSendMu    sync.Mutex
 	mu               sync.Mutex
 	target           int
 	ceiling          int
 	lastAdjust       time.Time
 	lastKeyframe     time.Time
 	control          *webrtc.DataChannel
+	screens          []ScreenDescriptor
 }
 
-func newPeer(ctx context.Context, ice []webrtc.ICEServer, forceRelay bool, emit func(any), onFailure func()) (*peer, error) {
+func newPeer(ctx context.Context, ice []webrtc.ICEServer, forceRelay bool, screenCount int, emit func(any), onFailure func()) (*peer, error) {
+	if screenCount < 1 || screenCount > protocol.MaxScreens {
+		return nil, errors.New("invalid negotiated screen count")
+	}
 	mediaEngine := &webrtc.MediaEngine{}
 	frameCorrelation := &frameCorrelation{}
 	if err := mediaEngine.RegisterCodec(webrtc.RTPCodecParameters{
@@ -65,18 +71,31 @@ func newPeer(ctx context.Context, ice []webrtc.ICEServer, forceRelay bool, emit 
 	if err != nil {
 		return nil, err
 	}
-	track, err := webrtc.NewTrackLocalStaticSample(webrtc.RTPCodecCapability{MimeType: webrtc.MimeTypeH264}, "screen", "aerodesk")
-	if err != nil {
-		_ = pc.Close()
-		return nil, err
-	}
-	sender, err := pc.AddTrack(track)
-	if err != nil {
-		_ = pc.Close()
-		return nil, err
-	}
 	peerCtx, cancel := context.WithCancel(ctx)
-	p := &peer{pc: pc, track: track, ctx: peerCtx, cancel: cancel, queue: newFrameQueue(), frameCorrelation: frameCorrelation, emit: emit, onFailure: onFailure, target: 6_000_000, ceiling: 6_000_000}
+	p := &peer{pc: pc, ctx: peerCtx, cancel: cancel, queues: make([]*frameQueue, screenCount),
+		frameCorrelation: frameCorrelation, emit: emit, onFailure: onFailure, target: 6_000_000, ceiling: 6_000_000}
+	for screen := range screenCount {
+		p.queues[screen] = newFrameQueue()
+		track, trackErr := webrtc.NewTrackLocalStaticSample(
+			webrtc.RTPCodecCapability{MimeType: webrtc.MimeTypeH264},
+			fmt.Sprintf("screen-%d", screen), fmt.Sprintf("aerodesk-screen-%d", screen),
+		)
+		if trackErr != nil {
+			_ = pc.Close()
+			return nil, trackErr
+		}
+		sender, addErr := pc.AddTrack(track)
+		if addErr != nil {
+			_ = pc.Close()
+			return nil, addErr
+		}
+		p.tracks = append(p.tracks, track)
+		go p.readRTCP(sender)
+		go p.writeFrames(screen)
+	}
+	for _, queue := range p.queues {
+		queue.waitingKey = true
+	}
 	pc.OnConnectionStateChange(p.handleConnectionState)
 	pc.OnDataChannel(func(channel *webrtc.DataChannel) {
 		if channel.Label() != "control" || !channel.Ordered() || channel.MaxRetransmits() != nil || channel.MaxPacketLifeTime() != nil {
@@ -92,6 +111,7 @@ func newPeer(ctx context.Context, ice []webrtc.ICEServer, forceRelay bool, emit 
 		p.mu.Lock()
 		p.control = channel
 		p.mu.Unlock()
+		channel.OnOpen(func() { _ = p.sendCurrentScreens() })
 		limiter := rate.NewLimiter(240, 480)
 		channel.OnMessage(func(message webrtc.DataChannelMessage) {
 			if peerCtx.Err() != nil {
@@ -119,13 +139,13 @@ func newPeer(ctx context.Context, ice []webrtc.ICEServer, forceRelay bool, emit 
 				p.mu.Unlock()
 				emit(map[string]any{"type": "bitrate", "bps": *input.Bitrate})
 			case "frame-presented":
-				entry, matched := p.frameCorrelation.lookup(*input.RTPTimeStamp)
+				entry, matched := p.frameCorrelation.lookup(input.Screen, *input.RTPTimeStamp)
 				ack := map[string]any{
-					"type": "frame-presented-ack", "rtpTimestamp": *input.RTPTimeStamp,
+					"type": "frame-presented-ack", "rtpTimestamp": *input.RTPTimeStamp, "screen": input.Screen,
 					"matched": matched,
 				}
 				presentation := map[string]any{
-					"type": "frame-presented", "rtpTimestamp": *input.RTPTimeStamp,
+					"type": "frame-presented", "rtpTimestamp": *input.RTPTimeStamp, "screen": input.Screen,
 					"matched": matched,
 				}
 				if matched {
@@ -146,8 +166,6 @@ func newPeer(ctx context.Context, ice []webrtc.ICEServer, forceRelay bool, emit 
 		})
 		channel.OnClose(func() { emit(map[string]any{"type": "release"}) })
 	})
-	go p.readRTCP(sender)
-	go p.writeFrames()
 	return p, nil
 }
 
@@ -159,7 +177,9 @@ func (p *peer) handleConnectionState(state webrtc.PeerConnectionState) {
 		p.requestKeyframe()
 	case webrtc.PeerConnectionStateDisconnected:
 		p.connected.Store(false)
-		p.queue.reset()
+		for _, queue := range p.queues {
+			queue.reset()
+		}
 		p.emit(map[string]any{"type": "status", "state": "disconnected", "message": "Viewer disconnected"})
 		p.emit(map[string]any{"type": "release"})
 	case webrtc.PeerConnectionStateFailed:
@@ -181,6 +201,47 @@ func (p *peer) sendClipboard(text string) error {
 		return err
 	}
 	return channel.SendText(string(payload))
+}
+
+func (p *peer) sendScreens(screens []ScreenDescriptor) error {
+	if err := validateScreens(screens); err != nil {
+		return err
+	}
+	filtered := make([]ScreenDescriptor, 0, len(screens))
+	for _, screen := range screens {
+		if screen.Index < len(p.tracks) {
+			filtered = append(filtered, screen)
+		}
+	}
+	p.screensSendMu.Lock()
+	defer p.screensSendMu.Unlock()
+	return p.publishScreensLocked(filtered)
+}
+
+// publishScreensLocked serializes the stored selection and its wire message
+// with the control channel's open-time replay.
+func (p *peer) publishScreensLocked(screens []ScreenDescriptor) error {
+	payload, err := encodeScreens(screens)
+	if err != nil {
+		return err
+	}
+	p.mu.Lock()
+	p.screens = append([]ScreenDescriptor(nil), screens...)
+	channel := p.control
+	p.mu.Unlock()
+	if channel == nil || channel.ReadyState() != webrtc.DataChannelStateOpen {
+		return nil
+	}
+	return channel.SendText(string(payload))
+}
+
+func (p *peer) sendCurrentScreens() error {
+	p.screensSendMu.Lock()
+	defer p.screensSendMu.Unlock()
+	p.mu.Lock()
+	screens := append([]ScreenDescriptor(nil), p.screens...)
+	p.mu.Unlock()
+	return p.publishScreensLocked(screens)
 }
 
 func (p *peer) answer(sdp string) (string, error) {
@@ -223,17 +284,17 @@ func (p *peer) requestKeyframe() {
 }
 
 func (p *peer) enqueue(frame protocol.Frame) {
-	if p.ctx.Err() != nil || !p.connected.Load() {
+	if p.ctx.Err() != nil || !p.connected.Load() || frame.Screen < 0 || frame.Screen >= len(p.queues) {
 		return
 	}
-	if p.queue.push(frame) {
+	if p.queues[frame.Screen].push(frame) {
 		p.requestKeyframe()
 	}
 }
 
-func (p *peer) writeFrames() {
+func (p *peer) writeFrames(screen int) {
 	for {
-		frame, ok := p.queue.pop(p.ctx)
+		frame, ok := p.queues[screen].pop(p.ctx)
 		if !ok {
 			return
 		}
@@ -242,16 +303,16 @@ func (p *peer) writeFrames() {
 			queueWait = 0
 		}
 		writeStarted := time.Now()
-		p.frameCorrelation.begin(frame.ID)
-		writeErr := p.track.WriteSample(media.Sample{Data: frame.Data, Duration: frame.Duration})
-		p.frameCorrelation.end()
+		p.frameCorrelation.begin(screen, frame.ID)
+		writeErr := p.tracks[screen].WriteSample(media.Sample{Data: frame.Data, Duration: frame.Duration})
+		p.frameCorrelation.end(screen)
 		if writeErr != nil {
 			p.emit(map[string]string{"type": "status", "state": "error", "message": "Video send failed"})
 			p.onFailure()
 			return
 		}
 		event := map[string]any{
-			"type": "frame-sent", "frameId": frame.ID, "sentAtUnixNs": time.Now().UnixNano(),
+			"type": "frame-sent", "screen": screen, "frameId": frame.ID, "sentAtUnixNs": time.Now().UnixNano(),
 			"encodeCallbackLatencyNs": frame.EncodeCallbackLatency.Nanoseconds(),
 			"queueWaitNs":             queueWait.Nanoseconds(), "trackWriteCallNs": time.Since(writeStarted).Nanoseconds(),
 		}
