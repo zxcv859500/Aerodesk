@@ -206,6 +206,40 @@ jobs:
       - run: go build -o build/turn-fixture.exe ./scripts/turn-fixture
       - name: Build Windows client and UI checks
         run: dotnet build windows/AeroDesk.WindowsClient.UiChecks/AeroDesk.WindowsClient.UiChecks.csproj --configuration Release
+      - name: Ensure WebView2 Runtime is installed
+        shell: pwsh
+        run: |
+          $runtimeRoots = @()
+          if (${env:ProgramFiles(x86)}) {
+            $runtimeRoots += Join-Path ${env:ProgramFiles(x86)} 'Microsoft\EdgeWebView\Application'
+          }
+          $runtimeRoots += Join-Path $env:ProgramFiles 'Microsoft\EdgeWebView\Application'
+          $runtimeExecutable = $null
+          foreach ($root in $runtimeRoots) {
+            if (Test-Path $root) {
+              $runtimeExecutable = Get-ChildItem -Path $root -Directory -ErrorAction SilentlyContinue |
+                Sort-Object Name -Descending |
+                ForEach-Object { Join-Path $_.FullName 'msedgewebview2.exe' } |
+                Where-Object { Test-Path $_ } |
+                Select-Object -First 1
+              if ($runtimeExecutable) { break }
+            }
+          }
+          if (-not $runtimeExecutable) {
+            $installer = Join-Path $env:RUNNER_TEMP 'MicrosoftEdgeWebView2Setup.exe'
+            Invoke-WebRequest 'https://go.microsoft.com/fwlink/p/?LinkId=2124703' -OutFile $installer
+            $result = Start-Process $installer -ArgumentList '/silent', '/install' -Wait -PassThru
+            if ($result.ExitCode -notin @(0, 3010)) {
+              throw "WebView2 Runtime installer failed with exit code $($result.ExitCode)."
+            }
+            $runtimeExecutable = Get-ChildItem -Path $runtimeRoots -Directory -ErrorAction SilentlyContinue |
+              Sort-Object Name -Descending |
+              ForEach-Object { Join-Path $_.FullName 'msedgewebview2.exe' } |
+              Where-Object { Test-Path $_ } |
+              Select-Object -First 1
+          }
+          if (-not $runtimeExecutable) { throw 'WebView2 Runtime was not found after installation.' }
+          Write-Host "Using WebView2 Runtime: $runtimeExecutable"
       - name: Check Windows UI accessibility, keyboard flow, and clipboard actions
         run: dotnet run --project windows/AeroDesk.WindowsClient.UiChecks/AeroDesk.WindowsClient.UiChecks.csproj --configuration Release --no-build
       - name: Publish Windows client package

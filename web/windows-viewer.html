@@ -23,6 +23,14 @@
       <p id="viewer-status" role="status" aria-live="polite">호스트 승인을 기다리고 있습니다.</p>
       <span id="frame-state" class="sr-only" aria-live="polite"></span>
     </main>
+    <script>
+      window.addEventListener("error", () => {
+        window.chrome?.webview?.postMessage({ type: "error", message: "원격 화면 스크립트를 불러오지 못했습니다." });
+      });
+      window.addEventListener("unhandledrejection", () => {
+        window.chrome?.webview?.postMessage({ type: "error", message: "원격 화면 초기화에 실패했습니다." });
+      });
+    </script>
     <script type="module" src="windows-viewer.js"></script>
   </body>
 </html>

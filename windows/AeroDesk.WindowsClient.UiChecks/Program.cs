@@ -48,7 +48,8 @@ internal static class Program
     {
         await WaitUntilAsync(() => window.Devices.Count == 1, "paired device load");
         await WaitUntilAsync(() => window.Viewer.CoreWebView2 is not null && window.ViewerReady,
-            "WebView2 viewer page and message bridge initialization");
+            "WebView2 viewer page and message bridge initialization", TimeSpan.FromSeconds(30),
+            () => $"CoreWebView2 initialized: {window.Viewer.CoreWebView2 is not null}; status: {window.SessionStatus.Text}");
         window.UpdateLayout();
 
         var root = AutomationElement.FromHandle(new WindowInteropHelper(window).Handle);
@@ -134,15 +135,17 @@ internal static class Program
             new PropertyCondition(AutomationElement.AutomationIdProperty, automationId))
         ?? throw new InvalidOperationException($"UI Automation element '{automationId}' was not found.");
 
-    private static async Task WaitUntilAsync(Func<bool> predicate, string label)
+    private static async Task WaitUntilAsync(Func<bool> predicate, string label, TimeSpan? timeout = null,
+        Func<string>? diagnostic = null)
     {
-        var until = DateTime.UtcNow.AddSeconds(5);
+        var until = DateTime.UtcNow + (timeout ?? TimeSpan.FromSeconds(5));
         while (DateTime.UtcNow < until)
         {
             if (predicate()) return;
             await Task.Delay(25);
         }
-        throw new TimeoutException($"Timed out waiting for {label}.");
+        var details = diagnostic is null ? string.Empty : $" ({diagnostic()})";
+        throw new TimeoutException($"Timed out waiting for {label}.{details}");
     }
 
     private static void Assert(bool condition, string message)

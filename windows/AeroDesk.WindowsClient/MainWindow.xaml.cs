@@ -72,6 +72,11 @@ public partial class MainWindow : Window
 
             await Viewer.EnsureCoreWebView2Async();
             Viewer.DefaultBackgroundColor = System.Drawing.Color.FromArgb(255, 17, 24, 39);
+            Viewer.CoreWebView2.NavigationCompleted += (_, args) =>
+            {
+                if (!args.IsSuccess)
+                    SessionStatus.Text = "원격 화면 페이지를 불러오지 못했습니다. " + args.WebErrorStatus;
+            };
             Viewer.CoreWebView2.WebMessageReceived += Viewer_WebMessageReceived;
             Viewer.CoreWebView2.SetVirtualHostNameToFolderMapping(
                 "aerodesk-client.invalid", webRoot, CoreWebView2HostResourceAccessKind.DenyCors);
