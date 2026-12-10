@@ -221,9 +221,9 @@ bearer는 해당 요청의 Authorization header에만 넣으며, HTTP 오류 응
 검증한 뒤에만 반환합니다.
 
 이 API client는 AD-027의 구현 구성요소이며, 별도 PR 단위로 떼지 않습니다. 통합 feature는 macOS
-SwiftUI 기기 화면과 Windows `aerodesk-client.exe` CLI에서 host 초대, client redeem, 명시적 승인·취소,
-로컬 PC 목록 및 상태 조회를 제공합니다. 이 저장소에 Windows 앱 UI가 없어 Windows 관리 화면은
-CLI로 제공합니다. 두 경로는 각각 Keychain 및 Windows Credential Manager identity를 사용합니다.
+SwiftUI 기기 화면과 Windows `aerodesk-client.exe`에서 host 초대, client redeem, 명시적 승인·취소,
+로컬 PC 목록 및 상태 조회를 제공합니다. 초기 Windows 관리 흐름은 CLI로 구현했고, AD-035가 별도
+WPF 세션 UI를 추가합니다. 두 경로는 각각 Keychain 및 Windows Credential Manager identity를 사용합니다.
 macOS 앱 창이 열려 있는 동안 화면 선택과 무관하게 host presence와 요청 목록을 30초 간격으로
 갱신하며, 서버는 heartbeat가 90초 넘게 없으면 host를 오프라인으로 표시합니다. Windows CLI host 명령은 실행 시
 presence를 한 번 갱신합니다. native session signaling/media는 이 등록·관리 feature와 분리합니다.
@@ -251,10 +251,13 @@ after 45 seconds. One host can have only one pending or approved session record 
 The relay accepts native peers only with a server-signed grant whose audience matches the `host` or
 `viewer` role. Native sessions use isolated `session:<sessionID>` rooms, do not use browser bearer-link
 tokens, and receive TURN credentials that expire no later than the grant. The relay closes the room at
-grant expiry, pair revocation, or session end. Browser `hello` authentication and Origin enforcement
-remain on the existing path. AD-033 includes the macOS host approval screen and virtual keyboard/accessibility
-checks. AD-034 adds the macOS client request, viewer sidecar, H.264 renderer, remote input and explicit
-text transfer. AD-035 remains the Windows native client implementation.
+grant expiry, pair revocation, or session end. Browser `hello` authentication remains on its existing path.
+For the embedded Windows WebView2 only, the relay accepts the exact reserved `https://aerodesk-client.invalid`
+Origin for the `viewer` role; the signed audience-bound session grant remains mandatory, `.invalid` cannot
+resolve as a public website, and every other cross-origin session request is rejected. AD-033 includes the
+macOS host approval screen and virtual keyboard/accessibility checks. AD-034 adds the macOS client request,
+viewer sidecar, H.264 renderer, remote input and explicit text transfer. AD-035 adds the Windows WPF client
+shell and WebView2 viewer over the same signed session API.
 
 ### AD-034 macOS paired-session viewer implementation
 
@@ -302,6 +305,40 @@ PeerConnection connected event, which can arrive before that channel is ready. T
 relay and malformed-pipe errors for the app; explicit parent cancellation and input-pipe EOF are clean exits.
 The frame callback updates main-actor view state directly, preserving the bridge's single-pending-frame
 bound instead of queueing another unbounded set of actor tasks.
+
+### AD-035 Windows paired-session client implementation
+
+The Windows client uses WPF for the paired-PC selector, status, request/cancel/end actions, explicit remote
+input toggle, text send, host-text request, and user-triggered local clipboard copy. It calls the existing Go
+client as a child process with structured JSON commands; Credential Manager identity, host ID/public-key
+comparison, signed directory requests, status/grant validation, and cancellation stay in the Go client.
+If a final request response is lost, the CLI returns the challenge session ID with an unknown outcome so the UI
+polls or cancels that request instead of sending a duplicate.
+
+The embedded WebView2 viewer page is shipped with the app and mapped to the reserved
+`https://aerodesk-client.invalid` virtual origin. The relay has a narrow Origin exception for this exact viewer
+origin; it does not weaken host or arbitrary cross-origin checks. The viewer grant is passed to JavaScript in
+memory and the WebSocket uses the `session` role envelope. The viewer requests H.264, sends
+allowlisted keyboard/pointer/wheel events only after the user enables input, and releases held input when the
+window deactivates. Host text is displayed without changing the Windows clipboard; only the copy button calls
+the Windows clipboard adapter. Both text directions enforce the 8 KiB UTF-8 limit.
+The bounded control envelope is 64 KiB so JSON escaping cannot discard a valid maximum-size clipboard value.
+Transient signaling/data-channel and ICE gathering timeouts, including initial connection failures, retry the same
+approved session with bounded backoff. Closing during the initial request waits for its known/unknown outcome, then cancels the resulting
+session; if cancellation fails, the window stays open so the user can retry.
+The session status uses a WPF automation peer that explicitly exposes the polite live-region value because
+the base TextBlock provider does not publish that UI Automation property. Text changes raise a
+`LiveRegionChanged` event so screen readers are notified when the session state updates.
+Both the app and UI-check runtime explicitly disable WPF's legacy accessibility compatibility switch so
+the runtime provider exposes `LiveSetting` through UI Automation.
+The hosted .NET 10.0.4 `AutomationElement` client schema does not include `LiveSettingProperty`, so the
+Windows check reads the value from the WPF `IRawElementProviderSimple` and separately verifies the
+`LiveRegionChanged` event. This does not verify Narrator announcements.
+
+Local Go/API, JavaScript protocol, synthetic direct/TURN browser decode, Windows-target .NET build, and Windows
+publish checks pass. The Windows UI Automation executable is configured for the Windows runner and is not counted
+as passed until that job runs. Physical Windows input/clipboard behavior and Narrator usage remain separate
+unverified checks; the local evidence is recorded in [docs/validation.md](validation.md#ad-035-windows-paired-session-client-로컬-가상-검증-2026-12-10).
 
 ### AD-030 macOS client identity 저장 단계
 
@@ -381,13 +418,12 @@ PC 선택, 세션 요청, host 승인, 취소·종료는 키보드만으로 탐�
 
 ### Windows 앱
 
-장치 목록과 세션 화면은 WinUI 3 또는 동등한 지원 UI 프레임워크로 구현하고,
-네이티브 WebRTC 렌더러·키보드/포인터 포커스·Windows 클립보드 API를 어댑터로
-둡니다. Windows 클립보드는 macOS의 TCC/Accessibility 권한과 같은 단일 사용자
-권한으로 가정하지 않습니다. Win32와 WinUI 3의 패키징 방식, 포그라운드/백그라운드
-접근 제약, 클립보드 변경 감시·보안 정책을 각각 확인해야 합니다. Windows에서의
-실제 설치·입력·H.264 디코드·RDP 비교는 Windows 장비나 호환 CI/검증 환경에서
-별도로 확인해야 합니다.
+AD-035는 WPF native control surface와 WebView2 H.264/WebRTC surface를 사용합니다. Go CLI가
+Windows Credential Manager identity와 signed session contract를 소유합니다. WebView2는 앱 안의
+지역 파일을 예약된 `.invalid` virtual origin에 map하고, relay의 단일 viewer Origin 예외를 사용합니다.
+보유 token을 주소·저장소에 노출하지 않습니다. Windows 클립보드 읽기·쓰기는 WPF UI가 명시적으로
+관리합니다. Windows UI Automation 검사와 합성 WebRTC 검사는 CI에서 실행하며, 실제 Windows 입력·
+클립보드 동작과 Narrator 사용감은 별도 확인입니다.
 
 ### macOS 앱
 

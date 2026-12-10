@@ -27,6 +27,7 @@ import (
 )
 
 const maxMessageSize = 128 << 10
+const embeddedViewerOrigin = "https://aerodesk-client.invalid"
 
 // Config configures a relay. Put the HTTP handler behind a trusted HTTPS
 // reverse proxy. Forwarded client-IP headers are deliberately not trusted.
@@ -199,12 +200,18 @@ func sameOrigin(r *http.Request) bool {
 	return u.Scheme == "http" && r.TLS == nil && (strings.EqualFold(u.Hostname(), "localhost") || (ip != nil && ip.IsLoopback()))
 }
 
+func websocketOriginAllowed(r *http.Request) bool {
+	// This is only the WebView2 app's reserved local origin. The websocket
+	// handshake still requires a valid role-specific credential after upgrade.
+	return sameOrigin(r) || r.Header.Get("Origin") == embeddedViewerOrigin
+}
+
 func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path != "/ws" {
 		http.NotFound(w, r)
 		return
 	}
-	if r.Method != http.MethodGet || !sameOrigin(r) {
+	if r.Method != http.MethodGet || !websocketOriginAllowed(r) {
 		http.Error(w, "request rejected", http.StatusForbidden)
 		return
 	}
@@ -212,7 +219,7 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "relay unavailable", http.StatusTooManyRequests)
 		return
 	}
-	u := websocket.Upgrader{CheckOrigin: sameOrigin, HandshakeTimeout: s.config.AuthTimeout}
+	u := websocket.Upgrader{CheckOrigin: websocketOriginAllowed, HandshakeTimeout: s.config.AuthTimeout}
 	conn, err := u.Upgrade(w, r, nil)
 	if err != nil {
 		s.mu.Lock()
@@ -244,7 +251,12 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if hello.Type == "session" {
-		if r.Header.Get("Origin") != "" && !sameOrigin(r) || len(s.config.SessionPublicKey) != ed25519.PublicKeySize || s.config.SessionActive == nil {
+		origin := r.Header.Get("Origin")
+		// WebView2 serves its bundled viewer from this reserved virtual origin.
+		// Only viewer sessions may use it; browser pages cannot resolve .invalid,
+		// and the signed session grant remains mandatory.
+		allowedEmbeddedViewer := hello.Role == "viewer" && origin == embeddedViewerOrigin
+		if (origin != "" && !sameOrigin(r) && !allowedEmbeddedViewer) || len(s.config.SessionPublicKey) != ed25519.PublicKeySize || s.config.SessionActive == nil {
 			p.reject("authentication failed")
 			return
 		}
@@ -263,7 +275,9 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	} else {
-		if hello.Type != "hello" || !isHex(hello.Room, 32) || !isHex(hello.Token, 64) ||
+		// The reserved WebView2 origin is exclusively for signed native sessions;
+		// do not let it enter the legacy bearer-link protocol.
+		if r.Header.Get("Origin") == embeddedViewerOrigin || hello.Type != "hello" || !isHex(hello.Room, 32) || !isHex(hello.Token, 64) ||
 			(hello.Role == "viewer" && r.Header.Get("Origin") == "") {
 			p.reject("authentication failed")
 			return
@@ -525,7 +539,7 @@ func (s *Server) forward(p *peer, m message) bool {
 	}
 	switch {
 	case p.role == "viewer" && m.Type == "offer":
-		if r.offered || len(m.SDP) == 0 || len(m.SDP) > 96<<10 {
+		if r.host == nil || r.offered || len(m.SDP) == 0 || len(m.SDP) > 96<<10 {
 			return false
 		}
 		r.offered = true
@@ -572,7 +586,9 @@ func (s *Server) remove(p *peer) {
 	} else if r.viewer == p {
 		r.viewer = nil
 		r.offered, r.answered = false, false
-		r.host.send(message{Type: "peer-left", Session: r.session})
+		if r.host != nil {
+			r.host.send(message{Type: "peer-left", Session: r.session})
+		}
 		r.session = ""
 	}
 }

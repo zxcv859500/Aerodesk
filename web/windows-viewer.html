@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
+    <title>AeroDesk remote screen</title>
+    <style>
+      :root { font: 16px/1.45 "Segoe UI", sans-serif; color: #f9fafb; background: #111827; }
+      * { box-sizing: border-box; }
+      html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; }
+      main { display: grid; width: 100%; height: 100%; place-items: center; position: relative; }
+      video { width: 100%; height: 100%; object-fit: contain; outline: none; background: #111827; }
+      p { position: absolute; inset: auto 12px 12px; margin: 0; padding: 6px 10px; border-radius: 5px;
+          background: rgb(17 24 39 / 80%); color: #e5e7eb; text-align: center; pointer-events: none; }
+      .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden;
+                 clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <video id="remote-screen" aria-label="원격 화면" tabindex="0" playsinline autoplay hidden></video>
+      <p id="viewer-status" role="status" aria-live="polite">호스트 승인을 기다리고 있습니다.</p>
+      <span id="frame-state" class="sr-only" aria-live="polite"></span>
+    </main>
+    <script>
+      window.addEventListener("error", () => {
+        window.chrome?.webview?.postMessage({ type: "error", message: "원격 화면 스크립트를 불러오지 못했습니다." });
+      }, true);
+      window.addEventListener("unhandledrejection", () => {
+        window.chrome?.webview?.postMessage({ type: "error", message: "원격 화면 초기화에 실패했습니다." });
+      });
+    </script>
+    <script type="module" src="windows-viewer.js"></script>
+  </body>
+</html>

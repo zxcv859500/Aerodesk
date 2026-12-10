@@ -1,12 +1,48 @@
 # 검증 계획
 
 이 문서는 확인 방법과 미검증 범위를 구분합니다. 소스가 빌드되거나 합성 영상이
-브라우저에 표시된 사실은 실제 Mac 데스크톱의 전체 동작을 검증한 결과가 아닙니다.
+브라우저에 표시된 사실은 실제 OS 데스크톱의 전체 동작을 검증한 결과가 아닙니다.
 CI 실행 결과와 실기기 기록은 커밋, OS, 하드웨어, 브라우저 버전과 함께 남깁니다.
 GitHub Actions 저장공간을 사용할 수 없는 경우에는 저장소의
 [`azure-pipelines.yml`](../azure-pipelines.yml)을 Azure Pipelines에 연결합니다.
 
 ## 실행한 검증
+
+### AD-035 Windows paired-session client 가상 검증 (2026-12-10)
+
+Cloud Linux에서 Docker Go 1.27.4 runner로 `go vet ./...`와 `go test -race ./...`가
+통과했습니다. relay Origin 회귀 시험은 예약된 `.invalid` Origin을 viewer 세션에만 허용하고,
+임의 Origin의 업그레이드 거부, 같은 Origin의 host 역할 거부, legacy bearer-link 양쪽 역할의 거부를
+확인합니다. 추가 relay 회귀 시험은 host보다 먼저 접속한 native viewer가 offer를 보내도 서버가
+panic하지 않고 연결을 닫으며, host 접속 후 viewer가 재접속하면 offer 전달이 가능함을 확인합니다.
+CLI/API 시험은 JSON 기기 목록과
+디렉터리 URL, 승인된 pair의 session request/status/cancel, viewer grant의 메모리 반환, 호스트 identity 변경
+차단, final response 유실 뒤 같은 session ID 조회·취소를 확인합니다. `npm --prefix web test` 21개와
+`node --check web/app.js` 및 `node --check web/windows-viewer.js`도 통과했습니다. 입력 계약은 JSON escape 뒤
+16 KiB를 넘는 최대 8 KiB clipboard text를 Go·Swift·브라우저 경로에서 허용하도록 control envelope을
+64 KiB로 제한합니다. Windows viewer 단위 검사는 escaped clipboard payload, backpressure 시 무한 재진입 방지,
+초기 연결 실패, ICE gathering timeout, 연결 후 장애에서 승인된 session ID를 유지하는 bounded reconnect를 확인합니다. Playwright 합성 H.264 direct 경로는 1280×720
+100프레임, forced-TURN 경로는 97프레임을 디코드했고, 키보드·포인터·휠, 보기 전용 기본값, 8 KiB 텍스트,
+release, 초기 연결 재시도, established reconnect 및 TURN 자격 증명 갱신 검사를 통과했습니다.
+
+Linux .NET SDK 10.0.405에서 `dotnet build windows/AeroDesk.WindowsClient.UiChecks/AeroDesk.WindowsClient.UiChecks.csproj
+--configuration Release -p:EnableWindowsTargeting=true`가 warning/error 없이 Windows 타깃 WPF 앱과 UI 검사 코드를 빌드했습니다.
+Go client를 `GOOS=windows GOARCH=amd64`로 빌드한 뒤 `dotnet publish windows/AeroDesk.WindowsClient/AeroDesk.WindowsClient.csproj
+--configuration Release --runtime win-x64 --self-contained false`로 Windows 앱 publish를 만들었습니다.
+publish 디렉터리에서 `aerodesk-client.exe`, `web/windows-viewer.js`와 입력·protocol 자산을 확인했습니다.
+
+GitHub Actions run [48497054239](https://github.com/zxcv859500/Aerodesk/actions/runs/48497054239), head
+`5fb9ccd077ecc3cb21f1874d662d189014a2680a`에서 Linux·Windows·macOS job이 모두 성공했습니다. Windows runner는
+WPF 앱을 빌드하고 WebView2 Runtime을 초기화한 뒤 UI Automation 검사를 통과했습니다. 이름·역할·polite live-region,
+큰 글자 배치, 키보드만으로 PC 선택→새로 고침→요청·취소, 명시적 clipboard adapter 복사, pending request 중 창 닫기,
+취소 실패 중 창 유지와 재시도를 검사했습니다. UI 검사는 fake client와 fake clipboard adapter를 사용합니다.
+Windows package publish, Go race suite, 합성 H.264 direct와 TURN E2E도 통과했습니다. Linux와 macOS job도
+Go 검사·web 21개와 합성 direct/TURN E2E를 통과했고, macOS는 Swift native identity 테스트와 Apple Silicon 앱 빌드를
+통과했습니다. 세 플랫폼 hosted 결과와 별도로 Cloud Linux의 `go test -race ./internal/relay`도 통과했습니다.
+
+이는 가상 runner의 앱·계약 검증입니다. 실제 Windows 사용자 입력 주입, 시스템 clipboard, Narrator 사용감, 실제 host/client
+pairing 및 외부망 연결은 확인하지 않았습니다. Linux에서 WPF UI Automation과 WebView2 Runtime은 실행하지 않았고,
+가상 결과를 실기기 확인으로 취급하지 않습니다.
 
 ### AD-034 macOS paired-session viewer 후속 가상 검증 (2026-12-08)
 

@@ -1,5 +1,7 @@
 import Foundation
 
+private let maxControlMessageBytes = 64 * 1024
+
 /// Owns the native viewer sidecar. Session grants stay in process memory and
 /// are never written to the app's logs or diagnostic events.
 final class ViewerEngineBridge {
@@ -51,7 +53,7 @@ final class ViewerEngineBridge {
     }
 
     func sendControl(_ command: [String: Any]) {
-        guard let data = try? JSONSerialization.data(withJSONObject: command), data.count <= 16 * 1024 else { return }
+        guard let data = try? JSONSerialization.data(withJSONObject: command), data.count <= maxControlMessageBytes else { return }
         var packet = Data()
         packet.appendBigEndian(UInt32(data.count + 1))
         packet.append(2)

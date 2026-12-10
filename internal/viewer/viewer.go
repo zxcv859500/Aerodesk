@@ -349,7 +349,7 @@ func (e *Engine) newPeer(ctx context.Context, ice []webrtc.ICEServer) (*webrtc.P
 	e.mu.Unlock()
 	channel.OnOpen(func() { e.status("connected", "Connected to host") })
 	channel.OnMessage(func(message webrtc.DataChannelMessage) {
-		if !message.IsString || len(message.Data) > 16*1024 {
+		if !message.IsString || len(message.Data) > protocol.MaxControlMessageBytes {
 			return
 		}
 		_ = e.emit(4, message.Data)

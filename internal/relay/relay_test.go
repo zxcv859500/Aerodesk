@@ -532,6 +532,96 @@ func TestNativeSessionViewerCanWaitForHostBeforeOffering(t *testing.T) {
 	}
 }
 
+func TestNativeSessionOriginAllowsOnlyReservedEmbeddedViewerOrigin(t *testing.T) {
+	serverPublic, serverPrivate, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	claims := sessionauth.Claims{
+		Version: 1, SessionID: strings.Repeat("9", 32), ClientID: strings.Repeat("8", 64),
+		HostID: strings.Repeat("7", 64), PairID: strings.Repeat("6", 32),
+		ClientNonce: strings.Repeat("5", 64), ServerNonce: strings.Repeat("4", 64), HostNonce: strings.Repeat("3", 64),
+		Approval: "approved", IssuedAt: time.Now().Unix(), ExpiresAt: time.Now().Add(time.Minute).Unix(),
+	}
+	viewerClaims := claims
+	viewerClaims.Audience = "viewer"
+	viewerToken, err := sessionauth.Sign(serverPrivate, viewerClaims)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hostClaims := claims
+	hostClaims.Audience = "host"
+	hostToken, err := sessionauth.Sign(serverPrivate, hostClaims)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := setup(t, func(c *Config) {
+		c.SessionPublicKey = serverPublic
+		c.SessionActive = func(string) bool { return true }
+	})
+
+	dialWithOrigin := func(origin string) (*websocket.Conn, *http.Response, error) {
+		header := http.Header{"Origin": []string{origin}}
+		connection, response, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(h.http.URL, "http")+"/ws", header)
+		if err != nil {
+			return nil, response, err
+		}
+		t.Cleanup(func() { _ = connection.Close() })
+		return connection, nil, nil
+	}
+	viewer, _, err := dialWithOrigin(embeddedViewerOrigin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	send(t, viewer, message{Type: "session", Role: "viewer", Room: viewerClaims.SessionID, Authorization: viewerToken})
+	read(t, viewer, "ready")
+
+	for _, test := range []struct {
+		name   string
+		role   string
+		token  string
+		origin string
+	}{
+		{name: "other viewer origin", role: "viewer", token: viewerToken, origin: "https://attacker.example"},
+		{name: "reserved origin is viewer-only", role: "host", token: hostToken, origin: embeddedViewerOrigin},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			connection, response, err := dialWithOrigin(test.origin)
+			if test.name == "other viewer origin" {
+				if err == nil || response == nil || response.StatusCode != http.StatusForbidden {
+					t.Fatalf("unexpected cross-origin WebSocket upgrade result: response=%v, error=%v", response, err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("reserved viewer origin did not upgrade: %v", err)
+			}
+			send(t, connection, message{Type: "session", Role: test.role, Room: claims.SessionID, Authorization: test.token})
+			if failure := read(t, connection, "error"); failure.Message != "authentication failed" || len(failure.ICEServers) != 0 {
+				t.Fatalf("session origin exception disclosed relay information: %+v", failure)
+			}
+			closed(t, connection)
+		})
+	}
+
+	for _, role := range []string{"host", "viewer"} {
+		t.Run("reserved origin rejects legacy "+role, func(t *testing.T) {
+			connection, _, err := dialWithOrigin(embeddedViewerOrigin)
+			if err != nil {
+				t.Fatal(err)
+			}
+			send(t, connection, message{
+				Type: "hello", Role: role, Room: strings.Repeat("a", 32),
+				Token: strings.Repeat("b", 64), HostKey: "not-used",
+			})
+			if failure := read(t, connection, "error"); failure.Message != "authentication failed" {
+				t.Fatalf("legacy protocol reached reserved origin: %+v", failure)
+			}
+			closed(t, connection)
+		})
+	}
+}
+
 func TestNativeSessionAuthorizationExpiryClosesIdleRelayPeer(t *testing.T) {
 	serverPublic, serverPrivate, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
@@ -566,6 +656,89 @@ func TestNativeSessionAuthorizationExpiryClosesIdleRelayPeer(t *testing.T) {
 	h.server.mu.Unlock()
 	if roomStillActive {
 		t.Fatal("expired native session remained in the relay room map")
+	}
+}
+
+func TestRemoveNativeViewerBeforeHostKeepsSessionRoomAvailable(t *testing.T) {
+	server, err := New(Config{HostKey: testKey})
+	if err != nil {
+		t.Fatal(err)
+	}
+	roomID := "session:" + strings.Repeat("a", 32)
+	sessionRoom := &room{nativeSession: true}
+	viewer := &peer{
+		server: server,
+		roomID: roomID,
+		queue:  make(chan message, 16),
+		done:   make(chan struct{}),
+	}
+	sessionRoom.viewer = viewer
+	server.rooms[roomID] = sessionRoom
+	server.peers[viewer] = struct{}{}
+
+	server.remove(viewer)
+
+	if sessionRoom.viewer != nil {
+		t.Fatal("disconnected viewer remained in the native session room")
+	}
+	if server.rooms[roomID] != sessionRoom {
+		t.Fatal("native session room was removed before its host could connect")
+	}
+}
+
+func TestNativeViewerOfferBeforeHostClosesAndCanReconnect(t *testing.T) {
+	serverPublic, serverPrivate, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	claims := sessionauth.Claims{
+		Version: 1, SessionID: strings.Repeat("a", 32), ClientID: strings.Repeat("b", 64),
+		HostID: strings.Repeat("c", 64), PairID: strings.Repeat("d", 32),
+		ClientNonce: strings.Repeat("e", 64), ServerNonce: strings.Repeat("f", 64), HostNonce: strings.Repeat("1", 64),
+		Approval: "approved", IssuedAt: time.Now().Unix(), ExpiresAt: time.Now().Add(time.Minute).Unix(),
+	}
+	claims.Audience = "viewer"
+	viewerToken, err := sessionauth.Sign(serverPrivate, claims)
+	if err != nil {
+		t.Fatal(err)
+	}
+	claims.Audience = "host"
+	hostToken, err := sessionauth.Sign(serverPrivate, claims)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := setup(t, func(c *Config) {
+		c.SessionPublicKey = serverPublic
+		c.SessionActive = func(string) bool { return true }
+	})
+	connect := func(role, token string) *websocket.Conn {
+		conn := h.dial(t, false)
+		send(t, conn, message{Type: "session", Role: role, Room: claims.SessionID, Authorization: token})
+		read(t, conn, "ready")
+		return conn
+	}
+
+	viewer := connect("viewer", viewerToken)
+	send(t, viewer, message{Type: "offer", SDP: "offer-before-host"})
+	closed(t, viewer)
+	eventually(t, func() bool {
+		h.server.mu.Lock()
+		defer h.server.mu.Unlock()
+		current := h.server.rooms["session:"+claims.SessionID]
+		return current != nil && current.viewer == nil
+	})
+
+	host := connect("host", hostToken)
+	viewer = connect("viewer", viewerToken)
+	if read(t, host, "peer-joined").Session == "" {
+		t.Fatal("host joined session without a signaling session ID")
+	}
+	if read(t, viewer, "peer-joined").Session == "" {
+		t.Fatal("viewer rejoined session without a signaling session ID")
+	}
+	send(t, viewer, message{Type: "offer", SDP: "offer-after-host"})
+	if offer := read(t, host, "offer"); offer.SDP != "offer-after-host" {
+		t.Fatalf("expected reconnected viewer offer to reach host, got %q", offer.SDP)
 	}
 }
 

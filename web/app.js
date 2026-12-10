@@ -1,5 +1,6 @@
 import {
   calculateMetrics,
+  isControlMessageWithinLimit,
   isSupportedKeyCode,
   keyReleaseEvent,
   mapPointer,
@@ -492,7 +493,7 @@ async function startPeer(context, iceServers) {
     if (
       !context.active ||
       typeof event.data !== "string" ||
-      event.data.length > 16384
+      !isControlMessageWithinLimit(event.data)
     )
       return;
     try {

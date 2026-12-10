@@ -12,6 +12,7 @@ import (
 const MinBitrate = 500_000
 const MaxBitrate = 20_000_000
 const MaxClipboardText = 8 * 1024
+const MaxControlMessageBytes = 64 * 1024
 const MinResizeWidth = 320
 const MinResizeHeight = 180
 const MaxResizeWidth = 3840
@@ -45,7 +46,7 @@ func inRange(v *float64, min, max float64) bool {
 func ParseInput(data []byte) (Input, error) {
 	var in Input
 	bad := errors.New("invalid control event")
-	if len(data) == 0 || len(data) > 16*1024 {
+	if len(data) == 0 || len(data) > MaxControlMessageBytes {
 		return in, bad
 	}
 	decoder := json.NewDecoder(bytes.NewReader(data))

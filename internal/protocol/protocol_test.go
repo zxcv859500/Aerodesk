@@ -3,7 +3,9 @@ package protocol
 import (
 	"bytes"
 	"encoding/binary"
+	"encoding/json"
 	"io"
+	"strings"
 	"testing"
 )
 
@@ -95,6 +97,21 @@ func TestControlInputValidation(t *testing.T) {
 		if _, err := ParseInput([]byte(s)); err == nil {
 			t.Errorf("accepted %s", s)
 		}
+	}
+}
+
+func TestControlInputAllowsMaxClipboardTextAfterJSONEscaping(t *testing.T) {
+	text := strings.Repeat("\"", MaxClipboardText)
+	payload, err := json.Marshal(Input{Type: "clipboard-set", Text: text})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(payload) <= 16*1024 || len(payload) > MaxControlMessageBytes {
+		t.Fatalf("escaped max clipboard text has unexpected payload size %d", len(payload))
+	}
+	parsed, err := ParseInput(payload)
+	if err != nil || parsed.Text != text {
+		t.Fatalf("max clipboard text rejected after JSON escaping: err=%v, text length=%d", err, len(parsed.Text))
 	}
 }
 

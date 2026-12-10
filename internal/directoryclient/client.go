@@ -222,6 +222,17 @@ type Session struct {
 	Authorization string
 }
 
+// SessionRequestOutcomeUnknownError means the request reached the directory
+// boundary but its final response could not be trusted. The challenge ID is
+// safe to query or cancel; callers must not immediately submit a second request.
+type SessionRequestOutcomeUnknownError struct {
+	Session Session
+}
+
+func (e *SessionRequestOutcomeUnknownError) Error() string {
+	return "session request outcome is unknown; query or cancel the returned session before retrying"
+}
+
 // BootstrapHost registers this identity using the one-time shared host key.
 // The host key is sent only in this request's Authorization header.
 func (c *Client) BootstrapHost(ctx context.Context, hostKey string) (string, error) {
@@ -523,6 +534,12 @@ func (c *Client) Heartbeat(ctx context.Context) (Presence, error) {
 // RequestSession creates a server-issued challenge, signs its session ID and
 // both client/server nonces, then places the paired session in the host queue.
 func (c *Client) RequestSession(ctx context.Context, pairID string) (Session, error) {
+	return c.RequestSessionForHost(ctx, pairID, "", nil)
+}
+
+// RequestSessionForHost also requires the current directory pairing to match
+// the locally saved host identity before it creates a session challenge.
+func (c *Client) RequestSessionForHost(ctx context.Context, pairID, expectedHostID string, expectedHostPublicKey []byte) (Session, error) {
 	if !validHexID(pairID, 16) {
 		return Session{}, ErrInvalidArgument
 	}
@@ -531,6 +548,9 @@ func (c *Client) RequestSession(ctx context.Context, pairID string) (Session, er
 		return Session{}, err
 	}
 	if status.State != "approved" || status.HostID == "" {
+		return Session{}, ErrInvalidArgument
+	}
+	if expectedHostID != "" && (status.HostID != expectedHostID || !ed25519.PublicKey(expectedHostPublicKey).Equal(ed25519.PublicKey(status.HostPublicKey))) {
 		return Session{}, ErrInvalidArgument
 	}
 	clientNonce, err := newNonce()
@@ -601,11 +621,15 @@ func (c *Client) RequestSession(ctx context.Context, pairID string) (Session, er
 		State     string `json:"state"`
 		ExpiresAt int64  `json:"expiresAt"`
 	}
+	uncertain := Session{
+		SessionID: challenge.SessionID, PairID: pairID, ClientID: c.deviceID,
+		HostID: status.HostID, State: "unknown", ExpiresAt: expiresAt,
+	}
 	if err := c.post(ctx, "/v1/sessions/request", "", request, &response); err != nil {
-		return Session{}, err
+		return uncertain, &SessionRequestOutcomeUnknownError{Session: uncertain}
 	}
 	if response.SessionID != challenge.SessionID || response.PairID != pairID || response.State != "pending" || response.ExpiresAt != challenge.ExpiresAt {
-		return Session{}, ErrInvalidResponse
+		return uncertain, &SessionRequestOutcomeUnknownError{Session: uncertain}
 	}
 	return Session{
 		SessionID: response.SessionID, PairID: pairID, ClientID: c.deviceID,
