@@ -659,6 +659,33 @@ func TestNativeSessionAuthorizationExpiryClosesIdleRelayPeer(t *testing.T) {
 	}
 }
 
+func TestRemoveNativeViewerBeforeHostKeepsSessionRoomAvailable(t *testing.T) {
+	server, err := New(Config{HostKey: testKey})
+	if err != nil {
+		t.Fatal(err)
+	}
+	roomID := "session:" + strings.Repeat("a", 32)
+	sessionRoom := &room{nativeSession: true}
+	viewer := &peer{
+		server: server,
+		roomID: roomID,
+		queue:  make(chan message, 16),
+		done:   make(chan struct{}),
+	}
+	sessionRoom.viewer = viewer
+	server.rooms[roomID] = sessionRoom
+	server.peers[viewer] = struct{}{}
+
+	server.remove(viewer)
+
+	if sessionRoom.viewer != nil {
+		t.Fatal("disconnected viewer remained in the native session room")
+	}
+	if server.rooms[roomID] != sessionRoom {
+		t.Fatal("native session room was removed before its host could connect")
+	}
+}
+
 func runNativeSessionWebRTC(t *testing.T, forceTURN bool) {
 	serverPublic, serverPrivate, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {

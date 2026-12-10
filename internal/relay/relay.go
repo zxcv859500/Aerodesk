@@ -586,7 +586,9 @@ func (s *Server) remove(p *peer) {
 	} else if r.viewer == p {
 		r.viewer = nil
 		r.offered, r.answered = false, false
-		r.host.send(message{Type: "peer-left", Session: r.session})
+		if r.host != nil {
+			r.host.send(message{Type: "peer-left", Session: r.session})
+		}
 		r.session = ""
 	}
 }
