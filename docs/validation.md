@@ -1274,10 +1274,13 @@ ad-hoc code signature, arm64 executable/helper와 notices를 검사합니다. �
 호스팅 macOS runner가 headless Intel이므로 arm64 SwiftUI 앱의 GUI 실행은 검사하지 않습니다.
 
 Windows CI는 self-contained win-x64 publish 산출물로 Inno Setup 설치 파일을 만들고, 임시 사용자 계정의
-AppData와 Windows Credential Manager identity 값을 준비합니다. 설치 전 WebView2 Runtime 존재 여부를
-기록하고, 무인 설치 후 Runtime 사용 가능 여부, 앱·helper·모든 WebView 자산과 notices, 실제 WebView2 페이지
-초기화 완료를 검사합니다. 같은 설치 파일을 재실행해 update 시 기존 Runtime bootstrapper를 건너뛰는 로그와
-pairing 파일·identity 보존을 확인하고, 제거 후 실행 파일만 없어지는지 검사합니다.
+AppData와 Windows Credential Manager identity 값을 준비합니다. hosted image에 기본 설치된 WebView2 Runtime의
+공식 EdgeUpdate Client 등록 키를 제거해 Microsoft가 문서화한 미설치 상태를 만든 뒤 무인 설치를 실행합니다.
+bootstrapper가 Runtime을 다시 등록하는지, 재시작 필요 코드 `3010`이 Inno Setup 재시작 상태로 전달되는지,
+앱·helper·모든 WebView 자산과 notices가 있는지, 실제 WebView2
+페이지 초기화가 완료되는지 검사합니다. 같은 설치 파일을 재실행해 update 시 기존 Runtime bootstrapper를
+건너뛰는 로그와 pairing 파일·identity 보존을 확인하고, 제거 후 실행 파일만 없어지는지 검사합니다.
+Microsoft는 64-bit Windows의 machine/current-user Runtime 탐지 경로를 [배포 문서](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/distribution#detect-if-a-webview2-runtime-is-already-installed)에 정의합니다.
 
 이 두 OS별 lifecycle 검증은 해당 AD-038 PR의 GitHub Actions에서 확인해야 합니다. manual workflow run은
 1일짜리 OS 설치 파일 artifact를 제공합니다. 현재 패키지는 서명되지 않은 미리보기용이므로

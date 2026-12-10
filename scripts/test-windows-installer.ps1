@@ -2,7 +2,8 @@ param(
     [Parameter(Mandatory = $true)]
     [string]$InstallerPath,
     [Parameter(Mandatory = $true)]
-    [string]$IdentityProbePath
+    [string]$IdentityProbePath,
+    [switch]$SimulateMissingWebView2Runtime
 )
 
 $ErrorActionPreference = 'Stop'
@@ -17,7 +18,7 @@ function Invoke-Setup {
     param([string]$Path, [string]$LogPath)
     $arguments = "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP- /DIR=`"$installDirectory`" /LOG=`"$LogPath`""
     $process = Start-Process -FilePath $Path -ArgumentList $arguments -Wait -PassThru
-    if ($process.ExitCode -ne 0) {
+    if ($process.ExitCode -notin @(0, 3010)) {
         throw "AeroDesk setup failed with exit code $($process.ExitCode)."
     }
 }
@@ -67,6 +68,23 @@ $smokeDirectory = Split-Path -Parent $pairedDirectory
 $installLog = Join-Path $smokeDirectory 'first-install.log'
 $updateLog = Join-Path $smokeDirectory 'update.log'
 $runtimeBefore = Get-WebView2RuntimeVersion
+if ($SimulateMissingWebView2Runtime) {
+    # GitHub's Windows image preinstalls WebView2. Remove its documented
+    # EdgeUpdate registration so setup takes the missing-runtime branch.
+    foreach ($registryKey in @(
+        'HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}',
+        'HKCU:\Software\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}'
+    )) {
+        if (Test-Path -LiteralPath $registryKey) {
+            Remove-Item -LiteralPath $registryKey -Recurse -Force
+        }
+    }
+    $runtimeBefore = Get-WebView2RuntimeVersion
+    if ($runtimeBefore) {
+        throw 'Could not clear the WebView2 Runtime registration for the cold-install smoke test.'
+    }
+    Write-Host 'Cleared the documented EdgeUpdate Runtime registration so setup must run the bootstrapper.'
+}
 if ($runtimeBefore) {
     Write-Host "WebView2 Runtime is already installed before setup: $runtimeBefore"
 } else {

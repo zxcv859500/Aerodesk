@@ -73,6 +73,11 @@ begin
   ExtractTemporaryFile('MicrosoftEdgeWebView2Setup.exe');
   if not Exec(ExpandConstant('{tmp}\MicrosoftEdgeWebView2Setup.exe'), '/silent /install', '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
     Result := 'Could not start the Microsoft Edge WebView2 Runtime installer.'
-  else if (ResultCode <> 0) and (ResultCode <> 3010) then
+  else if ResultCode = 3010 then
+  begin
+    NeedsRestart := True;
+    Log('WebView2 Runtime installation requires a system restart.');
+  end
+  else if ResultCode <> 0 then
     Result := Format('The Microsoft Edge WebView2 Runtime installer failed with exit code %d.', [ResultCode]);
 end;
