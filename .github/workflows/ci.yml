@@ -181,6 +181,9 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
       - uses: actions/setup-go@v5
         with:
           go-version: '1.27.x'
@@ -201,6 +204,12 @@ jobs:
       - run: go build -o build/aerodesk-engine.exe ./cmd/aerodesk-engine
       - run: go build -o build/aerodesk-client.exe ./cmd/aerodesk-client
       - run: go build -o build/turn-fixture.exe ./scripts/turn-fixture
+      - name: Build Windows client and UI checks
+        run: dotnet build windows/AeroDesk.WindowsClient.UiChecks/AeroDesk.WindowsClient.UiChecks.csproj --configuration Release
+      - name: Check Windows UI accessibility, keyboard flow, and clipboard actions
+        run: dotnet run --project windows/AeroDesk.WindowsClient.UiChecks/AeroDesk.WindowsClient.UiChecks.csproj --configuration Release --no-build
+      - name: Publish Windows client package
+        run: dotnet publish windows/AeroDesk.WindowsClient/AeroDesk.WindowsClient.csproj --configuration Release --runtime win-x64 --self-contained false
       - name: Synthetic H.264 and input through direct WebRTC
         run: npm run test:e2e
       - name: Synthetic H.264 and input through TURN

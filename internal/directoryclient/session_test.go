@@ -45,6 +45,15 @@ func TestPairedSessionRequiresPerSessionApprovalAndRevokes(t *testing.T) {
 	if _, err := wrongHost.PendingSessions(ctx); !isHTTPStatus(err, http.StatusUnauthorized) {
 		t.Fatalf("different host key listed pending sessions: %v", err)
 	}
+	if _, err := client.RequestSessionForHost(ctx, pairing.PairID, strings.Repeat("0", 64), hostSigner.PublicKey()); !errors.Is(err, ErrInvalidArgument) {
+		t.Fatalf("request with a changed saved host ID = %v, want invalid argument", err)
+	}
+	if _, err := client.RequestSessionForHost(ctx, pairing.PairID, hostSigner.DeviceID(), newTestSigner(t).PublicKey()); !errors.Is(err, ErrInvalidArgument) {
+		t.Fatalf("request with a changed saved host key = %v, want invalid argument", err)
+	}
+	if pending, err := host.PendingSessions(ctx); err != nil || len(pending) != 0 {
+		t.Fatalf("changed pairing identity created a host challenge: %+v, %v", pending, err)
+	}
 	clientPublic, err := host.SessionPublicKey(ctx)
 	if err != nil || len(clientPublic) != 32 {
 		t.Fatalf("session signing public key = %x, %v", clientPublic, err)
@@ -229,6 +238,61 @@ func TestPairedSessionRequiresPerSessionApprovalAndRevokes(t *testing.T) {
 	if err != nil || revoked.State != "revoked" || revoked.Authorization != "" {
 		t.Fatalf("revoked SessionStatus() = %+v, %v", revoked, err)
 	}
+}
+
+func TestRequestSessionReturnsChallengeIDWhenFinalResponseIsLost(t *testing.T) {
+	_, server := testDirectory(t)
+	defer server.Close()
+	ctx := context.Background()
+	hostSigner, clientSigner := newTestSigner(t), newTestSigner(t)
+	host := newTestClient(t, server.URL, hostSigner, WithHTTPClient(server.Client()))
+	if _, err := host.BootstrapHost(ctx, testHostKey); err != nil {
+		t.Fatal(err)
+	}
+	invitation, err := host.CreateInvitation(ctx, time.Now().Add(4*time.Minute).Truncate(time.Second))
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := newTestClient(t, server.URL, clientSigner, WithHTTPClient(server.Client()))
+	pairing, err := client.RedeemInvitation(ctx, invitation.Code)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := host.ApprovePairing(ctx, pairing.PairID); err != nil {
+		t.Fatal(err)
+	}
+
+	transport := &dropSessionRequestResponse{next: server.Client().Transport}
+	uncertainClient := newTestClient(t, server.URL, clientSigner, WithHTTPClient(&http.Client{Transport: transport}))
+	session, err := uncertainClient.RequestSession(ctx, pairing.PairID)
+	var unknown *SessionRequestOutcomeUnknownError
+	if !errors.As(err, &unknown) {
+		t.Fatalf("RequestSession() error = %v, want unknown outcome", err)
+	}
+	if session.SessionID == "" || session.SessionID != unknown.Session.SessionID || session.State != "unknown" || session.Authorization != "" {
+		t.Fatalf("uncertain session = %+v, typed error = %+v", session, unknown.Session)
+	}
+	status, err := uncertainClient.SessionStatus(ctx, session.SessionID, pairing.PairID)
+	if err != nil || status.State != "pending" {
+		t.Fatalf("status after lost response = %+v, %v", status, err)
+	}
+	pending, err := host.PendingSessions(ctx)
+	if err != nil || len(pending) != 1 || pending[0].SessionID != session.SessionID {
+		t.Fatalf("host pending sessions = %+v, %v", pending, err)
+	}
+}
+
+type dropSessionRequestResponse struct {
+	next http.RoundTripper
+}
+
+func (transport *dropSessionRequestResponse) RoundTrip(request *http.Request) (*http.Response, error) {
+	response, err := transport.next.RoundTrip(request)
+	if err != nil || !strings.HasSuffix(request.URL.Path, "/v1/sessions/request") {
+		return response, err
+	}
+	_ = response.Body.Close()
+	return nil, errors.New("simulated lost session request response")
 }
 
 func TestSessionEndAndPairRevocationImmediatelyCloseActiveRelaySessions(t *testing.T) {

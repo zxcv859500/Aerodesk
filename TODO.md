@@ -1396,14 +1396,31 @@ AD-001의 Mac 전용 동작과 AD-013의 외부 실측은 실제 기기·외부 
   - 실제 화면 표시·키보드/포인터 주입, OS pasteboard 권한, VoiceOver 사용감과 장치 간 pairing/외부망은
     검증되지 않은 상태입니다. 해당 동작을 확인하기 전에는 AD-034를 완료 처리하지 않습니다.
 
-- [ ] **AD-035 · Windows native paired-session client**
+- [ ] **AD-035 · Windows native paired-session client — 진행 중**
   - 선행: AD-033.
   - 범위: Credential Manager identity를 사용해 paired host를 선택하고 세션 요청·상태·취소를
     처리하는 Windows client UI를 제공합니다. 현재 관리 CLI는 유지합니다.
+  - 구현 방향: WPF native shell과 WebView2 H.264/WebRTC viewer를 추가합니다. 기존 Go client가
+    Credential Manager identity, signed directory session 요청·상태·취소와 grant 검증을 맡고,
+    구조화된 표준 입출력 경계로 WPF에 결과를 전달합니다. Viewer grant는 메모리에서만 WebView2에
+    전달하며, relay는 전용 `.invalid` origin을 viewer 역할에만 허용합니다. 로컬 클립보드는 WPF의
+    명시적 사용자 동작으로 제한합니다.
+  - 구현 현황: `devices --json` 및 session request/status/cancel CLI를 추가했습니다. 저장된 host ID와
+    공개키를 세션 생성 전 비교하며, final request 응답 유실 시 challenge ID를 반환해 중복 요청 없이
+    조회·취소합니다. WPF는 paired PC 선택, 세션 상태/취소, 명시적 입력 활성화, 텍스트 전송·요청·복사를
+    제공하고 WebView2 viewer 자산은 앱 패키지에 포함합니다.
   - 가상 완료 기준: Windows CI에서 앱 빌드와 API/signaling·세션 상태 테스트를 수행하고,
     합성 H.264 decode path와 입력/텍스트 clipboard protocol 계약을 검증합니다. 실제 장치 입력은
     별도 검증으로 남깁니다. UI 접근성 트리의 이름/역할·상태 알림, 키보드만으로의 주요 흐름
     이동·실행과 큰 글자 레이아웃을 자동 검사합니다. Narrator 실제 사용감은 별도 플랫폼 검증으로 남깁니다.
+  - 로컬 가상 검증: Docker Go 1.27.4의 `go vet ./...`, `go test -race ./...`, Windows amd64 Go client
+    build가 통과했습니다. Web input/viewer protocol test 19개와 합성 H.264 direct(91 frames)/TURN
+    (94 frames) E2E가 통과했습니다. .NET 10.0.405의 Windows-target WPF/UI project build와 win-x64
+    publish에서 Go helper 및 WebView2 자산을 확인했습니다. UI 자동화가 WebView2를 실제 초기화하고
+    로컬 viewer의 준비 메시지까지 기다리도록 보강했습니다. 상세 근거는 `docs/validation.md`와
+    `docs/native-client-architecture.md`에 있습니다.
+  - 남은 가상 검증: Windows runner에서 UI Automation과 WebView2 런타임 실행을 수행하고 PR Windows
+    check 결과를 기록합니다. Linux 교차 빌드는 Windows UI 실행 결과로 취급하지 않습니다.
 
 - [ ] **AD-036 · 다중 디스플레이 세션 지원**
   - 구현 선행: AD-034와 AD-035. AD-001은 실제 디스플레이/배율 검증 선행 조건이며,

@@ -3,6 +3,8 @@
 .env.*
 !.env.example
 build/
+bin/
+obj/
 dist/
 .build/
 .swiftpm/

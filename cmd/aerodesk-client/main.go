@@ -4,6 +4,7 @@ package main
 import (
 	"bufio"
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -72,6 +73,8 @@ func runWith(
 		return devicesCommand(ctx, args[1:], output, devices, loadIdentity, buildClient)
 	case "forget":
 		return forgetCommand(args[1:], output, devices)
+	case "session":
+		return sessionCommand(ctx, args[1:], output, devices, loadIdentity, buildClient)
 	case "host":
 		return hostCommand(ctx, args[1:], output, loadIdentity, buildClient)
 	default:
@@ -144,12 +147,16 @@ func devicesCommand(
 ) error {
 	flags := flag.NewFlagSet("devices", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
+	jsonOutput := flags.Bool("json", false, "write device status as JSON for the desktop client")
 	if err := flags.Parse(args); err != nil || flags.NArg() != 0 {
-		return errors.New("usage: aerodesk-client devices")
+		return errors.New("usage: aerodesk-client devices [--json]")
 	}
 	items, err := devices.List()
 	if err != nil {
 		return err
+	}
+	if *jsonOutput {
+		return devicesJSONCommand(ctx, items, output, loadIdentity, buildClient)
 	}
 	if len(items) == 0 {
 		_, err := fmt.Fprintln(output, "No paired PCs are saved on this user account.")
@@ -181,6 +188,191 @@ func devicesCommand(
 		_, _ = fmt.Fprintf(output, "%s\t%s\t%s\t%s\n", item.DisplayName, item.HostID[:12], status.State, status.Presence)
 	}
 	return errors.Join(statusErrors...)
+}
+
+type deviceStatusJSON struct {
+	PairID          string    `json:"pairId"`
+	HostID          string    `json:"hostId"`
+	DirectoryURL    string    `json:"directoryUrl"`
+	DisplayName     string    `json:"displayName"`
+	AddedAt         time.Time `json:"addedAt"`
+	State           string    `json:"state"`
+	Presence        string    `json:"presence"`
+	IdentityChanged bool      `json:"identityChanged"`
+	StatusAvailable bool      `json:"statusAvailable"`
+}
+
+func devicesJSONCommand(
+	ctx context.Context,
+	items []devicelist.Device,
+	output io.Writer,
+	loadIdentity identityLoader,
+	buildClient clientBuilder,
+) error {
+	result := make([]deviceStatusJSON, 0, len(items))
+	if len(items) > 0 {
+		signer, err := loadIdentity()
+		if err != nil {
+			return fmt.Errorf("load client identity: %w", err)
+		}
+		for _, item := range items {
+			entry := deviceStatusJSON{
+				PairID: item.PairID, HostID: item.HostID, DirectoryURL: item.DirectoryURL, DisplayName: item.DisplayName,
+				AddedAt: item.AddedAt, State: "unknown", Presence: "unknown",
+			}
+			client, err := buildClient(item.DirectoryURL, signer)
+			if err == nil {
+				var status directoryclient.PairingStatus
+				status, err = client.PairingStatus(ctx, item.PairID)
+				if err == nil {
+					entry.StatusAvailable = true
+					entry.State, entry.Presence = status.State, status.Presence
+					entry.IdentityChanged = status.HostID != item.HostID || !equalBytes(status.HostPublicKey, item.HostPublicKey)
+					if entry.IdentityChanged {
+						entry.State = "identity-changed"
+					}
+				}
+			}
+			result = append(result, entry)
+		}
+	}
+	return json.NewEncoder(output).Encode(struct {
+		Devices []deviceStatusJSON `json:"devices"`
+	}{Devices: result})
+}
+
+type sessionJSON struct {
+	SessionID      string    `json:"sessionId"`
+	PairID         string    `json:"pairId"`
+	HostID         string    `json:"hostId,omitempty"`
+	State          string    `json:"state"`
+	ExpiresAt      time.Time `json:"expiresAt,omitempty"`
+	Authorization  string    `json:"authorization,omitempty"`
+	OutcomeUnknown bool      `json:"outcomeUnknown,omitempty"`
+}
+
+func sessionCommand(
+	ctx context.Context,
+	args []string,
+	output io.Writer,
+	devices pairedDeviceStore,
+	loadIdentity identityLoader,
+	buildClient clientBuilder,
+) error {
+	if len(args) == 0 {
+		return errors.New("usage: aerodesk-client session request|status|cancel ...")
+	}
+	switch args[0] {
+	case "request":
+		flags := flag.NewFlagSet("session request", flag.ContinueOnError)
+		flags.SetOutput(io.Discard)
+		pairID := flags.String("pair-id", "", "saved pair ID")
+		if err := flags.Parse(args[1:]); err != nil || flags.NArg() != 0 || *pairID == "" {
+			return errors.New("usage: aerodesk-client session request --pair-id ID")
+		}
+		device, client, status, err := clientForPair(ctx, *pairID, devices, loadIdentity, buildClient)
+		if err != nil {
+			return err
+		}
+		if status.State != "approved" {
+			return errors.New("the saved pairing is not approved")
+		}
+		session, err := client.RequestSessionForHost(ctx, device.PairID, device.HostID, device.HostPublicKey)
+		var unknown *directoryclient.SessionRequestOutcomeUnknownError
+		if err != nil && !errors.As(err, &unknown) {
+			return err
+		}
+		result := sessionJSON{
+			SessionID: session.SessionID, PairID: session.PairID, HostID: session.HostID,
+			State: session.State, ExpiresAt: session.ExpiresAt,
+			OutcomeUnknown: unknown != nil,
+		}
+		return json.NewEncoder(output).Encode(result)
+	case "status":
+		flags := flag.NewFlagSet("session status", flag.ContinueOnError)
+		flags.SetOutput(io.Discard)
+		pairID := flags.String("pair-id", "", "saved pair ID")
+		sessionID := flags.String("session-id", "", "session ID")
+		if err := flags.Parse(args[1:]); err != nil || flags.NArg() != 0 || *pairID == "" || *sessionID == "" {
+			return errors.New("usage: aerodesk-client session status --pair-id ID --session-id ID")
+		}
+		device, client, _, err := clientForPair(ctx, *pairID, devices, loadIdentity, buildClient)
+		if err != nil {
+			return err
+		}
+		session, err := client.SessionStatus(ctx, *sessionID, device.PairID)
+		if err != nil {
+			var httpError *directoryclient.HTTPError
+			if errors.As(err, &httpError) && (httpError.StatusCode == 404 || httpError.StatusCode == 410) {
+				return json.NewEncoder(output).Encode(sessionJSON{SessionID: *sessionID, PairID: device.PairID, State: "missing"})
+			}
+			return err
+		}
+		if session.HostID != "" && session.HostID != device.HostID {
+			return errors.New("session host identity no longer matches the saved pairing")
+		}
+		return json.NewEncoder(output).Encode(sessionJSON{
+			SessionID: session.SessionID, PairID: session.PairID, HostID: session.HostID,
+			State: session.State, ExpiresAt: session.ExpiresAt, Authorization: session.Authorization,
+		})
+	case "cancel", "end":
+		flags := flag.NewFlagSet("session cancel", flag.ContinueOnError)
+		flags.SetOutput(io.Discard)
+		pairID := flags.String("pair-id", "", "saved pair ID")
+		sessionID := flags.String("session-id", "", "session ID")
+		if err := flags.Parse(args[1:]); err != nil || flags.NArg() != 0 || *pairID == "" || *sessionID == "" {
+			return errors.New("usage: aerodesk-client session cancel --pair-id ID --session-id ID")
+		}
+		device, client, _, err := clientForPair(ctx, *pairID, devices, loadIdentity, buildClient)
+		if err != nil {
+			return err
+		}
+		if err := client.EndSession(ctx, *sessionID, device.PairID, "viewer"); err != nil {
+			return err
+		}
+		return json.NewEncoder(output).Encode(sessionJSON{SessionID: *sessionID, PairID: device.PairID, State: "ended"})
+	default:
+		return errors.New("usage: aerodesk-client session request|status|cancel ...")
+	}
+}
+
+func clientForPair(
+	ctx context.Context,
+	pairID string,
+	devices pairedDeviceStore,
+	loadIdentity identityLoader,
+	buildClient clientBuilder,
+) (devicelist.Device, *directoryclient.Client, directoryclient.PairingStatus, error) {
+	items, err := devices.List()
+	if err != nil {
+		return devicelist.Device{}, nil, directoryclient.PairingStatus{}, err
+	}
+	var selected *devicelist.Device
+	for index := range items {
+		if items[index].PairID == pairID {
+			selected = &items[index]
+			break
+		}
+	}
+	if selected == nil {
+		return devicelist.Device{}, nil, directoryclient.PairingStatus{}, errors.New("the selected PC is not saved on this user account")
+	}
+	signer, err := loadIdentity()
+	if err != nil {
+		return devicelist.Device{}, nil, directoryclient.PairingStatus{}, fmt.Errorf("load client identity: %w", err)
+	}
+	client, err := buildClient(selected.DirectoryURL, signer)
+	if err != nil {
+		return devicelist.Device{}, nil, directoryclient.PairingStatus{}, err
+	}
+	status, err := client.PairingStatus(ctx, selected.PairID)
+	if err != nil {
+		return devicelist.Device{}, nil, directoryclient.PairingStatus{}, err
+	}
+	if status.HostID != selected.HostID || !equalBytes(status.HostPublicKey, selected.HostPublicKey) {
+		return devicelist.Device{}, nil, directoryclient.PairingStatus{}, errors.New("the saved pairing host identity has changed")
+	}
+	return *selected, client, status, nil
 }
 
 func forgetCommand(args []string, output io.Writer, devices pairedDeviceStore) error {
@@ -315,5 +507,5 @@ func equalBytes(left, right []byte) bool {
 }
 
 func usageError() error {
-	return errors.New("usage: aerodesk-client pair|devices|forget|host invite|host devices|host approve|host revoke")
+	return errors.New("usage: aerodesk-client pair|devices|forget|session request|session status|session cancel|host invite|host devices|host approve|host revoke")
 }

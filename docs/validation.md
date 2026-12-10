@@ -1,12 +1,36 @@
 # 검증 계획
 
 이 문서는 확인 방법과 미검증 범위를 구분합니다. 소스가 빌드되거나 합성 영상이
-브라우저에 표시된 사실은 실제 Mac 데스크톱의 전체 동작을 검증한 결과가 아닙니다.
+브라우저에 표시된 사실은 실제 OS 데스크톱의 전체 동작을 검증한 결과가 아닙니다.
 CI 실행 결과와 실기기 기록은 커밋, OS, 하드웨어, 브라우저 버전과 함께 남깁니다.
 GitHub Actions 저장공간을 사용할 수 없는 경우에는 저장소의
 [`azure-pipelines.yml`](../azure-pipelines.yml)을 Azure Pipelines에 연결합니다.
 
 ## 실행한 검증
+
+### AD-035 Windows paired-session client 로컬 가상 검증 (2026-12-10)
+
+Cloud Linux에서 Docker Go 1.27.4 runner로 `go vet ./...`와 `go test -race ./...`가
+통과했습니다. relay Origin 회귀 시험은 예약된 `.invalid` Origin을 viewer 세션에만 허용하고,
+임의 Origin의 업그레이드 거부, 같은 Origin의 host 역할 거부, legacy bearer-link 양쪽 역할의 거부를
+확인합니다. CLI/API 시험은 JSON 기기 목록과
+디렉터리 URL, 승인된 pair의 session request/status/cancel, viewer grant의 메모리 반환, 호스트 identity 변경
+차단, final response 유실 뒤 같은 session ID 조회·취소를 확인합니다. `npm --prefix web test` 19개와
+`node --check web/windows-viewer.js`도 통과했습니다. relay 변경 후 Playwright 합성 H.264 direct 경로는
+1280×720 91프레임, forced-TURN 경로는 94프레임을 디코드했고, 키보드·포인터·휠, 보기 전용 기본값,
+8 KiB 텍스트, release, reconnect 및 TURN 자격 증명 갱신 검사를 통과했습니다.
+
+Linux .NET SDK 10.0.405에서 `dotnet build windows/AeroDesk.WindowsClient.UiChecks/AeroDesk.WindowsClient.UiChecks.csproj
+--configuration Release --no-restore`가 warning/error 없이 Windows 타깃 WPF 앱과 UI 검사 코드를 빌드했습니다.
+Go client를 `GOOS=windows GOARCH=amd64`로 빌드한 뒤 `dotnet publish windows/AeroDesk.WindowsClient/AeroDesk.WindowsClient.csproj
+--configuration Release --runtime win-x64 --self-contained false`로 Windows 앱 publish를 만들었습니다.
+publish 디렉터리에서 `aerodesk-client.exe`, `web/windows-viewer.js`와 입력·protocol 자산을 확인했습니다.
+Windows UI Automation은 실제 WebView2 컨트롤을 초기화하고 viewer 준비 메시지를 기다리도록 구성했습니다.
+접근성 이름·역할·polite live-region, 큰 글자 레이아웃, Tab 이동 후 Enter로 연결 요청·취소, 명시적 클립보드
+복사를 확인합니다.
+Linux에서는 UI Automation과 WebView2 런타임을 실행하지 않았으며 PR Windows runner에서 검사합니다. 이 로컬
+Docker/SDK 결과는 GitHub status check가 아닙니다. 실제 Windows 장치 입력, 시스템 클립보드, Narrator 사용감,
+장치 간 실세션은 확인하지 않았습니다.
 
 ### AD-034 macOS paired-session viewer 후속 가상 검증 (2026-12-08)
 

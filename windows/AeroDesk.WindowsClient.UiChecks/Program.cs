@@ -1,0 +1,188 @@
+using System.Text.Json;
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Interop;
+using System.Windows.Threading;
+using AeroDesk.WindowsClient;
+
+internal static class Program
+{
+    private static readonly string PairId = new('a', 32);
+    private static readonly string HostId = new('b', 64);
+    private static readonly string SessionId = new('c', 32);
+
+    [STAThread]
+    private static int Main()
+    {
+        var client = new FakeClientProcess();
+        var clipboard = new FakeClipboardService();
+        var app = new System.Windows.Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+        var window = new MainWindow(initializeViewer: true, client, clipboard);
+        app.MainWindow = window;
+        var exitCode = 0;
+        window.Loaded += async (_, _) =>
+        {
+            try
+            {
+                await RunChecksAsync(window, client, clipboard);
+                Console.WriteLine("Windows WPF accessibility, keyboard, session, and clipboard checks passed.");
+            }
+            catch (Exception error)
+            {
+                Console.Error.WriteLine(error.Message);
+                exitCode = 1;
+            }
+            finally
+            {
+                window.Close();
+                app.Shutdown();
+            }
+        };
+        app.Run(window);
+        return exitCode;
+    }
+
+    private static async Task RunChecksAsync(MainWindow window, FakeClientProcess client, FakeClipboardService clipboard)
+    {
+        await WaitUntilAsync(() => window.Devices.Count == 1, "paired device load");
+        await WaitUntilAsync(() => window.Viewer.CoreWebView2 is not null && window.ViewerReady,
+            "WebView2 viewer page and message bridge initialization");
+        window.UpdateLayout();
+
+        var root = AutomationElement.FromHandle(new WindowInteropHelper(window).Handle);
+        var picker = Find(root, "paired-host-picker");
+        var refresh = Find(root, "refresh-devices-button");
+        var status = Find(root, "session-status");
+        var action = Find(root, "session-action-button");
+        var sendText = Find(root, "send-clipboard-button");
+        var requestClipboard = Find(root, "request-host-clipboard-button");
+        var copyClipboard = Find(root, "copy-clipboard-button");
+        var inputToggle = Find(root, "remote-input-toggle");
+        var viewer = Find(root, "remote-viewer");
+
+        Assert(picker.Current.ControlType == ControlType.ComboBox, "paired host picker exposes a ComboBox role");
+        Assert(picker.Current.Name == "연결할 PC", "paired host picker has a localized accessible name");
+        Assert(refresh.Current.Name == "기기 새로 고침", "refresh button has an accessible name");
+        Assert(status.Current.ControlType == ControlType.Text && status.Current.Name.Contains("Virtual Windows Host"), "session state is exposed as live text");
+        Assert(Equals(status.GetCurrentPropertyValue(AutomationElementIdentifiers.LiveSettingProperty), AutomationLiveSetting.Polite),
+            "session status exposes a polite live-region setting");
+        Assert(action.Current.ControlType == ControlType.Button && action.Current.Name == "선택한 PC에 연결 요청", "session request has a named button role");
+        Assert(sendText.Current.Name == "호스트로 보내기" && requestClipboard.Current.Name == "호스트 텍스트 요청", "clipboard actions have accessible names");
+        Assert(copyClipboard.Current.Name == "클립보드에 복사" && viewer.Current.Name == "원격 화면", "remote view and copy action have accessible names");
+
+        window.FontSize = 22;
+        window.HostPicker.FontSize = 22;
+        window.SessionStatus.FontSize = 22;
+        window.ClipboardInput.FontSize = 22;
+        window.RemoteClipboardText.FontSize = 22;
+        window.Width = 480;
+        window.Height = 640;
+        window.UpdateLayout();
+        await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+        Assert(window.ActualWidth >= 460 && window.ActualHeight >= 600, "window respects a usable minimum layout at large text size");
+        Assert(Find(root, "session-status").Current.BoundingRectangle.Width > 0, "status remains visible at large text size");
+        Assert(Find(root, "remote-viewer").Current.BoundingRectangle.Height > 0, "remote view remains visible at large text size");
+
+        picker.SetFocus();
+        System.Windows.Forms.SendKeys.SendWait("{TAB}");
+        await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+        var focused = AutomationElement.FocusedElement;
+        Assert(focused is not null && focused.Current.AutomationId == "refresh-devices-button", "Tab moves from PC selection to refresh");
+        System.Windows.Forms.SendKeys.SendWait("{TAB}");
+        await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+        focused = AutomationElement.FocusedElement;
+        Assert(focused is not null && focused.Current.AutomationId == "session-action-button", "Tab moves to the session action without a pointer");
+
+        action = Find(root, "session-action-button");
+        System.Windows.Forms.SendKeys.SendWait("{ENTER}");
+        await WaitUntilAsync(() => client.LastSessionCommand == "request" &&
+            Find(root, "session-action-button").Current.Name == "요청 취소" &&
+            Find(root, "session-status").Current.Name.Contains("호스트 승인을 기다리고"), "session request and live status update");
+
+        window.HandleViewerMessage("{\"type\":\"status\",\"state\":\"connected\"}");
+        Assert(Find(root, "remote-input-toggle").Current.IsEnabled, "input toggle becomes available after viewer connection");
+        window.HandleViewerMessage("{\"type\":\"clipboard-text\",\"text\":\"host clipboard text\"}");
+        Assert(clipboard.Value is null, "host clipboard text is not copied automatically");
+        copyClipboard = Find(root, "copy-clipboard-button");
+        Assert(copyClipboard.Current.IsEnabled, "copy action becomes available after receiving text");
+        ((InvokePattern)copyClipboard.GetCurrentPattern(InvokePattern.Pattern)).Invoke();
+        Assert(clipboard.Value == "host clipboard text", "explicit copy action writes the local clipboard adapter");
+
+        action = Find(root, "session-action-button");
+        action.SetFocus();
+        System.Windows.Forms.SendKeys.SendWait("{ENTER}");
+        await WaitUntilAsync(() => client.LastSessionCommand == "cancel" &&
+            Find(root, "session-action-button").Current.Name == "선택한 PC에 연결 요청", "session cancellation command");
+    }
+
+    private static AutomationElement Find(AutomationElement root, string automationId) =>
+        root.FindFirst(TreeScope.Descendants,
+            new PropertyCondition(AutomationElement.AutomationIdProperty, automationId))
+        ?? throw new InvalidOperationException($"UI Automation element '{automationId}' was not found.");
+
+    private static async Task WaitUntilAsync(Func<bool> predicate, string label)
+    {
+        var until = DateTime.UtcNow.AddSeconds(5);
+        while (DateTime.UtcNow < until)
+        {
+            if (predicate()) return;
+            await Task.Delay(25);
+        }
+        throw new TimeoutException($"Timed out waiting for {label}.");
+    }
+
+    private static void Assert(bool condition, string message)
+    {
+        if (!condition) throw new InvalidOperationException(message);
+    }
+
+    private sealed class FakeClientProcess : IClientProcess
+    {
+        public string? LastSessionCommand { get; private set; }
+
+        public Task<string> RunAsync(IReadOnlyList<string> arguments, CancellationToken cancellationToken = default)
+        {
+            if (arguments.SequenceEqual(["devices", "--json"]))
+            {
+                var devices = new
+                {
+                    devices = new[]
+                    {
+                        new
+                        {
+                            pairId = PairId,
+                            hostId = HostId,
+                            directoryUrl = "https://directory.example.test",
+                            displayName = "Virtual Windows Host",
+                            addedAt = DateTimeOffset.UtcNow,
+                            state = "approved",
+                            presence = "online",
+                            identityChanged = false,
+                            statusAvailable = true,
+                        },
+                    },
+                };
+                return Task.FromResult(JsonSerializer.Serialize(devices));
+            }
+            if (arguments.Count > 1 && arguments[0] == "session")
+            {
+                LastSessionCommand = arguments[1];
+                var result = arguments[1] switch
+                {
+                    "request" => new SessionResult(SessionId, PairId, HostId, "pending"),
+                    "status" => new SessionResult(SessionId, PairId, HostId, "pending"),
+                    "cancel" => new SessionResult(SessionId, PairId, null, "ended"),
+                    _ => throw new InvalidOperationException("Unexpected session command."),
+                };
+                return Task.FromResult(JsonSerializer.Serialize(result));
+            }
+            throw new InvalidOperationException("Unexpected AeroDesk CLI command.");
+        }
+    }
+
+    private sealed class FakeClipboardService : IClipboardService
+    {
+        public string? Value { get; private set; }
+        public void SetText(string text) => Value = text;
+    }
+}
