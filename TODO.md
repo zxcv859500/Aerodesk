@@ -1345,6 +1345,11 @@ UI는 Microsoft Remote Desktop처럼 PC 목록과 원격 세션을 분리하는 
     같은 SHA를 확인했습니다. 로그인된 Mac UI 시험은
     `swift test --package-path macos --filter AeroDeskUITests.SessionApprovalAccessibilityTests`로 남아 있고,
     실제 Mac 권한·입력, 장치 간 pairing과 외부망 검증도 미완료이므로 AD-033은 완료 처리하지 않습니다.
+    2026-12-10 headless 후속 작업: 새 `AeroDeskViewContractTests` target에 고정한 ViewInspector 의존성을
+    사용해 AppKit 창 없이 승인/거절 접근성 이름·힌트·식별자, host busy 안내, 승인·거절 동작 연결을 검사합니다.
+    macOS CI에서 이 target을 실행하도록 했으며 결과는 아직 대기 중입니다. OS 접근성 트리 출력, 실제 키 입력 전달,
+    큰 글자 레이아웃은 이 검사로 확인하지 않습니다. headless CI 결과와 PR 리뷰를 기록하기 전까지 AD-033은
+    미완료로 유지합니다. 실기기 UI 확인은 계획하지 않습니다.
 
 - [ ] **AD-034 · macOS native paired-session client — 가상 구현 병합, UI/OS 동작 미검증**
   - 선행: AD-033.

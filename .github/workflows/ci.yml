@@ -76,8 +76,8 @@ jobs:
           xcodebuild -version || true
           swift --version
           xcrun --sdk macosx --show-sdk-path
-      # Hosted macOS runners are headless: compile all UI test sources, but do not claim
-      # AppKit accessibility tests passed without an interactive WindowServer.
+      # Hosted macOS runners are headless: run value-level SwiftUI contracts without a
+      # WindowServer, and do not claim the AppKit accessibility/event tests passed.
       - name: Build native app and Swift test targets
         timeout-minutes: 5
         run: swift build --package-path macos --build-tests
@@ -85,8 +85,12 @@ jobs:
         id: swift-tests
         timeout-minutes: 3
         run: swift test --package-path macos --filter AeroDeskCoreTests
+      - name: Test headless host approval UI contracts
+        id: swift-ui-contracts
+        timeout-minutes: 3
+        run: swift test --package-path macos --filter AeroDeskViewContractTests
       - name: Report macOS test crash details
-        if: failure() && steps.swift-tests.outcome == 'failure'
+        if: failure() && (steps.swift-tests.outcome == 'failure' || steps.swift-ui-contracts.outcome == 'failure')
         shell: bash
         run: |
           python3 - <<'PY'
