@@ -129,7 +129,7 @@ func TestFrameQueueRecordsMonotonicEnqueueTime(t *testing.T) {
 func TestDisconnectedPeerReportsStatusAndReleasesInput(t *testing.T) {
 	var events []map[string]any
 	p := &peer{
-		queue: newFrameQueue(),
+		queues: []*frameQueue{newFrameQueue()},
 		emit: func(value any) {
 			event, ok := value.(map[string]any)
 			if !ok {
@@ -139,14 +139,14 @@ func TestDisconnectedPeerReportsStatusAndReleasesInput(t *testing.T) {
 		},
 	}
 	p.connected.Store(true)
-	p.queue.push(protocol.Frame{ID: 1, Data: []byte{1}, Keyframe: true})
+	p.queues[0].push(protocol.Frame{ID: 1, Data: []byte{1}, Keyframe: true})
 
 	p.handleConnectionState(webrtc.PeerConnectionStateDisconnected)
 
 	if p.connected.Load() {
 		t.Fatal("disconnected peer still reports connected")
 	}
-	if len(p.queue.frames) != 0 {
+	if len(p.queues[0].frames) != 0 {
 		t.Fatal("disconnected peer retained queued video")
 	}
 	if len(events) != 2 || events[0]["type"] != "status" || events[0]["state"] != "disconnected" || events[1]["type"] != "release" {
@@ -159,7 +159,7 @@ func TestWebRTCVideoAndValidatedControl(t *testing.T) {
 	defer cancel()
 	emitted := make(chan []byte, 100)
 	failed := make(chan struct{}, 1)
-	p, err := newPeer(ctx, nil, false, func(value any) {
+	p, err := newPeer(ctx, nil, false, 1, func(value any) {
 		b, _ := json.Marshal(value)
 		select {
 		case emitted <- b:
@@ -180,7 +180,7 @@ func TestWebRTCVideoAndValidatedControl(t *testing.T) {
 	for range 10 {
 		p.enqueue(protocol.Frame{ID: 1, Data: []byte{0, 0, 0, 1, 0x65, 0x88}, Keyframe: true, Duration: time.Second / 60})
 	}
-	if len(p.queue.frames) != 0 {
+	if len(p.queues[0].frames) != 0 {
 		t.Fatal("queued frames before DTLS connected")
 	}
 	settings := webrtc.SettingEngine{}
@@ -201,6 +201,9 @@ func TestWebRTCVideoAndValidatedControl(t *testing.T) {
 	control.OnOpen(func() { close(opened) })
 	pongs := make(chan string, 1)
 	control.OnMessage(func(message webrtc.DataChannelMessage) {
+		if strings.Contains(string(message.Data), `"type":"screens"`) {
+			return
+		}
 		select {
 		case pongs <- string(message.Data):
 		default:
@@ -345,5 +348,125 @@ func TestWebRTCVideoAndValidatedControl(t *testing.T) {
 	case <-failed:
 	case <-ctx.Done():
 		t.Fatal("malformed remote input did not terminate session")
+	}
+}
+
+func TestWebRTCMultipleScreensUseSeparateTracksAndInputMetadata(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
+	defer cancel()
+	emitted := make(chan map[string]any, 32)
+	p, err := newPeer(ctx, nil, false, 2, func(value any) {
+		if event, ok := value.(map[string]any); ok {
+			select {
+			case emitted <- event:
+			default:
+			}
+		}
+	}, func() {})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.close()
+	if err := p.sendScreens([]ScreenDescriptor{
+		{Index: 0, Name: "화면 1", Width: 1920, Height: 1080},
+		{Index: 1, Name: "화면 2", Width: 1280, Height: 1024},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	settings := webrtc.SettingEngine{}
+	settings.SetIncludeLoopbackCandidate(true)
+	viewer, err := webrtc.NewAPI(webrtc.WithSettingEngine(settings)).NewPeerConnection(webrtc.Configuration{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer viewer.Close()
+	for range 2 {
+		if _, err := viewer.AddTransceiverFromKind(webrtc.RTPCodecTypeVideo, webrtc.RTPTransceiverInit{
+			Direction: webrtc.RTPTransceiverDirectionRecvonly,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	control, err := viewer.CreateDataChannel("control", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	controlOpened := make(chan struct{})
+	control.OnOpen(func() { close(controlOpened) })
+	acknowledgements := make(chan string, 8)
+	control.OnMessage(func(message webrtc.DataChannelMessage) {
+		if message.IsString && strings.Contains(string(message.Data), "frame-presented-ack") {
+			acknowledgements <- string(message.Data)
+		}
+	})
+	type receivedFrame struct {
+		screen    string
+		timestamp uint32
+	}
+	frames := make(chan receivedFrame, 4)
+	viewer.OnTrack(func(track *webrtc.TrackRemote, _ *webrtc.RTPReceiver) {
+		packet, _, readErr := track.ReadRTP()
+		if readErr == nil {
+			frames <- receivedFrame{screen: track.ID(), timestamp: packet.Timestamp}
+		}
+	})
+	offer, err := viewer.CreateOffer(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gathered := webrtc.GatheringCompletePromise(viewer)
+	if err = viewer.SetLocalDescription(offer); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-gathered:
+	case <-ctx.Done():
+		t.Fatal("viewer ICE gathering timed out")
+	}
+	answer, err := p.answer(viewer.LocalDescription().SDP)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = viewer.SetRemoteDescription(webrtc.SessionDescription{Type: webrtc.SDPTypeAnswer, SDP: answer}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-controlOpened:
+	case <-ctx.Done():
+		t.Fatal("screen control channel did not open")
+	}
+	for screen := 0; screen < 2; screen++ {
+		p.enqueue(protocol.Frame{Screen: screen, ID: uint64(100 + screen),
+			Data:     []byte{0, 0, 0, 1, 0x65, 0x88, byte(0x20 + screen)},
+			Keyframe: true, Duration: time.Second / 60})
+	}
+	seen := map[string]uint32{}
+	for len(seen) < 2 {
+		select {
+		case frame := <-frames:
+			seen[frame.screen] = frame.timestamp
+		case <-ctx.Done():
+			t.Fatalf("received tracks = %v", seen)
+		}
+	}
+	for screen, expectedID := range map[string]int{"screen-0": 100, "screen-1": 101} {
+		if _, ok := seen[screen]; !ok {
+			t.Fatalf("missing synthetic track %s: %v", screen, seen)
+		}
+		screenIndex := expectedID - 100
+		if err := control.SendText(fmt.Sprintf(`{"type":"frame-presented","screen":%d,"rtpTimestamp":%d}`, screenIndex, seen[screen])); err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case acknowledgement := <-acknowledgements:
+			if !strings.Contains(acknowledgement, fmt.Sprintf(`"screen":%d`, screenIndex)) ||
+				!strings.Contains(acknowledgement, `"matched":true`) ||
+				!strings.Contains(acknowledgement, fmt.Sprintf(`"frameId":%d`, expectedID)) {
+				t.Fatalf("screen %d correlation acknowledgement = %s", screenIndex, acknowledgement)
+			}
+		case <-ctx.Done():
+			t.Fatalf("screen %d frame correlation timed out", screenIndex)
+		}
 	}
 }

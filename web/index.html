@@ -246,15 +246,12 @@
         </div>
       </header>
       <div id="remote-stage" class="remote-stage">
-        <video
-          id="remote-video"
-          autoplay
-          muted
-          playsinline
-          tabindex="0"
-          aria-label="원격 Mac 화면"
-          hidden
-        ></video>
+        <div id="remote-screens" class="remote-screens" aria-label="원격 화면">
+          <section class="remote-screen-tile" data-screen="0" hidden>
+            <h2 class="remote-screen-title">화면 1</h2>
+            <video id="remote-video" data-screen="0" autoplay muted playsinline tabindex="0" aria-label="원격 화면 1"></video>
+          </section>
+        </div>
         <div id="empty-state" class="session-empty">
           <div id="connection-spinner" class="spinner"></div>
           <h2 id="stage-title">연결 중…</h2>

@@ -43,20 +43,98 @@ test("paired viewer signaling requires HTTPS except for loopback development", (
 });
 
 test("Windows viewer preserves clipboard limits and retries initial, ICE, signaling, and backpressure failures", async () => {
-  const names = ["document", "window", "WebSocket", "RTCPeerConnection", "RTCRtpReceiver", "devicePixelRatio", "requestAnimationFrame", "cancelAnimationFrame", "setTimeout"];
+  const names = ["document", "window", "WebSocket", "RTCPeerConnection", "RTCRtpReceiver", "MediaStream", "devicePixelRatio", "requestAnimationFrame", "cancelAnimationFrame", "setTimeout"];
   const saved = new Map(names.map((name) => [name, Object.getOwnPropertyDescriptor(globalThis, name)]));
   const messages = [];
   const sockets = [];
+  const peers = [];
   let failIceGathering = false;
   let peer;
   let channel;
-  const video = {
-    srcObject: null,
-    hidden: false,
-    addEventListener() {},
-    focus() {},
-  };
-  const statusText = { textContent: "" };
+  class FakeElement {
+    constructor(tagName) {
+      this.tagName = tagName.toUpperCase();
+      this.children = [];
+      this.parentElement = null;
+      this.attributes = new Map();
+      this.handlers = new Map();
+      this.dataset = {};
+      this.className = "";
+      this.hidden = false;
+      this.videoWidth = tagName === "video" ? 640 : 0;
+      this.videoHeight = tagName === "video" ? 360 : 0;
+      this.clientHeight = tagName === "video" ? 360 : 600;
+      this.paused = true;
+      this.srcObject = null;
+      this.textContent = "";
+    }
+    append(...items) {
+      for (const item of items) {
+        item.parentElement = this;
+        this.children.push(item);
+      }
+    }
+    appendChild(item) { this.append(item); return item; }
+    addEventListener(type, callback) {
+      const list = this.handlers.get(type) || [];
+      list.push(callback);
+      this.handlers.set(type, list);
+    }
+    dispatch(type, event) { for (const callback of this.handlers.get(type) || []) callback(event); }
+    setAttribute(name, value) {
+      this.attributes.set(name, value);
+      if (name === "hidden") this.hidden = true;
+    }
+    removeAttribute(name) {
+      this.attributes.delete(name);
+      if (name === "hidden") this.hidden = false;
+    }
+    closest(selector) {
+      const className = selector.startsWith(".") ? selector.slice(1) : null;
+      for (let node = this; node; node = node.parentElement)
+        if (className && node.className.split(/\s+/).includes(className)) return node;
+      return null;
+    }
+    querySelector(selector) {
+      const matches = (element) => selector === "video" ? element.tagName === "VIDEO" :
+        selector.startsWith(".") && element.className.split(/\s+/).includes(selector.slice(1));
+      const visit = (node) => {
+        for (const child of node.children) {
+          if (matches(child)) return child;
+          const nested = visit(child);
+          if (nested) return nested;
+        }
+        return null;
+      };
+      return visit(this);
+    }
+    getBoundingClientRect() { return { left: 0, top: 0, width: 800, height: 600 }; }
+    focus() {}
+    setPointerCapture() {}
+    hasPointerCapture() { return true; }
+    releasePointerCapture() {}
+    pause() { this.paused = true; }
+    play() { this.paused = false; return Promise.resolve(); }
+    remove() {
+      if (!this.parentElement) return;
+      this.parentElement.children = this.parentElement.children.filter((child) => child !== this);
+      this.parentElement = null;
+    }
+  }
+  class FakeMediaStream {
+    constructor(tracks) { this.tracks = tracks; }
+    getVideoTracks() { return this.tracks; }
+  }
+  const video = new FakeElement("video");
+  const primaryTile = new FakeElement("section");
+  primaryTile.className = "screen-tile";
+  primaryTile.dataset.screen = "0";
+  const primaryTitle = new FakeElement("h2");
+  primaryTitle.className = "screen-title";
+  primaryTile.append(primaryTitle, video);
+  const screenGrid = new FakeElement("div");
+  screenGrid.append(primaryTile);
+  const statusText = new FakeElement("span");
 
   class FakeChannel {
     readyState = "connecting";
@@ -88,8 +166,13 @@ test("Windows viewer preserves clipboard limits and retries initial, ICE, signal
     iceGatheringState = failIceGathering ? "gathering" : "complete";
     connectionState = "new";
     localDescription = null;
-    constructor() { peer = this; }
-    addTransceiver() { return { setCodecPreferences() {} }; }
+    transceivers = [];
+    constructor() { peer = this; peers.push(this); }
+    addTransceiver() {
+      const receiver = { mid: String(this.transceivers.length), setCodecPreferences() {} };
+      this.transceivers.push(receiver);
+      return receiver;
+    }
     addEventListener() {}
     removeEventListener() {}
     createDataChannel() { channel = new FakeChannel(); return channel; }
@@ -99,11 +182,17 @@ test("Windows viewer preserves clipboard limits and retries initial, ICE, signal
   }
 
   Object.assign(globalThis, {
-    document: { querySelector: (selector) => selector === "#remote-screen" ? video : statusText, addEventListener() {} },
+    document: {
+      querySelector: (selector) => selector === "#remote-screen" ? video :
+        selector === "#remote-screens" ? screenGrid : statusText,
+      createElement: (tagName) => new FakeElement(tagName),
+      addEventListener() {},
+    },
     window: { addEventListener() {}, chrome: { webview: { postMessage: (message) => messages.push(message) } } },
     WebSocket: FakeWebSocket,
     RTCPeerConnection: FakePeerConnection,
     RTCRtpReceiver: { getCapabilities: () => ({ codecs: [{ mimeType: "video/H264" }] }) },
+    MediaStream: FakeMediaStream,
     devicePixelRatio: 1,
     requestAnimationFrame: () => 1,
     cancelAnimationFrame() {},
@@ -123,6 +212,43 @@ test("Windows viewer preserves clipboard limits and retries initial, ICE, signal
     assert.equal(sockets.length, 2, "an initial signaling failure retries the approved session");
     assert.equal(JSON.parse(sockets.at(-1).sent[0]).room, sessionId);
     await sockets.at(-1).onmessage({ data: JSON.stringify({ type: "ready", iceServers: [] }) });
+
+    const screenDescriptors = [
+      { index: 0, name: "Virtual primary", width: 1280, height: 720 },
+      { index: 1, name: "Virtual secondary", width: 640, height: 360 },
+    ];
+    channel.onmessage({ data: JSON.stringify({ type: "screens", screens: screenDescriptors }) });
+    channel.readyState = "open";
+    channel.onopen();
+    assert.deepEqual(channel.sent.map(JSON.parse).filter((message) => message.type === "resize").map((message) => message.screen), [0, 1]);
+    peer.ontrack({ track: { id: "opaque-track-id", readyState: "live" }, transceiver: { mid: "1" } });
+    const secondTile = screenGrid.children.find((element) => element.dataset.screen === "1");
+    const secondVideo = secondTile.querySelector("video");
+    assert.equal(secondTile.hidden, false);
+    assert.equal(secondVideo.srcObject.getVideoTracks()[0].id, "opaque-track-id");
+    const peerCount = peers.length;
+    const transceiverCount = peer.transceivers.length;
+    channel.onmessage({ data: JSON.stringify({ type: "screens", screens: [screenDescriptors[0]] }) });
+    assert.equal(secondTile.hidden, true);
+    channel.onmessage({ data: JSON.stringify({ type: "screens", screens: screenDescriptors }) });
+    assert.equal(secondTile.hidden, false);
+    assert.equal(peers.length, peerCount, "screen selection keeps the current WebRTC peer");
+    assert.equal(peer.transceivers.length, transceiverCount, "screen selection uses pre-negotiated slots");
+    peer.connectionState = "connected";
+    peer.onconnectionstatechange();
+    viewer.setControl(true);
+    secondVideo.dispatch("pointerdown", {
+      pointerType: "mouse", button: 0, pointerId: 1, clientX: 200, clientY: 200,
+      preventDefault() {},
+    });
+    secondVideo.dispatch("pointerup", {
+      button: 0, pointerId: 1, clientX: 200, clientY: 200, preventDefault() {},
+    });
+    secondVideo.dispatch("wheel", {
+      clientX: 200, clientY: 200, deltaMode: 0, deltaX: 0, deltaY: 40, preventDefault() {},
+    });
+    assert.ok(channel.sent.map(JSON.parse).some((message) => message.type === "pointer" && message.screen === 1));
+    assert.ok(channel.sent.map(JSON.parse).some((message) => message.type === "wheel" && message.screen === 1));
 
     const text = '"'.repeat(8 * 1024);
     const incoming = JSON.stringify({ type: "clipboard-text", text });

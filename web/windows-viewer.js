@@ -10,6 +10,8 @@ import { sessionHello, viewerWebSocketURL } from "./windows-viewer-protocol.js";
 import { recoveryDecision, shouldRetryRelayError } from "./recovery.js";
 
 const video = document.querySelector("#remote-screen");
+const screenGrid = document.querySelector("#remote-screens");
+const screenVideos = new Map([[0, video]]);
 const statusText = document.querySelector("#viewer-status");
 let current = null;
 let pressedKeys = new Set();
@@ -45,6 +47,85 @@ function setStatus(state, message) {
   post({ type: "status", state, message: message || "" });
 }
 
+function trackScreenIndex(track, mid = null) {
+  if (track.id === "screen") return 0;
+  const match = /^screen-([0-3])$/.exec(track.id);
+  if (match) return Number(match[1]);
+  return typeof mid === "string" && /^[0-3]$/.test(mid) ? Number(mid) : null;
+}
+
+function screenVideo(index, name = `화면 ${index + 1}`) {
+  let element = screenVideos.get(index);
+  if (!element && screenGrid && typeof document.createElement === "function") {
+    const tile = document.createElement("section");
+    tile.className = "screen-tile";
+    tile.dataset.screen = String(index);
+    const title = document.createElement("h2");
+    title.className = "screen-title";
+    const next = document.createElement("video");
+    next.dataset.screen = String(index);
+    next.tabIndex = 0;
+    next.playsInline = true;
+    next.autoplay = true;
+    next.setAttribute("aria-label", `원격 ${name}`);
+    tile.append(title, next);
+    screenGrid.append(tile);
+    element = next;
+    screenVideos.set(index, element);
+    attachInputHandlers(element, index);
+  }
+  if (!element) return null;
+  const tile = element.closest?.(".screen-tile");
+  if (tile) {
+    tile.hidden = true;
+    const title = tile.querySelector(".screen-title");
+    if (title) title.textContent = name;
+    element.setAttribute?.("aria-label", `원격 ${name}`);
+  }
+  return element;
+}
+
+function sendResize(index, element) {
+  const rect = element.getBoundingClientRect();
+  sendControl({
+    type: "resize",
+    screen: index,
+    width: Math.max(320, Math.min(3840, Math.round(rect.width * devicePixelRatio))),
+    height: Math.max(180, Math.min(2160, Math.round(rect.height * devicePixelRatio))),
+  });
+}
+
+function applyScreenList(context, descriptors) {
+  if (!Array.isArray(descriptors) || descriptors.length > 4) return;
+  const next = new Map();
+  let previous = -1;
+  for (const item of descriptors) {
+    if (!item || !Number.isInteger(item.index) || item.index < 0 || item.index > 3 ||
+        item.index <= previous || typeof item.name !== "string" || !item.name.trim() ||
+        item.name.length > 128 || !Number.isInteger(item.width) || item.width < 1 || item.width > 32768 ||
+        !Number.isInteger(item.height) || item.height < 1 || item.height > 32768) return;
+    next.set(item.index, { ...item });
+    previous = item.index;
+  }
+  context.screens = next;
+  for (const [index, screen] of next) {
+    const element = screenVideo(index, screen.name);
+    if (!element) continue;
+    element.closest?.(".screen-tile")?.removeAttribute?.("hidden");
+    const track = context.remoteTracks.get(index);
+    if (track && element.srcObject?.getVideoTracks?.()[0] !== track) {
+      element.srcObject = new MediaStream([track]);
+      element.play?.().catch(() => {
+        if (context.active) statusText.textContent = "원격 화면을 시작할 수 없습니다. 화면을 눌러 재생하세요.";
+      });
+    }
+    if (context.channel?.readyState === "open") sendResize(index, element);
+  }
+  for (const [index, element] of screenVideos) {
+    if (!next.has(index)) element.closest?.(".screen-tile")?.setAttribute?.("hidden", "");
+  }
+}
+
 function releasePressedInput() {
   if (moveFrame) cancelAnimationFrame(moveFrame);
   moveFrame = 0;
@@ -69,8 +150,14 @@ function closePeer(context, deactivate = true) {
   try { context.pc?.close(); } catch {}
   context.channel = null;
   context.pc = null;
-  if (video.srcObject) video.srcObject = null;
-  video.hidden = true;
+  for (const [index, screenVideo] of screenVideos) {
+    if (screenVideo.srcObject) screenVideo.srcObject = null;
+    if (index === 0) screenVideo.closest?.(".screen-tile")?.setAttribute?.("hidden", "");
+    else {
+      screenVideo.closest?.(".screen-tile")?.remove?.();
+      screenVideos.delete(index);
+    }
+  }
 }
 
 function fail(context, message) {
@@ -133,18 +220,29 @@ function gatherIce(context) {
 async function startPeer(context, iceServers) {
   if (!context.active || context.pc || !Array.isArray(iceServers)) return;
   const pc = context.pc = new RTCPeerConnection({ iceServers, bundlePolicy: "max-bundle" });
-  const receiver = pc.addTransceiver("video", { direction: "recvonly" });
+  const receivers = Array.from({ length: 4 }, () => pc.addTransceiver("video", { direction: "recvonly" }));
   const codecs = RTCRtpReceiver.getCapabilities("video")?.codecs.filter((codec) =>
     /video\/(h264|rtx)/i.test(codec.mimeType));
   if (!codecs?.some((codec) => /video\/h264/i.test(codec.mimeType)))
     throw new Error("이 WebView2 런타임은 H.264 WebRTC 수신을 지원하지 않습니다.");
-  receiver.setCodecPreferences?.(codecs);
+  receivers.forEach((receiver) => receiver.setCodecPreferences?.(codecs));
 
   pc.ontrack = (event) => {
     if (!context.active || current !== context) return;
-    video.srcObject = event.streams[0] || new MediaStream([event.track]);
-    video.hidden = false;
-    video.play().catch(() => {
+    const index = trackScreenIndex(event.track, event.transceiver?.mid);
+    if (index === null) return;
+    context.remoteTracks.set(index, event.track);
+    if (!context.screens.size && index === 0) {
+      applyScreenList(context, [{ index: 0, name: "화면 1", width: 1920, height: 1080 }]);
+      return;
+    }
+    const descriptor = context.screens.get(index);
+    if (!descriptor) return;
+    const target = screenVideo(index, descriptor.name);
+    if (!target) return;
+    target.closest?.(".screen-tile")?.removeAttribute?.("hidden");
+    target.srcObject = new MediaStream([event.track]);
+    target.play?.().catch(() => {
       if (context.active) statusText.textContent = "원격 화면을 시작할 수 없습니다. 화면을 눌러 재생하세요.";
     });
   };
@@ -165,12 +263,10 @@ async function startPeer(context, iceServers) {
   const channel = context.channel = pc.createDataChannel("control", { ordered: true });
   channel.onopen = () => {
     if (!context.active) return;
-    const rect = video.getBoundingClientRect();
-    sendControl({
-      type: "resize",
-      width: Math.max(1, Math.min(4096, Math.round(rect.width * devicePixelRatio))),
-      height: Math.max(1, Math.min(4096, Math.round(rect.height * devicePixelRatio))),
-    });
+    for (const [index, descriptor] of context.screens) {
+      const target = screenVideo(index, descriptor.name);
+      if (target) sendResize(index, target);
+    }
   };
   channel.onclose = () => {
     if (context.active) recover(context, "원격 제어 채널이 종료되어 다시 연결합니다.");
@@ -179,6 +275,10 @@ async function startPeer(context, iceServers) {
     if (!context.active || !isControlMessageWithinLimit(event.data)) return;
     try {
       const data = JSON.parse(event.data);
+      if (data.type === "screens") {
+        applyScreenList(context, data.screens);
+        return;
+      }
       if (data.type === "clipboard-text" && typeof data.text === "string") {
         validateClipboardText(data.text, true);
         post({ type: "clipboard-text", text: data.text });
@@ -225,6 +325,8 @@ async function start(directoryURL, sessionId, authorization, recoveryAttempts = 
     pc: null,
     channel: null,
     cancelGather: null,
+    remoteTracks: new Map(),
+    screens: new Map(),
   };
   setStatus("connecting", "호스트 화면을 연결하고 있습니다.");
   context.connectionTimer = setTimeout(() =>
@@ -283,7 +385,10 @@ function stop() {
 
 function setControl(enabled) {
   controlling = enabled === true && current?.connected === true && current.channel?.readyState === "open";
-  if (controlling) video.focus({ preventScroll: true });
+  if (controlling) {
+    const focused = document.activeElement?.tagName === "VIDEO" ? document.activeElement : video;
+    focused.focus?.({ preventScroll: true });
+  }
   else releaseInput();
 }
 
@@ -301,8 +406,8 @@ function requestHostClipboardText() {
   return sendControl({ type: "clipboard-get" });
 }
 
-function pointerPosition(event, clamp = false) {
-  return mapPointer(event.clientX, event.clientY, video.getBoundingClientRect(), video.videoWidth, video.videoHeight, clamp);
+function pointerPosition(event, target, clamp = false) {
+  return mapPointer(event.clientX, event.clientY, target.getBoundingClientRect(), target.videoWidth, target.videoHeight, clamp);
 }
 
 function flushMove() {
@@ -312,48 +417,54 @@ function flushMove() {
   pendingMove = null;
 }
 
-video.addEventListener("pointermove", (event) => {
-  if (!controlling || event.pointerType === "touch") return;
-  const position = pointerPosition(event, pressedButtons.size > 0);
-  if (!position) return;
-  pendingMove = { type: "pointer", action: "move", ...position, button: pressedButtons.values().next().value ?? 0 };
-  if (!moveFrame) moveFrame = requestAnimationFrame(flushMove);
-});
-video.addEventListener("pointerdown", (event) => {
-  if (!controlling || ![0, 1, 2].includes(event.button) || event.pointerType === "touch") return;
-  const position = pointerPosition(event);
-  if (!position) return;
-  event.preventDefault();
-  video.focus({ preventScroll: true });
-  video.setPointerCapture(event.pointerId);
-  flushMove();
-  pressedButtons.add(event.button);
-  sendControl({ type: "pointer", action: "down", ...position, button: event.button });
-});
-video.addEventListener("pointerup", (event) => {
-  if (!controlling || !pressedButtons.has(event.button)) return;
-  event.preventDefault();
-  flushMove();
-  const position = pointerPosition(event, true);
-  if (position) sendControl({ type: "pointer", action: "up", ...position, button: event.button });
-  else sendControl({ type: "release" });
-  pressedButtons.delete(event.button);
-  if (!pressedButtons.size && video.hasPointerCapture(event.pointerId)) video.releasePointerCapture(event.pointerId);
-});
-video.addEventListener("pointercancel", () => releaseInput(true));
-video.addEventListener("lostpointercapture", () => { if (pressedButtons.size) releaseInput(true); });
-video.addEventListener("contextmenu", (event) => { if (controlling) event.preventDefault(); });
-video.addEventListener("wheel", (event) => {
-  if (!controlling || !pointerPosition(event)) return;
-  event.preventDefault();
-  sendControl({ type: "wheel", ...normalizeWheel(event, video.clientHeight) });
-}, { passive: false });
-video.addEventListener("keydown", (event) => {
-  if (!controlling || event.code === "Escape" || event.isComposing || !isSupportedKeyCode(event.code)) return;
-  event.preventDefault();
-  pressedKeys.add(event.code);
-  sendControl({ type: "key", action: "down", code: event.code });
-});
+function attachInputHandlers(target, screen) {
+  const withScreen = (event) => ({ ...event, screen });
+  target.addEventListener("pointermove", (event) => {
+    if (!controlling || event.pointerType === "touch") return;
+    const position = pointerPosition(event, target, pressedButtons.size > 0);
+    if (!position) return;
+    pendingMove = withScreen({ type: "pointer", action: "move", ...position, button: pressedButtons.values().next().value ?? 0 });
+    if (!moveFrame) moveFrame = requestAnimationFrame(flushMove);
+  });
+  target.addEventListener("pointerdown", (event) => {
+    if (!controlling || ![0, 1, 2].includes(event.button) || event.pointerType === "touch") return;
+    const position = pointerPosition(event, target);
+    if (!position) return;
+    event.preventDefault();
+    target.focus({ preventScroll: true });
+    target.setPointerCapture(event.pointerId);
+    flushMove();
+    pressedButtons.add(event.button);
+    sendControl(withScreen({ type: "pointer", action: "down", ...position, button: event.button }));
+  });
+  target.addEventListener("pointerup", (event) => {
+    if (!controlling || !pressedButtons.has(event.button)) return;
+    event.preventDefault();
+    flushMove();
+    const position = pointerPosition(event, target, true);
+    if (position) sendControl(withScreen({ type: "pointer", action: "up", ...position, button: event.button }));
+    else sendControl({ type: "release" });
+    pressedButtons.delete(event.button);
+    if (!pressedButtons.size && target.hasPointerCapture(event.pointerId)) target.releasePointerCapture(event.pointerId);
+  });
+  target.addEventListener("pointercancel", () => releaseInput(true));
+  target.addEventListener("lostpointercapture", () => { if (pressedButtons.size) releaseInput(true); });
+  target.addEventListener("contextmenu", (event) => { if (controlling) event.preventDefault(); });
+  target.addEventListener("wheel", (event) => {
+    if (!controlling || !pointerPosition(event, target)) return;
+    event.preventDefault();
+    sendControl(withScreen({ type: "wheel", ...normalizeWheel(event, target.clientHeight) }));
+  }, { passive: false });
+  target.addEventListener("keydown", (event) => {
+    if (!controlling || event.code === "Escape" || event.isComposing || !isSupportedKeyCode(event.code)) return;
+    event.preventDefault();
+    pressedKeys.add(event.code);
+    sendControl({ type: "key", action: "down", code: event.code });
+  });
+  target.addEventListener("blur", releasePressedInput);
+}
+
+attachInputHandlers(video, 0);
 window.addEventListener("keyup", (event) => {
   const message = keyReleaseEvent(pressedKeys, event.code);
   if (!message) return;

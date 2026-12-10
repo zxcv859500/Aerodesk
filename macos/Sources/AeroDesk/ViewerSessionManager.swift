@@ -2,6 +2,14 @@ import AeroDeskCore
 import Combine
 import Foundation
 
+struct ViewerScreenDescriptor: Identifiable, Hashable {
+    let index: Int
+    let name: String
+    let width: Int
+    let height: Int
+    var id: Int { index }
+}
+
 @MainActor
 final class ViewerSessionManager: ObservableObject {
     @Published private(set) var hosts: [PairedHost]
@@ -11,6 +19,9 @@ final class ViewerSessionManager: ObservableObject {
     @Published private(set) var errorMessage: String?
     @Published private(set) var latestFrame: Data?
     @Published private(set) var frameDurationUS: UInt32 = 16_667
+    @Published private(set) var screens: [ViewerScreenDescriptor] = []
+    @Published private(set) var screenFrames: [Int: Data] = [:]
+    @Published private(set) var screenFrameDurations: [Int: UInt32] = [:]
     @Published private(set) var remoteClipboardText: String?
     @Published private(set) var isConnected = false
     @Published private(set) var isBusy = false
@@ -64,7 +75,7 @@ final class ViewerSessionManager: ObservableObject {
         isBusy = true
         defer { isBusy = false }
         errorMessage = nil
-        latestFrame = nil
+        clearVideoFrames()
         remoteClipboardText = nil
         isConnected = false
         requestOutcomeUnknown = false
@@ -146,7 +157,7 @@ final class ViewerSessionManager: ObservableObject {
                 self.session = nil
                 currentHost = nil
                 requestOutcomeUnknown = false
-                latestFrame = nil
+                clearVideoFrames()
                 isConnected = false
                 status = "세션 요청을 확인할 수 없습니다. 다시 요청하세요."
                 errorMessage = nil
@@ -166,7 +177,7 @@ final class ViewerSessionManager: ObservableObject {
         engine?.stop()
         engine = nil
         isConnected = false
-        latestFrame = nil
+        clearVideoFrames()
         remoteClipboardText = nil
         do {
             if let endOperation {
@@ -206,6 +217,7 @@ final class ViewerSessionManager: ObservableObject {
         engine?.stop()
         engine = nil
         isConnected = false
+        clearVideoFrames()
         guard let session, let host = currentHost ?? selectedHost,
               session.state == "pending" || session.state == "approved" else { return }
         let identityStore = self.identityStore
@@ -253,9 +265,8 @@ final class ViewerSessionManager: ObservableObject {
             return
         }
         let bridge = ViewerEngineBridge()
-        bridge.onFrame = { [weak self] frame, duration in
-            self?.latestFrame = frame
-            self?.frameDurationUS = duration
+        bridge.onFrame = { [weak self] screen, frame, duration in
+            self?.receiveFrame(screen: screen, frame: frame, duration: duration)
         }
         bridge.onEvent = { [weak self] event in
             Task { @MainActor in
@@ -265,6 +276,8 @@ final class ViewerSessionManager: ObservableObject {
                         self.isConnected = state == "connected"
                     }
                     if let message = event["message"] as? String { self.status = message }
+                } else if event["type"] as? String == "screens" {
+                    self.receiveScreens(event)
                 } else if event["type"] as? String == "clipboard-text",
                           let text = event["text"] as? String,
                           ViewerClipboardPolicy.permits(text) {
@@ -286,6 +299,51 @@ final class ViewerSessionManager: ObservableObject {
             authorization: authorization
         )
         engine = bridge
+    }
+
+    private func receiveFrame(screen: Int, frame: Data, duration: UInt32) {
+        guard (0..<4).contains(screen), !frame.isEmpty, duration > 0 else { return }
+        screenFrames[screen] = frame
+        screenFrameDurations[screen] = duration
+        if screen == 0 {
+            latestFrame = frame
+            frameDurationUS = duration
+        }
+        if !screens.contains(where: { $0.index == screen }) {
+            screens.append(ViewerScreenDescriptor(
+                index: screen, name: "화면 \(screen + 1)", width: 1, height: 1
+            ))
+            screens.sort { $0.index < $1.index }
+        }
+    }
+
+    private func receiveScreens(_ event: [String: Any]) {
+        guard let values = event["screens"] as? [[String: Any]], values.count <= 4 else { return }
+        var next: [ViewerScreenDescriptor] = []
+        var previous = -1
+        for value in values {
+            guard let index = value["index"] as? Int, (0..<4).contains(index), index > previous,
+                  let name = value["name"] as? String, !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                  name.count <= 128,
+                  let width = value["width"] as? Int, (1...32_768).contains(width),
+                  let height = value["height"] as? Int, (1...32_768).contains(height) else { return }
+            next.append(ViewerScreenDescriptor(index: index, name: name, width: width, height: height))
+            previous = index
+        }
+        screens = next
+        let activeSlots = Set(next.map(\.index))
+        screenFrames = screenFrames.filter { activeSlots.contains($0.key) }
+        screenFrameDurations = screenFrameDurations.filter { activeSlots.contains($0.key) }
+        latestFrame = screenFrames[0]
+        if let duration = screenFrameDurations[0] { frameDurationUS = duration }
+    }
+
+    private func clearVideoFrames() {
+        latestFrame = nil
+        screenFrames.removeAll()
+        screenFrameDurations.removeAll()
+        screens.removeAll()
+        frameDurationUS = 16_667
     }
 
     private func sendRelease() {

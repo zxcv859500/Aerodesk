@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -333,11 +334,13 @@ func (e *Engine) newPeer(ctx context.Context, ice []webrtc.ICEServer) (*webrtc.P
 	if err != nil {
 		return nil, err
 	}
-	if _, err = pc.AddTransceiverFromKind(webrtc.RTPCodecTypeVideo, webrtc.RTPTransceiverInit{
-		Direction: webrtc.RTPTransceiverDirectionRecvonly,
-	}); err != nil {
-		_ = pc.Close()
-		return nil, err
+	for range protocol.MaxScreens {
+		if _, err = pc.AddTransceiverFromKind(webrtc.RTPCodecTypeVideo, webrtc.RTPTransceiverInit{
+			Direction: webrtc.RTPTransceiverDirectionRecvonly,
+		}); err != nil {
+			_ = pc.Close()
+			return nil, err
+		}
 	}
 	channel, err := pc.CreateDataChannel("control", nil)
 	if err != nil {
@@ -374,12 +377,27 @@ func (e *Engine) newPeer(ctx context.Context, ice []webrtc.ICEServer) (*webrtc.P
 		if track.Kind() != webrtc.RTPCodecTypeVideo || track.Codec().MimeType != webrtc.MimeTypeH264 {
 			return
 		}
-		go e.readVideo(ctx, track)
+		screen, ok := screenIndexFromTrackID(track.ID())
+		if !ok {
+			return
+		}
+		go e.readVideo(ctx, track, screen)
 	})
 	return pc, nil
 }
 
-func (e *Engine) readVideo(ctx context.Context, track *webrtc.TrackRemote) {
+func screenIndexFromTrackID(id string) (int, bool) {
+	if id == "screen" {
+		return 0, true // Compatibility with the original single-track host.
+	}
+	if !strings.HasPrefix(id, "screen-") {
+		return 0, false
+	}
+	index, err := strconv.Atoi(strings.TrimPrefix(id, "screen-"))
+	return index, err == nil && index >= 0 && index < protocol.MaxScreens
+}
+
+func (e *Engine) readVideo(ctx context.Context, track *webrtc.TrackRemote, screen int) {
 	assembler := &h264RTPAssembler{}
 	var lastTimestamp uint32
 	hasLastTimestamp := false
@@ -405,9 +423,10 @@ func (e *Engine) readVideo(ctx context.Context, track *webrtc.TrackRemote) {
 		}
 		lastTimestamp = packet.Timestamp
 		hasLastTimestamp = true
-		payload := make([]byte, 4+len(frame))
-		binary.BigEndian.PutUint32(payload[:4], duration)
-		copy(payload[4:], frame)
+		payload := make([]byte, 5+len(frame))
+		payload[0] = byte(screen)
+		binary.BigEndian.PutUint32(payload[1:5], duration)
+		copy(payload[5:], frame)
 		if err := e.emit(3, payload); err != nil {
 			return
 		}

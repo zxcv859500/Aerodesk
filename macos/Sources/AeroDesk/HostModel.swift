@@ -12,7 +12,13 @@ final class HostModel: ObservableObject {
     @Published var relayAddress = ""
     @Published var hostKey = ""
     @Published var displays: [SCDisplay] = []
-    @Published var selectedDisplayID: CGDirectDisplayID = 0
+    @Published var selectedDisplayIDs: Set<CGDirectDisplayID> = [] {
+        didSet {
+            if oldValue != selectedDisplayIDs && isSharing && !isBusy {
+                Task { await reconcileCaptures() }
+            }
+        }
+    }
     @Published var isSharing = false
     @Published var isBusy = false
     @Published var isConnected = false
@@ -35,9 +41,12 @@ final class HostModel: ObservableObject {
     private var nextDisplayAckRoundTripSample = 0
     private var lastFrameTimingSummaryNs = DispatchTime.now().uptimeNanoseconds
     private var engine: EngineBridge?
-    private var capture: ScreenCapture?
-    private var pendingViewerResolution: (width: Int, height: Int)?
-    private var captureRecoveryTask: Task<Void, Never>?
+    private var captures: [CGDirectDisplayID: ScreenCapture] = [:]
+    private var displaySlots: [CGDirectDisplayID: Int] = [:]
+    private var pendingViewerResolutions: [Int: (width: Int, height: Int)] = [:]
+    private var captureRecoveryTasks: [CGDirectDisplayID: Task<Void, Never>] = [:]
+    private var captureRecoveryIDs: [CGDirectDisplayID: UUID] = [:]
+    private var screenCapacity = 4
     private var sleepAssertion: IOPMAssertionID?
     private var generation = UUID()
     private var isStopping = false
@@ -69,12 +78,18 @@ final class HostModel: ObservableObject {
     }
 
     func loadDisplays() async {
-        guard !isSharing, !isBusy else { return }
+        guard !isBusy else { return }
         isBusy = true
         errorMessage = nil
-        defer { isBusy = false }
-        do { try await refreshDisplays() }
-        catch { errorMessage = error.localizedDescription }
+        do {
+            try await refreshDisplays()
+            isBusy = false
+            if isSharing { await reconcileCaptures() }
+        } catch {
+            errorMessage = error.localizedDescription
+            isBusy = false
+            if isSharing { await reconcileCaptures() }
+        }
     }
 
     func start() async {
@@ -97,6 +112,7 @@ final class HostModel: ObservableObject {
 
     private func start(session: (sessionID: String, pairID: String, authorization: String)?) async {
         guard !isSharing, !isBusy else { return }
+        screenCapacity = 4
         isBusy = true
         errorMessage = nil
         status = session == nil ? "화면 캡처 준비 중" : "승인된 세션 화면 캡처 준비 중"
@@ -110,8 +126,10 @@ final class HostModel: ObservableObject {
             }
             try await refreshDisplays()
             guard generation == currentGeneration else { return }
-            guard let display = displays.first(where: { $0.displayID == selectedDisplayID }) else {
-                throw HostError.message("공유할 화면을 선택하세요.")
+            let selected = selectedDisplays()
+            guard !selected.isEmpty else { throw HostError.message("공유할 화면을 선택하세요.") }
+            guard selected.count <= screenCapacity else {
+                throw HostError.message("한 번에 최대 \(screenCapacity)개 화면을 공유할 수 있습니다.")
             }
             let room: String
             let token: String
@@ -146,7 +164,6 @@ final class HostModel: ObservableObject {
                 link = viewerLink
             }
             let engine = EngineBridge()
-            let capture = makeCapture(engine: engine, generation: currentGeneration)
             engine.onEvent = { [weak self] event in
                 Task { @MainActor in
                     guard let self, self.generation == currentGeneration else { return }
@@ -161,9 +178,15 @@ final class HostModel: ObservableObject {
                 }
             }
             self.engine = engine
-            self.capture = capture
-            input.displayBounds = CGDisplayBounds(display.displayID)
+            captures.removeAll()
+            displaySlots = Dictionary(uniqueKeysWithValues: selected.enumerated().map { ($0.element.displayID, $0.offset) })
+            for display in selected {
+                if let slot = displaySlots[display.displayID] {
+                    input.setDisplayBounds(CGDisplayBounds(display.displayID), screen: slot)
+                }
+            }
             targetBitrate = 6_000_000
+            pendingViewerResolutions.removeAll()
             try beginPreventingIdleSleep()
             try engine.start(
                 relayURL: addresses.websocket,
@@ -173,14 +196,29 @@ final class HostModel: ObservableObject {
                 sessionID: sessionID,
                 authorization: authorization
             )
-            try await capture.start(display: display, bitrate: targetBitrate)
+            engine.onKeyframeNeeded = { [weak self] screen in
+                guard let self,
+                      let displayID = self.displaySlots.first(where: { $0.value == screen })?.key else { return }
+                self.captures[displayID]?.requestKeyframe()
+            }
+            engine.sendScreens(screenDescriptors(for: selected))
+            let perScreenBitrate = max(500_000, targetBitrate / selected.count)
+            for display in selected {
+                guard let slot = displaySlots[display.displayID] else { continue }
+                let capture = makeCapture(engine: engine, displayID: display.displayID,
+                                          screenIndex: slot, generation: currentGeneration)
+                captures[display.displayID] = capture
+                try await capture.start(display: display, bitrate: perScreenBitrate)
+            }
             guard generation == currentGeneration else {
                 engine.stop()
-                await capture.stop()
+                let staleCaptures = Array(captures.values)
+                captures.removeAll()
+                for capture in staleCaptures { await capture.stop() }
                 return
             }
             isSharing = true
-            applyPendingViewerResolution()
+            applyPendingViewerResolutions()
             viewerLink = link
             linkCopied = false
             refreshPermissions()
@@ -199,16 +237,18 @@ final class HostModel: ObservableObject {
         isStopping = true
         let stoppedGeneration = UUID()
         generation = stoppedGeneration
-        captureRecoveryTask?.cancel()
-        captureRecoveryTask = nil
-        pendingViewerResolution = nil
+        captureRecoveryTasks.values.forEach { $0.cancel() }
+        captureRecoveryTasks.removeAll()
+        captureRecoveryIDs.removeAll()
+        pendingViewerResolutions.removeAll()
         isBusy = true
         defer {
             isStopping = false
             if generation == stoppedGeneration { isBusy = false }
         }
-        let oldCapture = capture
-        capture = nil
+        let oldCaptures = Array(captures.values)
+        captures.removeAll()
+        displaySlots.removeAll()
         let endSession = pairedSessionEndHandler
         pairedSessionEndHandler = nil
         engine?.stop()
@@ -221,20 +261,23 @@ final class HostModel: ObservableObject {
         viewerLink = ""
         linkCopied = false
         status = "공유 중지됨"
-        await oldCapture?.stop()
+        for capture in oldCaptures { await capture.stop() }
         await endSession?()
     }
 
     /// Synchronous cleanup for app termination; macOS tears down capture next.
     func stopImmediately() {
         generation = UUID()
-        captureRecoveryTask?.cancel()
-        captureRecoveryTask = nil
+        captureRecoveryTasks.values.forEach { $0.cancel() }
+        captureRecoveryTasks.removeAll()
+        captureRecoveryIDs.removeAll()
         let endSession = pairedSessionEndHandler
         pairedSessionEndHandler = nil
         engine?.stop()
         endPreventingIdleSleep()
         input.releaseAll()
+        captures.removeAll()
+        displaySlots.removeAll()
         if let endSession { Task { await endSession() } }
     }
 
@@ -264,9 +307,91 @@ final class HostModel: ObservableObject {
         }
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
         displays = content.displays.sorted { $0.displayID < $1.displayID }
+        let available = Set(displays.map(\.displayID))
+        selectedDisplayIDs.formIntersection(available)
         guard !displays.isEmpty else { throw HostError.message("캡처할 수 있는 화면이 없습니다.") }
-        if !displays.contains(where: { $0.displayID == selectedDisplayID }) {
-            selectedDisplayID = displays.first?.displayID ?? 0
+        if selectedDisplayIDs.isEmpty, !isSharing, let first = displays.first {
+            selectedDisplayIDs.insert(first.displayID)
+        }
+    }
+
+    func setScreenSelected(_ displayID: CGDirectDisplayID, selected: Bool) {
+        var next = selectedDisplayIDs
+        if selected {
+            guard next.contains(displayID) || next.count < screenCapacity else {
+                errorMessage = "한 번에 최대 \(screenCapacity)개 화면을 공유할 수 있습니다."
+                return
+            }
+            next.insert(displayID)
+        } else {
+            guard next.count > 1 else {
+                errorMessage = "공유할 화면을 하나 이상 선택하세요."
+                return
+            }
+            next.remove(displayID)
+        }
+        selectedDisplayIDs = next
+    }
+
+    private func selectedDisplays() -> [SCDisplay] {
+        displays.filter { selectedDisplayIDs.contains($0.displayID) }
+    }
+
+    private func screenDescriptors(for selected: [SCDisplay]) -> [[String: Any]] {
+        selected.compactMap { display in
+            guard let slot = displaySlots[display.displayID] else { return nil }
+            return [
+                "index": slot,
+                "name": "화면 \(slot + 1)",
+                "width": max(1, CGDisplayPixelsWide(display.displayID)),
+                "height": max(1, CGDisplayPixelsHigh(display.displayID)),
+            ]
+        }
+    }
+
+    private func reconcileCaptures() async {
+        guard isSharing, !isBusy, let engine else { return }
+        isBusy = true
+        defer { isBusy = false }
+        let selected = selectedDisplays().prefix(screenCapacity)
+        let selectedArray = Array(selected)
+        let nextSlots = Dictionary(uniqueKeysWithValues: selectedArray.enumerated().map { ($0.element.displayID, $0.offset) })
+
+        for (displayID, capture) in Array(captures) {
+            if nextSlots[displayID] == displaySlots[displayID] { continue }
+            captureRecoveryTasks[displayID]?.cancel()
+            captureRecoveryTasks.removeValue(forKey: displayID)
+            captureRecoveryIDs.removeValue(forKey: displayID)
+            captures.removeValue(forKey: displayID)
+            if let slot = displaySlots[displayID] { input.removeDisplayBounds(screen: slot) }
+            await capture.stop()
+        }
+        displaySlots = nextSlots
+        guard !selectedArray.isEmpty else {
+            input.releaseAll()
+            engine.sendScreens([])
+            errorMessage = "공유할 화면을 선택하세요."
+            return
+        }
+        let bitrate = max(500_000, targetBitrate / selectedArray.count)
+        for display in selectedArray where captures[display.displayID] == nil {
+            guard let slot = displaySlots[display.displayID] else { continue }
+            input.setDisplayBounds(CGDisplayBounds(display.displayID), screen: slot)
+            let capture = makeCapture(engine: engine, displayID: display.displayID,
+                                      screenIndex: slot, generation: generation)
+            captures[display.displayID] = capture
+            do {
+                try await capture.start(display: display, bitrate: bitrate)
+            } catch {
+                captures.removeValue(forKey: display.displayID)
+                await capture.stop()
+                errorMessage = "화면 \(slot + 1)을 시작하지 못했습니다: \(error.localizedDescription)"
+            }
+        }
+        let active = selectedArray.filter { captures[$0.displayID]?.isRunning == true }
+        engine.sendScreens(screenDescriptors(for: active))
+        if active.isEmpty {
+            errorMessage = "캡처 중인 화면이 없습니다."
         }
     }
 
@@ -296,15 +421,16 @@ final class HostModel: ObservableObject {
         sleepAssertion = assertionID
     }
 
-    private func makeCapture(engine: EngineBridge, generation expectedGeneration: UUID) -> ScreenCapture {
+    private func makeCapture(engine: EngineBridge, displayID: CGDirectDisplayID,
+                             screenIndex: Int, generation expectedGeneration: UUID) -> ScreenCapture {
         let capture = ScreenCapture()
         capture.onFrame = { [weak engine] bytes, duration, frameID, keyframe, timing in
-            engine?.sendFrame(bytes, durationUS: duration, frameID: frameID, isKeyframe: keyframe,
-                              timing: timing)
+            engine?.sendFrame(screenIndex: screenIndex, bytes, durationUS: duration, frameID: frameID,
+                              isKeyframe: keyframe, timing: timing)
         }
         capture.onFailure = { [weak self, weak capture] message in
             Task { @MainActor in
-                guard let self, let capture, self.capture === capture,
+                guard let self, let capture, self.captures[displayID] === capture,
                       self.generation == expectedGeneration else { return }
                 self.errorMessage = message
                 await self.stop()
@@ -312,94 +438,116 @@ final class HostModel: ObservableObject {
         }
         capture.onResolutionFailure = { [weak self, weak capture] message in
             Task { @MainActor in
-                guard let self, let capture, self.capture === capture,
+                guard let self, let capture, self.captures[displayID] === capture,
                       self.generation == expectedGeneration else { return }
                 self.errorMessage = message
             }
         }
         capture.onStreamFailure = { [weak self, weak capture] message in
             Task { @MainActor in
-                guard let self, let capture, self.capture === capture,
+                guard let self, let capture, self.captures[displayID] === capture,
                       self.generation == expectedGeneration else { return }
-                self.recoverCapture(after: message, generation: expectedGeneration)
+                self.recoverCapture(after: message, displayID: displayID, screenIndex: screenIndex,
+                                    generation: expectedGeneration)
             }
         }
-        engine.onKeyframeNeeded = { [weak capture] in capture?.requestKeyframe() }
         return capture
     }
 
-    private func applyPendingViewerResolution() {
-        guard isSharing, isConnected, let capture, capture.isRunning,
-              let requested = pendingViewerResolution else { return }
-        pendingViewerResolution = nil
-        capture.requestResolution(width: requested.width, height: requested.height)
+    private func applyPendingViewerResolutions() {
+        guard isSharing, isConnected else { return }
+        for (screen, requested) in Array(pendingViewerResolutions) {
+            guard let displayID = displaySlots.first(where: { $0.value == screen })?.key,
+                  let capture = captures[displayID], capture.isRunning else { continue }
+            capture.requestResolution(width: requested.width, height: requested.height)
+            pendingViewerResolutions.removeValue(forKey: screen)
+        }
     }
 
-    private func recoverCapture(after message: String, generation expectedGeneration: UUID) {
-        guard captureRecoveryTask == nil, isSharing else { return }
+    private func cancelPendingViewerResolutions() {
+        pendingViewerResolutions.removeAll()
+        captures.values.forEach { $0.cancelPendingResolution() }
+    }
+
+    private func capture(for screen: Int) -> ScreenCapture? {
+        guard let displayID = displaySlots.first(where: { $0.value == screen })?.key else { return nil }
+        return captures[displayID]
+    }
+
+    private func recoverCapture(after message: String, displayID: CGDirectDisplayID,
+                                screenIndex: Int, generation expectedGeneration: UUID) {
+        guard captureRecoveryTasks[displayID] == nil, isSharing else { return }
+        let recoveryID = UUID()
+        captureRecoveryIDs[displayID] = recoveryID
         errorMessage = message
         status = "화면 캡처를 다시 연결하는 중"
         allowControl = false
         input.releaseAll()
-        captureRecoveryTask = Task { [weak self] in
+        captureRecoveryTasks[displayID] = Task { [weak self] in
             guard let self else { return }
-            await self.retryCapture(generation: expectedGeneration)
+            await self.retryCapture(displayID: displayID, screenIndex: screenIndex,
+                                    generation: expectedGeneration, recoveryID: recoveryID)
         }
     }
 
-    private func retryCapture(generation expectedGeneration: UUID) async {
+    private func retryCapture(displayID: CGDirectDisplayID, screenIndex: Int,
+                              generation expectedGeneration: UUID, recoveryID: UUID) async {
         defer {
-            if generation == expectedGeneration {
-                captureRecoveryTask = nil
+            if captureRecoveryIDs[displayID] == recoveryID {
+                captureRecoveryIDs.removeValue(forKey: displayID)
+                captureRecoveryTasks.removeValue(forKey: displayID)
             }
         }
 
-        let stoppedCapture = capture
-        if capture === stoppedCapture {
-            capture = nil
-        }
+        let stoppedCapture = captures.removeValue(forKey: displayID)
         await stoppedCapture?.stop()
-        while !Task.isCancelled, generation == expectedGeneration {
+        while !Task.isCancelled, generation == expectedGeneration,
+              captureRecoveryIDs[displayID] == recoveryID {
             do {
                 try await Task.sleep(nanoseconds: 1_000_000_000)
                 guard !Task.isCancelled, generation == expectedGeneration,
+                      captureRecoveryIDs[displayID] == recoveryID,
                       let engine else { return }
                 let content = try await SCShareableContent.excludingDesktopWindows(
                     false, onScreenWindowsOnly: true
                 )
-                guard !Task.isCancelled, generation == expectedGeneration, isSharing else { return }
-                guard let display = content.displays.first(where: { $0.displayID == selectedDisplayID })
-                    ?? content.displays.first else {
-                    status = "캡처 가능한 화면을 기다리는 중"
+                guard !Task.isCancelled, generation == expectedGeneration,
+                      captureRecoveryIDs[displayID] == recoveryID, isSharing else { return }
+                guard selectedDisplayIDs.contains(displayID), displaySlots[displayID] == screenIndex else { return }
+                guard let display = content.displays.first(where: { $0.displayID == displayID }) else {
+                    status = "화면 \(screenIndex + 1) 캡처를 기다리는 중"
                     continue
                 }
-                selectedDisplayID = display.displayID
 
-                let replacement = makeCapture(engine: engine, generation: expectedGeneration)
-                capture = replacement
-                input.displayBounds = CGDisplayBounds(display.displayID)
+                let replacement = makeCapture(engine: engine, displayID: displayID,
+                                              screenIndex: screenIndex, generation: expectedGeneration)
+                captures[displayID] = replacement
+                input.setDisplayBounds(CGDisplayBounds(display.displayID), screen: screenIndex)
                 do {
-                    try await replacement.start(display: display, bitrate: targetBitrate)
+                    let bitrate = max(500_000, targetBitrate / max(1, captures.count))
+                    try await replacement.start(display: display, bitrate: bitrate)
                 } catch {
-                    if capture === replacement { capture = nil }
+                    if captures[displayID] === replacement { captures.removeValue(forKey: displayID) }
                     await replacement.stop()
                     errorMessage = error.localizedDescription
                     continue
                 }
 
-                guard !Task.isCancelled, generation == expectedGeneration else {
-                    if capture === replacement { capture = nil }
+                guard !Task.isCancelled, generation == expectedGeneration,
+                      captureRecoveryIDs[displayID] == recoveryID else {
+                    if captures[displayID] === replacement { captures.removeValue(forKey: displayID) }
                     await replacement.stop()
                     return
                 }
                 errorMessage = nil
                 status = isConnected ? "원격 사용자 연결됨" : "접속 대기 중"
-                applyPendingViewerResolution()
+                engine.sendScreens(screenDescriptors(for: selectedDisplays().filter { captures[$0.displayID]?.isRunning == true }))
+                applyPendingViewerResolutions()
                 return
             } catch {
                 if Task.isCancelled { return }
                 errorMessage = error.localizedDescription
-                status = "캡처 가능한 화면을 기다리는 중"
+                status = "화면 \(screenIndex + 1) 캡처를 기다리는 중"
             }
         }
     }
@@ -420,49 +568,57 @@ final class HostModel: ObservableObject {
             case "ready":
                 status = "접속 대기 중"
                 isConnected = false
-                pendingViewerResolution = nil
-                capture?.cancelPendingResolution()
+                cancelPendingViewerResolutions()
                 allowControl = false
                 input.releaseAll()
             case "connected":
                 status = "원격 사용자 연결됨"
                 isConnected = true
-                capture?.requestKeyframe()
+                captures.values.forEach { $0.requestKeyframe() }
+                applyPendingViewerResolutions()
             case "disconnected":
                 status = "접속 대기 중 · 연결 종료됨"
                 isConnected = false
-                pendingViewerResolution = nil
-                capture?.cancelPendingResolution()
+                cancelPendingViewerResolutions()
                 allowControl = false
                 input.releaseAll()
             case "error":
                 status = "연결 오류"
                 isConnected = false
-                pendingViewerResolution = nil
-                capture?.cancelPendingResolution()
+                cancelPendingViewerResolutions()
                 allowControl = false
                 input.releaseAll()
                 errorMessage = event["message"] as? String ?? "중계 서버 연결 상태를 확인하세요."
             default: break
             }
-        case "keyframe": capture?.requestKeyframe()
+        case "screen-capacity":
+            guard let count = event["count"] as? Int, (1...4).contains(count) else { return }
+            screenCapacity = count
+            let selected = selectedDisplays()
+            if selected.count > count {
+                selectedDisplayIDs = Set(selected.prefix(count).map(\.displayID))
+            }
+        case "keyframe": captures.values.forEach { $0.requestKeyframe() }
         case "bitrate":
             if let bps = event["bps"] as? Int, (500_000...20_000_000).contains(bps) {
                 targetBitrate = bps
-                capture?.updateBitrate(bps)
+                let perScreen = max(500_000, bps / max(1, captures.count))
+                captures.values.forEach { $0.updateBitrate(perScreen) }
             }
         case "resize":
             guard isConnected,
                   let width = event["width"] as? Int,
                   let height = event["height"] as? Int else { return }
-            if isSharing, let capture, capture.isRunning {
+            let screen = event["screen"] as? Int ?? 0
+            if isSharing, let capture = capture(for: screen), capture.isRunning {
                 capture.requestResolution(width: width, height: height)
             } else {
-                pendingViewerResolution = (width, height)
+                pendingViewerResolutions[screen] = (width, height)
             }
         case "release": input.releaseAll()
         case "frame-sent": recordFrameTiming(event)
         case "frame-presented": recordFramePresentation(event)
+        case "screens": break
         case "pointer", "key", "wheel":
             guard isSharing, isConnected else { return }
             let trusted = AXIsProcessTrusted()

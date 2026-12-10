@@ -1186,3 +1186,25 @@ unified log 요약을 확인했고, 각 요약은 256개 표본을 포함했습�
 `relay` candidate가 선택된 연결의 영상과 입력까지 확인한 후 TURN 경유 성공으로
 기록합니다. CI의 macOS 빌드는 GUI 권한 승인과 실제 사람이 조작하는 데스크톱
 환경을 대체하지 않습니다.
+
+## AD-036 다중 화면 합성 검증 — 실디스플레이 미검증
+
+2026-12-10 Cloud Linux에서 아래를 실행했습니다.
+
+- `/tmp/aerodesk-go/bin/go vet ./...`
+- `/tmp/aerodesk-go/bin/go test -race ./...`
+- `npm --prefix web test` (21개 통과)
+- `npm run test:e2e` (direct local WebRTC, host 후보)
+- `E2E_TURN=1 npm run test:e2e` (강제 local TURN, 양쪽 relay 후보)
+
+통합 시험은 합성 H.264 두 track을 동시에 송출하고, 화면 목록에서 두 번째 slot을 제거·복원해도
+같은 PeerConnection과 미리 협상한 transceiver가 유지되는지 확인합니다. 두 화면별 resize와
+pointer 입력이 각 screen index로 도착하고, 브라우저의 표시 callback RTP timestamp가 올바른
+screen/frame ID에 연결되는지도 확인합니다. Go native viewer 시험은 screen index가 붙은 두 frame과
+screen metadata packet을 검증하고, Windows viewer의 fake DOM/data-channel 시험은 화면 목록 변경,
+resize, 두 번째 화면 입력 전달을 확인합니다.
+
+제한: 여기서 사용한 화면은 합성 H.264이며 macOS의 ScreenCaptureKit이나 Windows WebView2 실제
+호스트·입력 장치가 아닙니다. macOS 앱 Swift 빌드와 Windows .NET 앱 빌드는 해당 PR의 macOS/Windows
+CI job에서 확인해야 합니다. 외장 모니터, 실제 Retina scaling, 화면 분리/재연결, OS 권한, 실제 입력
+효과는 검증하지 않았으므로 AD-036은 TODO에서 미완료 상태로 둡니다.

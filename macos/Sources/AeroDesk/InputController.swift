@@ -6,21 +6,29 @@ import CoreGraphics
 /// isolated to the main actor so disconnect cleanup cannot race with key-down.
 @MainActor
 final class InputController {
-    var displayBounds: CGRect = .zero {
-        didSet {
-            if oldValue != displayBounds { releaseAll() }
-        }
-    }
+    private var displayBoundsByScreen: [Int: CGRect] = [:]
 
     private let source = CGEventSource(stateID: .privateState)
     private var heldKeys = Set<String>()
     private var heldButtons = Set<Int>()
     private var lastPosition = CGPoint.zero
     private var hasPointerPosition = false
+    private var pointerScreen: Int?
     private var clickCounts: [Int: Int64] = [:]
     private var lastClick: (button: Int, point: CGPoint, time: TimeInterval, count: Int64)?
     private var wheelRemainderX = 0.0
     private var wheelRemainderY = 0.0
+
+    func setDisplayBounds(_ bounds: CGRect, screen: Int) {
+        guard (0..<4).contains(screen) else { return }
+        if displayBoundsByScreen[screen] != bounds { releaseAll() }
+        displayBoundsByScreen[screen] = bounds
+    }
+
+    func removeDisplayBounds(screen: Int) {
+        if pointerScreen == screen { releaseAll() }
+        displayBoundsByScreen.removeValue(forKey: screen)
+    }
 
     /// `release` is honored even when control is disabled. The owner must also
     /// call releaseAll on transport loss, sharing stop, and permission changes.
@@ -56,6 +64,7 @@ final class InputController {
         clickCounts.removeAll()
         lastClick = nil
         hasPointerPosition = false
+        pointerScreen = nil
         wheelRemainderX = 0
         wheelRemainderY = 0
     }
@@ -95,6 +104,10 @@ final class InputController {
     }
 
     private func handlePointer(_ event: [String: Any]) {
+        let screen = event["screen"] as? Int ?? 0
+        guard let displayBounds = displayBoundsByScreen[screen],
+              (0..<4).contains(screen),
+              heldButtons.isEmpty || pointerScreen == screen else { return }
         guard let action = event["action"] as? String,
               action == "move" || action == "down" || action == "up",
               let x = finiteNumber(event["x"]), let y = finiteNumber(event["y"]),
@@ -110,6 +123,7 @@ final class InputController {
                             y: displayBounds.minY + CGFloat(y) * (displayBounds.height - 1))
         lastPosition = point
         hasPointerPosition = true
+        pointerScreen = screen
         postMouse(button: Int(buttonValue), action: action, point: point)
     }
 
@@ -164,6 +178,8 @@ final class InputController {
     }
 
     private func handleWheel(_ event: [String: Any]) {
+        let screen = event["screen"] as? Int ?? 0
+        guard let bounds = displayBoundsByScreen[screen], (0..<4).contains(screen) else { return }
         guard let dx = finiteNumber(event["dx"]), let dy = finiteNumber(event["dy"]) else { return }
         // DOM positive deltas scroll down/right; Quartz positive deltas scroll
         // up/left. Retain subpixel remainders from trackpads between messages.
@@ -178,7 +194,15 @@ final class InputController {
                                        wheelCount: 2, wheel1: vertical,
                                        wheel2: horizontal, wheel3: 0) else { return }
         wheelEvent.flags = flags
-        if hasPointerPosition { wheelEvent.location = lastPosition }
+        if pointerScreen == screen, hasPointerPosition {
+            wheelEvent.location = lastPosition
+        } else {
+            guard heldButtons.isEmpty else { return }
+            wheelEvent.location = CGPoint(x: bounds.midX, y: bounds.midY)
+            pointerScreen = screen
+            lastPosition = wheelEvent.location
+            hasPointerPosition = true
+        }
         wheelEvent.post(tap: .cghidEventTap)
     }
 
