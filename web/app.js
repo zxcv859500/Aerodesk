@@ -12,6 +12,10 @@ import {
 import { recoveryDecision, shouldRetryRelayError } from "./recovery.js";
 import { createTelemetry, setBoundedMapEntry } from "./telemetry.js";
 import { resolutionRequest } from "./resolution.js";
+import {
+  turnCredentialRenewalDelay,
+  usesRelayCandidatePair,
+} from "./turn-credentials.js";
 
 const $ = (id) => document.getElementById(id);
 const video = $("remote-video");
@@ -277,6 +281,7 @@ function closeSession(context = current) {
   if (context === current) setControl(false);
   clearTimeout(context.connectionTimer);
   clearTimeout(context.recoveryTimer);
+  clearTurnCredentialRenewal(context);
   context.resolutionTimers?.forEach(clearTimeout);
   clearInterval(context.statsTimer);
   context.cancelGather?.();
@@ -488,7 +493,7 @@ function fail(context, message) {
   showMessage(message, true);
 }
 
-function recover(context, message) {
+function recover(context, message, plannedTurnRenewal = false) {
   if (
     !context?.active ||
     (!context.wasConnected && context.recoveryAttempts === 0) ||
@@ -501,9 +506,14 @@ function recover(context, message) {
     return;
   }
   context.recoveryScheduled = true;
+  clearTurnCredentialRenewal(context);
   setControl(false);
   setState("recovering");
-  showMessage("연결이 끊겨 새 연결을 준비하고 있습니다.");
+  showMessage(
+    plannedTurnRenewal
+      ? "중계 자격 증명을 갱신하기 위해 새 연결을 준비하고 있습니다."
+      : "연결이 끊겨 새 연결을 준비하고 있습니다.",
+  );
   context.recoveryTimer = setTimeout(() => {
     if (!context.active) return;
     const profile = activeProfile;
@@ -511,6 +521,46 @@ function recover(context, message) {
     closeSession(context);
     connectProfile(profile, attempts);
   }, decision.delayMs);
+}
+
+function clearTurnCredentialRenewal(context) {
+  clearTimeout(context.turnCredentialRenewalTimer);
+  context.turnCredentialRenewalTimer = null;
+}
+
+function updateTurnCredentialRenewal(context, pc, report) {
+  if (
+    !context.active ||
+    context.pc !== pc ||
+    pc.connectionState !== "connected"
+  )
+    return;
+  if (!usesRelayCandidatePair(report)) {
+    clearTurnCredentialRenewal(context);
+    return;
+  }
+  const renewalDelay = turnCredentialRenewalDelay(context.iceServers);
+  if (renewalDelay === null || context.turnCredentialRenewalTimer) return;
+  context.turnCredentialRenewalTimer = setTimeout(() => {
+    context.turnCredentialRenewalTimer = null;
+    void pc
+      .getStats()
+      .then((currentReport) => {
+        if (
+          !context.active ||
+          context.pc !== pc ||
+          pc.connectionState !== "connected" ||
+          !usesRelayCandidatePair(currentReport)
+        )
+          return;
+        recover(
+          context,
+          "중계 자격 증명을 갱신할 수 없습니다. 연결을 다시 시도합니다.",
+          true,
+        );
+      })
+      .catch(() => {});
+  }, renewalDelay);
 }
 
 function relayError(message) {
@@ -553,6 +603,7 @@ async function startPeer(context, iceServers) {
   if (context.pc || !context.active) return;
   if (!Array.isArray(iceServers))
     throw new Error("중계 서버의 연결 설정이 올바르지 않습니다.");
+  context.iceServers = iceServers;
   if (
     context.relayOnly &&
     !iceServers.some((server) =>
@@ -719,6 +770,7 @@ async function startPeer(context, iceServers) {
 
 async function updateStats(context) {
   if (!context.active || !context.pc || context.collectingStats) return;
+  const pc = context.pc;
   const id = ++context.pingID;
   if (context.pings.size >= 5)
     context.pings.delete(context.pings.keys().next().value);
@@ -726,8 +778,9 @@ async function updateStats(context) {
   sendControl({ type: "ping", id });
   context.collectingStats = true;
   try {
-    const stats = await context.pc.getStats();
-    if (!context.active) return;
+    const stats = await pc.getStats();
+    if (!context.active || context.pc !== pc) return;
+    updateTurnCredentialRenewal(context, pc, stats);
     const videoReports = [];
     for (const report of stats.values()) {
       if (report.type === "candidate-pair" && report.state === "succeeded" && report.nominated) {
@@ -895,6 +948,7 @@ function connectProfile(profile, recoveryAttempts = 0) {
     active: true,
     recoveryAttempts,
     recoveryScheduled: false,
+    turnCredentialRenewalTimer: null,
     wasConnected: false,
     pings: new Map(),
     pingID: 0,

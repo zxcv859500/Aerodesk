@@ -361,7 +361,7 @@ UI는 Microsoft Remote Desktop처럼 PC 목록과 원격 세션을 분리하는 
   - 근거: [RDP 격차 분석](docs/rdp-gap-analysis.md), 공식 Microsoft 자료 링크와
     현재 AeroDesk 구현을 영역별로 대조했습니다. 성능 동등성은 주장하지 않고
     AD-005·AD-013의 측정 대상으로 분리했습니다.
-- [ ] **AD-015 · 세션 연속성·재연결·TURN 자격 증명 갱신 — 외부 환경 필요**
+- [ ] **AD-015 · 세션 연속성·재연결·TURN 자격 증명 갱신 — 가상 갱신 구현, 외부 실측 미검증**
   - 구현: viewer 연결 끊김 뒤 최대 3회 제한 백오프로 signaling을 새로 인증하고 새 ICE/TURN
     설정으로 재협상합니다. TURN 자격 증명은 viewer 재접속 때 viewer와 host 양쪽에 다시 발급합니다.
   - Cloud 가상 회귀 (2026-12-07): E2E에서 연결된 viewer의 signaling WebSocket을 닫아
@@ -389,7 +389,8 @@ UI는 Microsoft Remote Desktop처럼 PC 목록과 원격 세션을 분리하는 
     자동 갱신, 외부 relay 장애를 검증하지 않습니다.
   - 미완료: viewer의 WebSocket 종료와 relay 및 Pion TURN fixture 재기동은 로컬 fault injection입니다.
     실제 네트워크 전환, 운영 relay/coturn 장애·재시작, 12시간 자격 증명 만료 전후와 무중단 갱신은
-    확인하지 않았으며 AD-004/AD-006 환경이 필요합니다.
+    확인하지 않았습니다. 실기기·운영 relay·외부망에서만 확인할 조건은 미검증으로 유지하고,
+    이 조건을 가상으로 구현·검증할 수 있는 후속 작업은 계속 진행합니다.
   - 병합 근거: PR [#42](https://github.com/zxcv859500/Aerodesk/pull/42)의 최종 head
     `35a705ad4a00235adbbacc0c6210dfc0350be94e`를 같은 독립 리뷰어가 재검토해 처음 발견한
     복구 영상 프레임 확인 문제의 해결과 남은 실행 가능 지적 없음을 확인했습니다. GitHub Actions
@@ -398,6 +399,20 @@ UI는 Microsoft Remote Desktop처럼 PC 목록과 원격 세션을 분리하는 
     `6d92fc3ad2a631181dc19ca650f96d3e88e9be1b`로 병합됐고 `origin/main`에서 같은 SHA를 확인했습니다.
   - 후속 PR [#71](https://github.com/zxcv859500/Aerodesk/pull/71) merge 기록: head `4954e6d31a63cccf3b248b7eaff576552649652f`의 [독립 리뷰](https://github.com/zxcv859500/Aerodesk/pull/71#pullrequestreview-6228352456)는 두 변경 파일과 만료 거부 판정을 검토해 발견 사항 없음으로 기록했습니다. `bash -n scripts/test-turn-tls.sh`와 Docker coturn TLS/유효 할당/만료 거부/TEST-NET peer 시험이 로컬에서 통과했고, 같은 시험을 두 차례 실행했습니다. Actions run/status와 필수 체크는 보고되지 않았으며 로컬 결과만 사용했습니다. PR은 squash merge commit `501e679bf572d51f2480d5d95761cfde08e0d548`로 병합됐고 `origin/main`에서 같은 SHA를 확인했습니다. 실제 12시간 만료, 브라우저 자동 갱신, 외부망과 실기기 검증은 계속 미완료입니다.
   - PR #75 병합 근거 (2026-12-07): 최신 head `891f74c143cde4ba3bb32c0f420335b2f648ac56`의 [독립 리뷰](https://github.com/zxcv859500/Aerodesk/pull/75#issuecomment-7497065074)는 loopback listener 경계, TURN 프로세스 재시작 후 새 peer·영상·credential fingerprint·`relay/relay` 확인과 문서의 미완료 범위를 검토해 실행 가능한 발견 사항 없음을 확인했습니다. PR Actions run [47925113950](https://github.com/zxcv859500/Aerodesk/actions/runs/47925113950)의 Linux `engine-and-viewer`, macOS `macos-build`, Windows `windows-and-viewer`가 모두 성공했고 직접·강제 TURN E2E를 포함합니다. 동일 head의 push run `47925069817`도 성공했으며 branch 필수 checks는 설정되지 않았습니다. 로컬 Docker Go race/vet/build, 브라우저 단위 12/12, direct 72프레임 및 forced-TURN 72·73프레임 재시작 복구 시험도 통과했습니다. PR #75는 squash merge commit `311ab94ac25dca309085e54dbe487038c9e691e8`로 병합됐고 GitHub Merged 상태와 `origin/main` ancestry에서 확인했습니다. 실제 12시간 만료, 운영 coturn·외부망 복구와 무중단 자격 증명 갱신은 미검증 상태로 남습니다.
+  - 2026-12-10 가상 TURN 갱신 후속: 일반 browser room viewer가 TURN username의 만료 시각을 읽고,
+    transport의 selectedCandidatePairId를 통해 실제 활성 ICE 후보 쌍이 relay일 때 만료 여유 5분
+    (짧은 TTL은 10%)을 두고 bounded reconnect를 시작합니다. 기존 초당 stats 경로가 ICE route 변경을
+    반영해 타이머를 갱신하며, 타이머 실행 직전에도 활성 후보를 재확인합니다. 새 signaling 등록에서
+    viewer와 host의 TURN 자격 증명을 다시 발급하고 새 peer에서 영상을 복구합니다.
+    direct ICE 및 STUN 전용 연결은 갱신 재접속을 예약하지 않습니다. `npm --prefix web test` 26/26,
+    `go test -race -gcflags='github.com/kazzmir/opus-go/...=-d=checkptr=0' -buildvcs=false ./...`,
+    `go vet -buildvcs=false ./...`, engine·TURN fixture 빌드, `node --check scripts/e2e.mjs`,
+    `git diff --check`가 통과했습니다. 합성 H.264 direct E2E는 `host/host`에서 157프레임, forced local TURN
+    E2E는 `relay/relay`에서 152프레임을 디코딩했습니다. 강제 TURN 시험은 stale relay pair와 선택된 host pair
+    통계를 함께 주입해 재접속이 일어나지 않는 것을 확인한 뒤, 갱신을 실행해 새 username fingerprint와
+    새 peer 영상 10프레임을 확인했습니다. 전체 명령·환경은 [가상 검증 기록](docs/validation.md#ad-015-가상-turn-자격-증명-갱신-2026-12-10)에 있습니다.
+    실제 12시간 만료 전후·운영 coturn·외부망 복구·macOS capture와 장시간 동작은 확인하지 않았으므로
+    AD-015는 미완료입니다. 이번 계획 재접속은 무중단 갱신이 아닙니다.
 - [x] **AD-016 · 동적 해상도·다중 디스플레이 범위 결정 — 완료 (설계 결정만)**
   - 코드 확인: 호스트는 공유 시작 전에 `SCDisplay` 하나를 선택하고, 캡처 시작 시
     원본 픽셀 크기를 최대 1920×1080으로 축소해 H.264 인코더와 ScreenCaptureKit 설정을
@@ -532,7 +547,8 @@ UI는 Microsoft Remote Desktop처럼 PC 목록과 원격 세션을 분리하는 
     이는 Cloud의 합성 영상·로컬 relay/TURN·브라우저 fault injection입니다. 실기기 입력, 실제
     외부망 전환/패킷 손실, 운영 relay, 장시간 자원 누적, 12시간 만료와 Mac 잠자기는 확인하지 않아
     AD-006은 미완료로 유지합니다.
-  - 현재 제한: TURN 자격 증명의 무중단 갱신은 구현되지 않아 재접속이 필요합니다.
+  - 현재 제한: TURN 자격 증명의 무중단 갱신은 구현되지 않아 재접속이 필요합니다. 일반 browser room
+    viewer는 relay 후보를 사용할 때 만료 전 계획 재접속으로 갱신하며, 실제 12시간 만료 전후는 검증하지 않았습니다.
   - PR [#72](https://github.com/zxcv859500/Aerodesk/pull/72) merge 기록: 최종 head `44db892a26a16fd04c5ceb41bac2a914af465501`의 [독립 리뷰](https://github.com/zxcv859500/Aerodesk/pull/72#issuecomment-7494262967)는 50회 연결 churn 테스트와 TODO 경계를 검토해 실행 가능한 지적 없음으로 확인했습니다. Docker `go test -race ./internal/relay -run TestViewerReconnectChurnReleasesRelayResources -count=5`, `go test -race ./...`, `go vet ./...`가 통과했고, PR run [47905237182](https://github.com/zxcv859500/Aerodesk/actions/runs/47905237182)의 Linux·Windows·macOS job도 모두 성공했습니다. 중복 push run [47904795488](https://github.com/zxcv859500/Aerodesk/actions/runs/47904795488)은 Linux·Windows 성공, macOS는 PR run 완료 후 quota 절약을 위해 취소했습니다. 필수 체크는 설정되지 않았습니다. PR #72는 squash merge commit `d2602e3f8b9ed516775353f66de481c77135d58d`로 병합됐고 `origin/main`에서 확인했습니다. 12시간 장기 실행, heap/RSS 누적, TURN·외부망·영상/입력·Mac 잠자기 동작은 계속 미검증입니다.
 
   - PR #76 병합 근거 (2026-12-07): head `1f1e7fb9f83ab8a4edd2fd69566e1284187fbefa`의 [첫 리뷰](https://github.com/zxcv859500/Aerodesk/pull/76#issuecomment-7497483298)는 일반 `release` 이벤트 개수로 viewer 메시지와 peer teardown을 구분하지 못한 점을 지적했습니다. [같은 리뷰어의 재리뷰](https://github.com/zxcv859500/Aerodesk/pull/76#issuecomment-7497713960)는 telemetry ID로 viewer release 전송·수신과 untagged teardown release를 분리한 수정을 확인해 실행 가능한 추가 지적이 없다고 했습니다. PR run [47930751159](https://github.com/zxcv859500/Aerodesk/actions/runs/47930751159)은 Linux·Windows 성공 후 macOS job을 취소했으며 검증 근거로 세지 않았습니다. 동일 최종 head의 push run [47930740898](https://github.com/zxcv859500/Aerodesk/actions/runs/47930740898)은 Linux·macOS·Windows job 모두 성공했습니다. 필수 branch checks는 설정되지 않았습니다. 로컬 웹 단위 12/12, direct `host/host` 70프레임, forced TURN `relay/relay` 72프레임 E2E가 통과했고 두 경로에서 viewer의 telemetry-tagged release는 peer teardown 전에 도착하지 않았지만 host teardown의 별도 `release`는 관찰됐습니다. PR #76은 squash merge commit `d8064043191ce91cb6929d0555c095afee4d7539`로 병합됐고 GitHub Merged 상태 및 `origin/main` ancestry에서 확인했습니다. 실제 macOS CGEvent로 OS 키 해제, 외부 네트워크 변경, 장시간 자원 누적, 12시간 TURN 만료와 잠자기 검증은 계속 미완료입니다.

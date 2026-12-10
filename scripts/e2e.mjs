@@ -457,6 +457,15 @@ try {
       const originalClearTimeout = window.clearTimeout.bind(window);
       window.__testHoldNextRecoveryTimer = false;
       window.__testHeldRecoveryTimer = null;
+      window.__testCaptureTurnRenewal = forceTURN;
+      window.__testTurnRenewal = null;
+      window.__testRunTurnRenewal = () => {
+        const renewal = window.__testTurnRenewal;
+        if (!renewal) throw new Error("scheduled TURN credential renewal was not found");
+        window.__testTurnRenewal = null;
+        originalClearTimeout(renewal.id);
+        renewal.callback();
+      };
       window.setTimeout = (callback, delay, ...args) => {
         if (window.__testHoldNextRecoveryTimer && delay === 1000) {
           window.__testHoldNextRecoveryTimer = false;
@@ -467,7 +476,15 @@ try {
           };
           return id;
         }
-        return originalSetTimeout(callback, delay, ...args);
+        const id = originalSetTimeout(callback, delay, ...args);
+        if (window.__testCaptureTurnRenewal && delay > 60 * 60 * 1000) {
+          window.__testTurnRenewal = {
+            id,
+            delay,
+            callback: () => callback(...args),
+          };
+        }
+        return id;
       };
       window.__testReleaseHeldRecoveryTimer = () => {
         const held = window.__testHeldRecoveryTimer;
@@ -1306,6 +1323,90 @@ try {
     const turnRestartCandidate = await selectedCandidate(page);
     assert.deepEqual(turnRestartCandidate, { local: "relay", remote: "relay" });
   }
+  let turnCredentialRenewalFrames = null;
+  if (forceTURN) {
+    const peersBeforeDirectRoute = await page.evaluate(() => window.__testPeers.length);
+    const scheduledDelay = await page.evaluate(
+      () => window.__testTurnRenewal?.delay ?? null,
+    );
+    assert.ok(scheduledDelay > 0, "viewer schedules renewal before TURN credentials expire");
+    await page.evaluate(async () => {
+      const pc = window.__testPeers.at(-1);
+      const originalGetStats = pc.getStats.bind(pc);
+      const report = await originalGetStats();
+      const directReport = new Map(
+        Array.from(report.values(), (stat) => [stat.id, { ...stat }]),
+      );
+      for (const stat of directReport.values()) {
+        if (stat.type === "candidate-pair") stat.selected = false;
+        if (stat.type === "transport") stat.selectedCandidatePairId = "test-direct-pair";
+      }
+      directReport.set("test-direct-local", {
+        id: "test-direct-local", type: "local-candidate", candidateType: "host",
+      });
+      directReport.set("test-direct-remote", {
+        id: "test-direct-remote", type: "remote-candidate", candidateType: "host",
+      });
+      directReport.set("test-direct-pair", {
+        id: "test-direct-pair", type: "candidate-pair", state: "succeeded",
+        nominated: true, selected: true,
+        localCandidateId: "test-direct-local",
+        remoteCandidateId: "test-direct-remote",
+      });
+      window.__testRestoreTurnStats = () => { pc.getStats = originalGetStats; };
+      pc.getStats = async () => directReport;
+      window.__testRunTurnRenewal();
+    });
+    await page.waitForTimeout(1200);
+    assert.deepEqual(
+      await page.evaluate(() => ({
+        state: document.body.dataset.state,
+        peers: window.__testPeers.length,
+      })),
+      { state: "connected", peers: peersBeforeDirectRoute },
+      "a stale relay pair does not renew after the active route changes to direct",
+    );
+    await page.evaluate(() => window.__testRestoreTurnStats());
+    await page.waitForFunction(
+      () => (window.__testTurnRenewal?.delay ?? 0) > 0,
+      null,
+      { timeout: 5000 },
+    );
+
+    const peersBeforeRenewal = await page.evaluate(() => window.__testPeers.length);
+    const hostConnectionsBeforeRenewal = events.filter(
+      (event) => event.type === "status" && event.state === "connected",
+    ).length;
+    const credentialsBeforeRenewal = turnCredentialFingerprints.length;
+    const previousCredential = turnCredentialFingerprints.at(-1);
+    await page.evaluate(() => window.__testRunTurnRenewal());
+    await page.waitForFunction(
+      (previousPeers) =>
+        document.body.dataset.state === "connected" &&
+        window.__testPeers.length > previousPeers,
+      peersBeforeRenewal,
+      { timeout: 25000 },
+    );
+    await waitForVideo(page);
+    await waitForAudio(page);
+    turnCredentialRenewalFrames = await waitForDecodedFrames(page);
+    await until(
+      () =>
+        events.filter((event) => event.type === "status" && event.state === "connected")
+          .length > hostConnectionsBeforeRenewal,
+      "host renegotiates after planned TURN credential renewal",
+    );
+    await until(
+      () => turnCredentialFingerprints.length > credentialsBeforeRenewal,
+      "viewer receives credentials after planned TURN renewal",
+    );
+    assert.notEqual(
+      turnCredentialFingerprints.at(-1),
+      previousCredential,
+      "planned TURN renewal replaces the credentials",
+    );
+    assert.deepEqual(await selectedCandidate(page), { local: "relay", remote: "relay" });
+  }
   await page.locator("#control-toggle").check();
   await page.locator("#session-options > summary").click();
   let hostClipboardRequests = events.filter(
@@ -1362,6 +1463,7 @@ try {
         automaticRecovery: true,
         viewerReleaseDelivered,
         turnCredentialsRefreshed,
+        turnCredentialRenewalFrames,
         recoveryFrames,
         webSocketErrorRecoveryFrames,
         relayRestartFrames,
@@ -1396,7 +1498,11 @@ try {
           "viewer retries before host re-authentication after active relay restart",
           "host re-registration gated until viewer retry is observed",
           ...(forceTURN
-            ? ["viewer recovery after local TURN fixture restart"]
+            ? [
+                "viewer recovery after local TURN fixture restart",
+                "stale relay candidate stats do not trigger renewal after selected direct-pair stats",
+                "planned viewer TURN credential renewal and video recovery",
+              ]
             : []),
           "mobile layout",
           "no JS runtime errors",
