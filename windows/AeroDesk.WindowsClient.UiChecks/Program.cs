@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Automation;
+using System.Windows.Automation.Peers;
 using System.Windows.Interop;
 using System.Windows.Threading;
 using AeroDesk.WindowsClient;
@@ -69,10 +70,31 @@ internal static class Program
         Assert(picker.Current.Name == "연결할 PC", "paired host picker has a localized accessible name");
         Assert(refresh.Current.Name == "기기 새로 고침", "refresh button has an accessible name");
         Assert(status.Current.ControlType == ControlType.Text && status.Current.Name.Contains("Virtual Windows Host"), "session state is exposed as live text");
-        var liveSetting = status.GetCurrentPropertyValue(AutomationElementIdentifiers.LiveSettingProperty, true);
+        var liveSettingProperty = AutomationElementIdentifiers.LiveSettingProperty;
+        var statusPeer = UIElementAutomationPeer.FromElement(window.SessionStatus);
+        Console.WriteLine($"LiveSetting UIA property: {liveSettingProperty?.ProgrammaticName ?? "unavailable"}; " +
+            $"WPF peer: {statusPeer?.GetType().FullName ?? "unavailable"}; peer value: {statusPeer?.GetLiveSetting()}");
+        var liveSetting = liveSettingProperty is null
+            ? AutomationElement.NotSupported
+            : status.GetCurrentPropertyValue(liveSettingProperty, true);
         Assert(Equals(liveSetting, AutomationLiveSetting.Polite) ||
             liveSetting is int liveSettingValue && liveSettingValue == (int)AutomationLiveSetting.Polite,
             $"session status exposes a polite live-region setting; actual value: {liveSetting} ({liveSetting?.GetType().FullName ?? "null"})");
+        var liveRegionChanged = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        AutomationEventHandler liveRegionHandler = (_, _) => liveRegionChanged.TrySetResult(true);
+        Automation.AddAutomationEventHandler(AutomationElementIdentifiers.LiveRegionChangedEvent,
+            status, TreeScope.Element, liveRegionHandler);
+        try
+        {
+            window.SessionStatus.Text = "UI Automation live-region event probe";
+            await WaitUntilAsync(() => liveRegionChanged.Task.IsCompleted,
+                "session status text change raises a live-region event");
+        }
+        finally
+        {
+            Automation.RemoveAutomationEventHandler(AutomationElementIdentifiers.LiveRegionChangedEvent,
+                status, liveRegionHandler);
+        }
         Assert(action.Current.ControlType == ControlType.Button && action.Current.Name == "선택한 PC에 연결 요청", "session request has a named button role");
         Assert(sendText.Current.Name == "호스트로 보내기" && requestClipboard.Current.Name == "호스트 텍스트 요청", "clipboard actions have accessible names");
         Assert(copyClipboard.Current.Name == "클립보드에 복사" && viewer.Current.Name == "원격 화면", "remote view and copy action have accessible names");

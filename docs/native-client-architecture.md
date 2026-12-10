@@ -327,7 +327,8 @@ Transient signaling/data-channel and ICE gathering timeouts, including initial c
 approved session with bounded backoff. Closing during the initial request waits for its known/unknown outcome, then cancels the resulting
 session; if cancellation fails, the window stays open so the user can retry.
 The session status uses a WPF automation peer that explicitly exposes the polite live-region value because
-the base TextBlock provider does not publish that UI Automation property.
+the base TextBlock provider does not publish that UI Automation property. Text changes raise a
+`LiveRegionChanged` event so screen readers are notified when the session state updates.
 
 Local Go/API, JavaScript protocol, synthetic direct/TURN browser decode, Windows-target .NET build, and Windows
 publish checks pass. The Windows UI Automation executable is configured for the Windows runner and is not counted
