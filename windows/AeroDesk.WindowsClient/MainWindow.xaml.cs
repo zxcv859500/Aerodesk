@@ -7,6 +7,7 @@ using System.Text.Json;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Threading;
 using Microsoft.Web.WebView2.Core;
 
@@ -60,6 +61,31 @@ public partial class MainWindow : Window
             InputToggle.IsChecked = false;
         else if (Viewer.CoreWebView2 is not null && _viewerReady)
             _ = Viewer.CoreWebView2.ExecuteScriptAsync("window.aeroDeskViewer.setControl(false)");
+    }
+
+    private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Tab || (Keyboard.Modifiers & ModifierKeys.Control) != 0)
+            return;
+
+        var backwards = (Keyboard.Modifiers & ModifierKeys.Shift) != 0;
+        if (!backwards && HostPicker.IsKeyboardFocusWithin)
+        {
+            e.Handled = RefreshButton.Focus();
+            return;
+        }
+
+        if (!RefreshButton.IsKeyboardFocusWithin)
+            return;
+
+        UIElement next = backwards
+            ? HostPicker
+            : InputToggle.IsEnabled && InputToggle.IsTabStop
+                ? InputToggle
+                : SessionActionButton.IsEnabled && SessionActionButton.IsTabStop
+                    ? SessionActionButton
+                    : Viewer;
+        e.Handled = next.Focus();
     }
 
     private async Task InitializeViewerAsync()
