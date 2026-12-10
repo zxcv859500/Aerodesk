@@ -17,6 +17,7 @@ internal static class Program
     private const uint KeyboardInputType = 1;
     private const uint KeyUpFlag = 0x0002;
     private const ushort TabVirtualKey = 0x0009;
+    private const ushort EnterVirtualKey = 0x000D;
 
     [DllImport("user32.dll")]
     private static extern nint GetForegroundWindow();
@@ -231,15 +232,15 @@ internal static class Program
             $"WPF focus={Keyboard.FocusedElement?.GetType().Name ?? "none"}, " +
             $"native focus=0x{GetFocus().ToInt64():X}, " +
             $"native foreground=0x{GetForegroundWindow().ToInt64():X}/0x{windowHandle.ToInt64():X}");
-        SendTabKey();
+        SendKeyboardKey(windowHandle, TabVirtualKey);
         await WaitUntilAsync(() => FocusedAutomationId() == "refresh-devices-button",
             "Tab moves from PC selection to refresh", diagnostic: DescribeFocusedElement);
-        SendTabKey();
+        SendKeyboardKey(windowHandle, TabVirtualKey);
         await WaitUntilAsync(() => FocusedAutomationId() == "session-action-button",
             "Tab moves to the session action without a pointer", diagnostic: DescribeFocusedElement);
 
         action = Find(root, "session-action-button");
-        System.Windows.Forms.SendKeys.SendWait("{ENTER}");
+        SendKeyboardKey(windowHandle, EnterVirtualKey);
         await WaitUntilAsync(() => client.LastSessionCommand == "request" &&
             Find(root, "session-action-button").Current.Name == "요청 취소" &&
             Find(root, "session-status").Current.Name.Contains("호스트 승인을 기다리고"), "session request and live status update");
@@ -255,14 +256,14 @@ internal static class Program
 
         action = Find(root, "session-action-button");
         action.SetFocus();
-        System.Windows.Forms.SendKeys.SendWait("{ENTER}");
+        SendKeyboardKey(windowHandle, EnterVirtualKey);
         await WaitUntilAsync(() => client.LastSessionCommand == "cancel" &&
             Find(root, "session-action-button").Current.Name == "선택한 PC에 연결 요청", "session cancellation command");
 
         client.BlockNextSessionRequest = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
         action = Find(root, "session-action-button");
         action.SetFocus();
-        System.Windows.Forms.SendKeys.SendWait("{ENTER}");
+        SendKeyboardKey(windowHandle, EnterVirtualKey);
         await WaitUntilAsync(() => client.LastSessionCommand == "request", "second request start");
         window.Close();
         Assert(window.IsVisible, "closing waits while the session request outcome is unknown");
@@ -310,24 +311,45 @@ internal static class Program
                 $"handled={key.Handled}, source={key.OriginalSource?.GetType().Name ?? "none"}");
     }
 
-    private static void SendTabKey()
+    private static void SendKeyboardKey(nint windowHandle, ushort virtualKey)
     {
+        var foregroundWindow = GetForegroundWindow();
+        if (foregroundWindow != windowHandle)
+            throw new InvalidOperationException($"Refusing to send keyboard input: foreground window 0x{foregroundWindow.ToInt64():X} " +
+                $"does not match the Windows client 0x{windowHandle.ToInt64():X}.");
+
         var inputs = new[]
         {
             new NativeInput
             {
                 Type = KeyboardInputType,
-                Data = new InputUnion { Keyboard = new KeyboardInput { VirtualKey = TabVirtualKey } },
+                Data = new InputUnion { Keyboard = new KeyboardInput { VirtualKey = virtualKey } },
             },
             new NativeInput
             {
                 Type = KeyboardInputType,
-                Data = new InputUnion { Keyboard = new KeyboardInput { VirtualKey = TabVirtualKey, Flags = KeyUpFlag } },
+                Data = new InputUnion { Keyboard = new KeyboardInput { VirtualKey = virtualKey, Flags = KeyUpFlag } },
             },
         };
         var sent = SendInput((uint)inputs.Length, inputs, Marshal.SizeOf<NativeInput>());
-        if (sent != inputs.Length)
-            throw new InvalidOperationException($"SendInput accepted {sent}/{inputs.Length} Tab events; Win32 error {Marshal.GetLastWin32Error()}.");
+        if (sent == inputs.Length) return;
+
+        var sendError = Marshal.GetLastWin32Error();
+        uint keyUpSent = 0;
+        var keyUpError = 0;
+        if (sent == 1 && GetForegroundWindow() == windowHandle)
+        {
+            var keyUp = new NativeInput
+            {
+                Type = KeyboardInputType,
+                Data = new InputUnion { Keyboard = new KeyboardInput { VirtualKey = virtualKey, Flags = KeyUpFlag } },
+            };
+            keyUpSent = SendInput(1, [keyUp], Marshal.SizeOf<NativeInput>());
+            keyUpError = Marshal.GetLastWin32Error();
+        }
+
+        throw new InvalidOperationException($"SendInput accepted {sent}/{inputs.Length} keyboard events for virtual key 0x{virtualKey:X4}; " +
+            $"Win32 error {sendError}. Compensating key-up accepted {keyUpSent}/1 event (Win32 error {keyUpError}).");
     }
 
     private static async Task WaitUntilAsync(Func<bool> predicate, string label, TimeSpan? timeout = null,
