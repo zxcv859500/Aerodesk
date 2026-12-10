@@ -264,7 +264,8 @@ internal static class Program
                 $"WPF focus={Keyboard.FocusedElement?.GetType().Name ?? "none"}; " +
                 $"foreground=0x{GetForegroundWindow().ToInt64():X}/0x{windowHandle.ToInt64():X}");
 
-        client.BlockNextSessionRequest = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var blockedSessionRequest = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        client.BlockNextSessionRequest = blockedSessionRequest;
         action = Find(root, "session-action-button");
         await FocusForKeyboardInputAsync(window, action, "session-action-button", windowHandle);
         SendKeyboardKey(windowHandle, EnterVirtualKey);
@@ -275,7 +276,7 @@ internal static class Program
         window.Close();
         Assert(window.IsVisible, "closing waits while the session request outcome is unknown");
         client.CancelFailuresRemaining = 2;
-        client.BlockNextSessionRequest.SetResult(JsonSerializer.Serialize(
+        blockedSessionRequest.SetResult(JsonSerializer.Serialize(
             new SessionResult(SessionId, PairId, HostId, "pending")));
         await WaitUntilAsync(() => client.CancelRequests >= 2 && window.IsVisible &&
             Find(root, "session-status").Current.Name.Contains("세션 종료를 확인하지 못했습니다"),
