@@ -13,7 +13,7 @@
 
 1. `AeroDesk-Setup-windows-x64.exe`를 실행합니다. 관리자 권한은 필요하지 않습니다.
 2. 설치가 끝나면 시작 메뉴에서 **AeroDesk**를 엽니다.
-3. Microsoft Edge WebView2 Runtime이 없으면 설치 프로그램이 Microsoft bootstrapper를 실행합니다. 런타임을 처음 설치할 때는 인터넷 연결이 필요합니다.
+3. 설치 프로그램은 Microsoft Edge WebView2 Runtime을 확인하고, 없을 때만 Microsoft bootstrapper를 실행합니다. Runtime이 없는 PC에 처음 설치할 때는 인터넷 연결이 필요합니다.
 4. 새 PC를 등록하려면 설치 폴더의 `aerodesk-client.exe`로 페어링 코드를 입력합니다. PowerShell에서 다음을 실행하고 서버 주소와 이름을 바꿔 입력한 뒤, 프롬프트에 1회 코드를 붙여 넣습니다.
 
    ```powershell

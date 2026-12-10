@@ -14,12 +14,26 @@ $application = Join-Path $installDirectory 'AeroDesk.WindowsClient.exe'
 $uninstaller = Join-Path $installDirectory 'unins000.exe'
 
 function Invoke-Setup {
-    param([string]$Path)
-    $arguments = "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP- /DIR=`"$installDirectory`""
+    param([string]$Path, [string]$LogPath)
+    $arguments = "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP- /DIR=`"$installDirectory`" /LOG=`"$LogPath`""
     $process = Start-Process -FilePath $Path -ArgumentList $arguments -Wait -PassThru
     if ($process.ExitCode -ne 0) {
         throw "AeroDesk setup failed with exit code $($process.ExitCode)."
     }
+}
+
+function Get-WebView2RuntimeVersion {
+    $registryKeys = @(
+        'HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}',
+        'HKCU:\Software\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}'
+    )
+    foreach ($registryKey in $registryKeys) {
+        $version = (Get-ItemProperty -LiteralPath $registryKey -Name pv -ErrorAction SilentlyContinue).pv
+        if (-not [string]::IsNullOrWhiteSpace($version) -and $version -ne '0.0.0.0') {
+            return $version
+        }
+    }
+    return $null
 }
 
 function Get-IdentityId {
@@ -49,8 +63,21 @@ New-Item -ItemType Directory -Path $pairedDirectory -Force | Out-Null
 )
 $env:APPDATA = $appDataRoot
 $identityBefore = Get-IdentityId
+$smokeDirectory = Split-Path -Parent $pairedDirectory
+$installLog = Join-Path $smokeDirectory 'first-install.log'
+$updateLog = Join-Path $smokeDirectory 'update.log'
+$runtimeBefore = Get-WebView2RuntimeVersion
+if ($runtimeBefore) {
+    Write-Host "WebView2 Runtime is already installed before setup: $runtimeBefore"
+} else {
+    Write-Host 'WebView2 Runtime is absent before setup; the installer must install it.'
+}
 
-Invoke-Setup -Path $InstallerPath
+Invoke-Setup -Path $InstallerPath -LogPath $installLog
+$runtimeAfterInstall = Get-WebView2RuntimeVersion
+if (-not $runtimeAfterInstall) {
+    throw 'The installer completed without making the WebView2 Runtime available.'
+}
 foreach ($required in @(
     $application,
     (Join-Path $installDirectory 'aerodesk-client.exe'),
@@ -68,28 +95,38 @@ foreach ($required in @(
 }
 
 $appProcess = Start-Process -FilePath $application -PassThru
-$windowReady = $false
+$windowVisible = $false
 for ($attempt = 0; $attempt -lt 15; $attempt++) {
     $appProcess.Refresh()
     if ($appProcess.HasExited) {
         throw "Installed AeroDesk exited during startup with code $($appProcess.ExitCode)."
     }
     if ($appProcess.MainWindowHandle -ne 0) {
-        $windowReady = $true
+        $windowVisible = $true
         break
     }
     Start-Sleep -Seconds 1
 }
-if (-not $windowReady) {
+if (-not $windowVisible) {
     throw 'Installed AeroDesk did not create its main window.'
 }
+
+& dotnet run --project windows/AeroDesk.WindowsClient.UiChecks/AeroDesk.WindowsClient.UiChecks.csproj `
+    --configuration Release --no-build -- --verify-installed-app $appProcess.Id
+if ($LASTEXITCODE -ne 0) {
+    throw "Installed AeroDesk WebView2 readiness check failed with exit code $LASTEXITCODE."
+}
+
 $null = $appProcess.CloseMainWindow()
 if (-not $appProcess.WaitForExit(5000)) {
     Stop-Process -Id $appProcess.Id -Force -ErrorAction SilentlyContinue
 }
 
 # Re-running the stable AppId installer models an in-place update.
-Invoke-Setup -Path $InstallerPath
+Invoke-Setup -Path $InstallerPath -LogPath $updateLog
+if (-not (Select-String -LiteralPath $updateLog -SimpleMatch 'WebView2 Runtime already installed; bootstrapper skipped.' -Quiet)) {
+    throw 'The update did not detect and skip the already-installed WebView2 Runtime.'
+}
 if (-not (Test-Path -LiteralPath $pairedFile)) {
     throw 'The update removed paired-device metadata from AppData.'
 }

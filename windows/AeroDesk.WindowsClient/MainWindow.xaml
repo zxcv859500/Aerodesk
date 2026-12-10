@@ -59,6 +59,7 @@
 
     <Border Grid.Row="3" MinHeight="180" Background="#111827" CornerRadius="8" ClipToBounds="True">
       <wv2:WebView2 x:Name="Viewer" AutomationProperties.Name="원격 화면" AutomationProperties.AutomationId="remote-viewer"
+                    AutomationProperties.HelpText="원격 화면 초기화 중입니다."
                     KeyboardNavigation.TabIndex="4" />
     </Border>
 

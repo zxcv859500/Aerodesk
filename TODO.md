@@ -1496,8 +1496,8 @@ AD-001의 Mac 전용 동작과 AD-013의 외부 실측은 실제 기기·외부 
     의도치 않게 지우지 않도록 동작을 정하고, Windows WebView2와 macOS 권한 요청을 설치·첫 실행
     흐름에 안내합니다.
   - 가상 완료 기준: CI에서 두 OS 패키지를 만들고, 깨끗한 가상 runner에서 설치·필수 파일 확인·제거,
-    pairing 데이터와 OS 보안 저장소 보존을 자동 확인합니다. Windows에서는 설치된 앱 창 시작도
-    확인합니다. macOS hosted runner는 headless Intel 환경이어서 arm64 앱 UI 실행은 제외하고 DMG mount,
+    pairing 데이터와 OS 보안 저장소 보존을 자동 확인합니다. Windows에서는 WebView2 Runtime 설치 여부를
+    확인하고 설치된 앱의 WebView2 페이지 초기화도 검증합니다. macOS hosted runner는 headless Intel 환경이어서 arm64 앱 UI 실행은 제외하고 DMG mount,
     앱 복사·교체·제거와 번들 검사를 확인합니다. 설치 파일 서명·공증과 SmartScreen/Gatekeeper 신뢰는
     AD-008의 외부 인증서 조건으로 남기며, 서명되지 않은 빌드를 일반 배포용 완료로 취급하지 않습니다.
   - 패키지 설계: macOS는 앱 번들을 DMG에서 Applications로 복사하고 Windows는 사용자 범위 설치 프로그램을 사용합니다. 두 제거 흐름은 OS 보안 저장소와 페어링 목록을 보존합니다. [간편 설치 안내](docs/installation.md)를 추가했습니다.

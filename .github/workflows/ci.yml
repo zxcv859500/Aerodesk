@@ -215,41 +215,6 @@ jobs:
         run: |
           New-Item -ItemType Directory -Path build -Force | Out-Null
           Invoke-WebRequest 'https://go.microsoft.com/fwlink/p/?LinkId=2124703' -OutFile 'build/MicrosoftEdgeWebView2Setup.exe'
-      - name: Ensure WebView2 Runtime is installed
-        shell: pwsh
-        run: |
-          $runtimeRoots = @()
-          if (${env:ProgramFiles(x86)}) {
-            $runtimeRoots += Join-Path ${env:ProgramFiles(x86)} 'Microsoft\EdgeWebView\Application'
-          }
-          $runtimeRoots += Join-Path $env:ProgramFiles 'Microsoft\EdgeWebView\Application'
-          $runtimeExecutable = $null
-          foreach ($root in $runtimeRoots) {
-            if (Test-Path $root) {
-              $runtimeExecutable = Get-ChildItem -Path $root -Directory -ErrorAction SilentlyContinue |
-                Sort-Object Name -Descending |
-                ForEach-Object { Join-Path $_.FullName 'msedgewebview2.exe' } |
-                Where-Object { Test-Path $_ } |
-                Select-Object -First 1
-              if ($runtimeExecutable) { break }
-            }
-          }
-          if (-not $runtimeExecutable) {
-            $installer = Join-Path $env:GITHUB_WORKSPACE 'build\MicrosoftEdgeWebView2Setup.exe'
-            $result = Start-Process $installer -ArgumentList '/silent', '/install' -Wait -PassThru
-            if ($result.ExitCode -notin @(0, 3010)) {
-              throw "WebView2 Runtime installer failed with exit code $($result.ExitCode)."
-            }
-            $runtimeExecutable = Get-ChildItem -Path $runtimeRoots -Directory -ErrorAction SilentlyContinue |
-              Sort-Object Name -Descending |
-              ForEach-Object { Join-Path $_.FullName 'msedgewebview2.exe' } |
-              Where-Object { Test-Path $_ } |
-              Select-Object -First 1
-          }
-          if (-not $runtimeExecutable) { throw 'WebView2 Runtime was not found after installation.' }
-          Write-Host "Using WebView2 Runtime: $runtimeExecutable"
-      - name: Check Windows UI accessibility, keyboard flow, and clipboard actions
-        run: dotnet run --project windows/AeroDesk.WindowsClient.UiChecks/AeroDesk.WindowsClient.UiChecks.csproj --configuration Release --no-build
       - name: Publish Windows client package
         run: dotnet publish windows/AeroDesk.WindowsClient/AeroDesk.WindowsClient.csproj --configuration Release --runtime win-x64 --self-contained true --output build/windows-publish
       - name: Install Inno Setup
@@ -265,6 +230,8 @@ jobs:
       - name: Verify Windows installer lifecycle
         shell: pwsh
         run: ./scripts/test-windows-installer.ps1 -InstallerPath dist/AeroDesk-Setup-windows-x64.exe -IdentityProbePath build/identity-probe.exe
+      - name: Check Windows UI accessibility, keyboard flow, and clipboard actions
+        run: dotnet run --project windows/AeroDesk.WindowsClient.UiChecks/AeroDesk.WindowsClient.UiChecks.csproj --configuration Release --no-build
       - uses: actions/upload-artifact@v4
         if: github.event_name == 'workflow_dispatch'
         with:
