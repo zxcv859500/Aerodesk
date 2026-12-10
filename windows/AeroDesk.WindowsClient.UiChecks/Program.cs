@@ -19,6 +19,12 @@ internal static class Program
     private static extern nint GetForegroundWindow();
 
     [DllImport("user32.dll")]
+    private static extern nint GetFocus();
+
+    [DllImport("user32.dll")]
+    private static extern nint SetFocus(nint windowHandle);
+
+    [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool SetForegroundWindow(nint windowHandle);
 
@@ -159,11 +165,21 @@ internal static class Program
             "paired host picker receives UI Automation and WPF keyboard focus",
             diagnostic: () => $"{DescribeFocusedElement()} WPF focus: {Keyboard.FocusedElement?.GetType().Name ?? "none"}; " +
                 $"picker contains WPF focus: {window.HostPicker.IsKeyboardFocusWithin}.");
+        var previousNativeFocus = SetFocus(windowHandle);
         await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+        await WaitUntilAsync(() => GetFocus() == windowHandle && FocusedAutomationId() == "paired-host-picker" &&
+            window.HostPicker.IsKeyboardFocusWithin,
+            "native WPF window and paired host picker retain keyboard focus",
+            diagnostic: () => $"previous native focus=0x{previousNativeFocus.ToInt64():X}, " +
+                $"native focus=0x{GetFocus().ToInt64():X}, foreground=0x{GetForegroundWindow().ToInt64():X}, " +
+                $"window=0x{windowHandle.ToInt64():X}; {DescribeFocusedElement()} WPF focus: " +
+                $"{Keyboard.FocusedElement?.GetType().Name ?? "none"}; picker contains WPF focus: " +
+                $"{window.HostPicker.IsKeyboardFocusWithin}.");
         Console.WriteLine($"Keyboard flow starting at PC picker: refresh enabled={window.RefreshButton.IsEnabled}, " +
             $"tabStop={window.RefreshButton.IsTabStop}, visible={window.RefreshButton.IsVisible}, " +
             $"width={window.RefreshButton.ActualWidth}, focused={DescribeFocusedElement()}, " +
             $"WPF focus={Keyboard.FocusedElement?.GetType().Name ?? "none"}, " +
+            $"native focus=0x{GetFocus().ToInt64():X}, " +
             $"native foreground=0x{GetForegroundWindow().ToInt64():X}/0x{windowHandle.ToInt64():X}");
         System.Windows.Forms.SendKeys.SendWait("{TAB}");
         await WaitUntilAsync(() => FocusedAutomationId() == "refresh-devices-button",
