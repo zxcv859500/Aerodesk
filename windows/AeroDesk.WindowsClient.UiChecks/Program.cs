@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Automation.Peers;
 using System.Windows.Automation.Provider;
+using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Threading;
 using AeroDesk.WindowsClient;
@@ -50,6 +51,14 @@ internal static class Program
 
     private static async Task RunChecksAsync(MainWindow window, FakeClientProcess client, FakeClipboardService clipboard)
     {
+        window.AddHandler(Keyboard.PreviewKeyDownEvent, new System.Windows.Input.KeyEventHandler((_, e) =>
+        {
+            if (e.Key == Key.Tab)
+                Console.WriteLine($"UI check observed Tab preview: handled={e.Handled}, " +
+                    $"pickerWithin={window.HostPicker.IsKeyboardFocusWithin}, " +
+                    $"refreshWithin={window.RefreshButton.IsKeyboardFocusWithin}, " +
+                    $"focused={DescribeFocusedElement()}");
+        }), handledEventsToo: true);
         await WaitUntilAsync(() => window.Devices.Count == 1, "paired device load");
         await WaitUntilAsync(() => window.Viewer.CoreWebView2 is not null && window.ViewerReady,
             "WebView2 viewer page and message bridge initialization", TimeSpan.FromSeconds(30),
