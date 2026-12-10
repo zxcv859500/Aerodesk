@@ -77,6 +77,12 @@ jobs:
         id: swift-tests
         timeout-minutes: 3
         run: swift test --package-path macos --filter AeroDeskCoreTests
+      - name: Test paired-session viewer accessibility
+        timeout-minutes: 5
+        run: swift test --package-path macos --filter AeroDeskUITests.ViewerSessionAccessibilityTests
+      - name: Test session approval accessibility
+        timeout-minutes: 5
+        run: swift test --package-path macos --filter AeroDeskUITests.SessionApprovalAccessibilityTests
       - name: Report macOS test crash details
         if: failure() && steps.swift-tests.outcome == 'failure'
         shell: bash
