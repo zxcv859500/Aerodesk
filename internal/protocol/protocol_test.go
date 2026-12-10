@@ -24,6 +24,23 @@ func TestPacketRejectsUnboundedAndTruncatedData(t *testing.T) {
 	if err != nil || p.Type != 2 || string(p.Payload) != "{}" {
 		t.Fatalf("valid packet: %+v %v", p, err)
 	}
+	audioPacket := append([]byte{0, 0, 15, 1, 3}, make([]byte, 3_840)...)
+	p, err = ReadPacket(bytes.NewReader(audioPacket))
+	if err != nil || p.Type != 3 || len(p.Payload) != 3_840 {
+		t.Fatalf("valid audio packet: type=%d bytes=%d err=%v", p.Type, len(p.Payload), err)
+	}
+}
+
+func TestParseAudioFrameBoundsFixedPCMShape(t *testing.T) {
+	frame := make([]byte, 3_840)
+	if parsed, err := ParseAudioFrame(frame); err != nil || len(parsed) != len(frame) {
+		t.Fatalf("valid audio frame: %d bytes, %v", len(parsed), err)
+	}
+	for _, size := range []int{0, 3_839, 3_841} {
+		if _, err := ParseAudioFrame(make([]byte, size)); err == nil {
+			t.Errorf("accepted audio frame of %d bytes", size)
+		}
+	}
 }
 
 func TestFrameFindsIDRAfterParameterSets(t *testing.T) {

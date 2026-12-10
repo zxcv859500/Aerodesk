@@ -640,6 +640,12 @@ dialog::backdrop {
   gap: 11px;
   align-items: center;
 }
+.audio-toggle {
+  min-height: 29px;
+  padding: 0 9px;
+  font-size: 10px;
+  white-space: nowrap;
+}
 .control-label {
   display: flex;
   align-items: center;

@@ -13,6 +13,7 @@ const video = document.querySelector("#remote-screen");
 const screenGrid = document.querySelector("#remote-screens");
 const screenVideos = new Map([[0, video]]);
 const statusText = document.querySelector("#viewer-status");
+const audioToggle = document.querySelector("#audio-toggle");
 let current = null;
 let pressedKeys = new Set();
 let pressedButtons = new Set();
@@ -52,6 +53,36 @@ function trackScreenIndex(track, mid = null) {
   const match = /^screen-([0-3])$/.exec(track.id);
   if (match) return Number(match[1]);
   return typeof mid === "string" && /^[0-3]$/.test(mid) ? Number(mid) : null;
+}
+
+function updateAudioControl(context) {
+  const canPlay = Boolean(context.audioTrack && context.audioAvailable && context.hostAudioEnabled);
+  const primary = screenVideos.get(0);
+  if (primary) primary.muted = !canPlay || context.audioMuted;
+  audioToggle.disabled = !canPlay;
+  if (!context.audioAvailable) {
+    audioToggle.textContent = "호스트 오디오 꺼짐";
+  } else if (!context.hostAudioEnabled) {
+    audioToggle.textContent = "호스트 음소거";
+  } else {
+    audioToggle.textContent = context.audioMuted ? "소리 켜기" : "소리 끄기";
+  }
+  audioToggle.setAttribute("aria-pressed", String(!context.audioMuted && canPlay));
+}
+
+function attachAudioTrack(context, track) {
+  context.audioTrack = track;
+  const primary = screenVideos.get(0);
+  const primaryTrack = context.remoteTracks.get(0);
+  if (primary && primaryTrack) {
+    primary.srcObject = new MediaStream([primaryTrack, track]);
+    primary.muted = true;
+    primary.play().catch(() => {
+      if (context.active && current === context)
+        statusText.textContent = "원격 소리를 들으려면 소리 켜기를 누르세요.";
+    });
+  }
+  updateAudioControl(context);
 }
 
 function screenVideo(index, name = `화면 ${index + 1}`) {
@@ -150,8 +181,12 @@ function closePeer(context, deactivate = true) {
   try { context.pc?.close(); } catch {}
   context.channel = null;
   context.pc = null;
+  audioToggle.disabled = true;
+  audioToggle.textContent = "호스트 오디오 꺼짐";
+  audioToggle.setAttribute("aria-pressed", "false");
   for (const [index, screenVideo] of screenVideos) {
     if (screenVideo.srcObject) screenVideo.srcObject = null;
+    screenVideo.muted = true;
     if (index === 0) screenVideo.closest?.(".screen-tile")?.setAttribute?.("hidden", "");
     else {
       screenVideo.closest?.(".screen-tile")?.remove?.();
@@ -221,6 +256,7 @@ async function startPeer(context, iceServers) {
   if (!context.active || context.pc || !Array.isArray(iceServers)) return;
   const pc = context.pc = new RTCPeerConnection({ iceServers, bundlePolicy: "max-bundle" });
   const receivers = Array.from({ length: 4 }, () => pc.addTransceiver("video", { direction: "recvonly" }));
+  pc.addTransceiver("audio", { direction: "recvonly" });
   const codecs = RTCRtpReceiver.getCapabilities("video")?.codecs.filter((codec) =>
     /video\/(h264|rtx)/i.test(codec.mimeType));
   if (!codecs?.some((codec) => /video\/h264/i.test(codec.mimeType)))
@@ -229,6 +265,10 @@ async function startPeer(context, iceServers) {
 
   pc.ontrack = (event) => {
     if (!context.active || current !== context) return;
+    if (event.track.kind === "audio") {
+      attachAudioTrack(context, event.track);
+      return;
+    }
     const index = trackScreenIndex(event.track, event.transceiver?.mid);
     if (index === null) return;
     context.remoteTracks.set(index, event.track);
@@ -241,7 +281,10 @@ async function startPeer(context, iceServers) {
     const target = screenVideo(index, descriptor.name);
     if (!target) return;
     target.closest?.(".screen-tile")?.removeAttribute?.("hidden");
-    target.srcObject = new MediaStream([event.track]);
+    const tracks = [event.track];
+    if (index === 0 && context.audioTrack) tracks.push(context.audioTrack);
+    target.srcObject = new MediaStream(tracks);
+    target.muted = index !== 0 || context.audioMuted || !context.audioAvailable || !context.hostAudioEnabled;
     target.play?.().catch(() => {
       if (context.active) statusText.textContent = "원격 화면을 시작할 수 없습니다. 화면을 눌러 재생하세요.";
     });
@@ -277,6 +320,13 @@ async function startPeer(context, iceServers) {
       const data = JSON.parse(event.data);
       if (data.type === "screens") {
         applyScreenList(context, data.screens);
+        return;
+      }
+      if (data.type === "audio-state" && typeof data.available === "boolean" &&
+          typeof data.enabled === "boolean" && (!data.enabled || data.available)) {
+        context.audioAvailable = data.available;
+        context.hostAudioEnabled = data.enabled;
+        updateAudioControl(context);
         return;
       }
       if (data.type === "clipboard-text" && typeof data.text === "string") {
@@ -326,6 +376,10 @@ async function start(directoryURL, sessionId, authorization, recoveryAttempts = 
     channel: null,
     cancelGather: null,
     remoteTracks: new Map(),
+    audioTrack: null,
+    audioAvailable: false,
+    hostAudioEnabled: false,
+    audioMuted: true,
     screens: new Map(),
   };
   setStatus("connecting", "호스트 화면을 연결하고 있습니다.");
@@ -481,6 +535,21 @@ window.addEventListener("keydown", (event) => {
 window.addEventListener("blur", releasePressedInput);
 document.addEventListener("visibilitychange", () => { if (document.hidden) releaseInput(true); });
 window.addEventListener("pagehide", stop);
+
+audioToggle.addEventListener("click", async () => {
+  if (!current?.active || !current.audioAvailable || !current.hostAudioEnabled) return;
+  current.audioMuted = !current.audioMuted;
+  updateAudioControl(current);
+  if (!current.audioMuted) {
+    try {
+      await screenVideos.get(0)?.play();
+    } catch {
+      current.audioMuted = true;
+      updateAudioControl(current);
+      statusText.textContent = "WebView2에서 원격 소리를 재생할 수 없습니다.";
+    }
+  }
+});
 
 window.aeroDeskViewer = { start, stop, setControl, sendClipboardText, requestHostClipboardText };
 post({ type: "ready" });

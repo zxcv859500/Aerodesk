@@ -56,6 +56,20 @@ Swift starts the engine subprocess. stdin: uint32 big-endian packet length
 - type 2: UTF-8 JSON command: `{"type":"disconnect"}` or
   `{"type":"clipboard-text","text":"..." }`. Commands are bounded to 16 KiB;
   clipboard text is bounded to 8 KiB of UTF-8.
+- type 3: exactly 3,840 bytes of 48 kHz, stereo, signed 16-bit little-endian PCM
+  (one 20 ms audio frame). This is accepted only from the explicit macOS
+  system-audio capture option. The host bounds queued audio to eight frames and
+  drops the oldest frame under overload. The Go engine encodes each frame as
+  48 kHz stereo Opus at 128 kbit/s and sends it as an `audio` RTP track. The
+  video tracks and audio track share the `aerodesk-session` WebRTC stream ID.
+
+The host shares system audio only after the host user opts in. Disabling audio
+stops forwarding captured samples and sends silence frames to preserve the audio
+RTP clock. Viewers start locally muted and unmute only after a user action. The
+browser and Windows WebView attach audio to the primary video element so the
+browser can synchronize both tracks. Native macOS playback decodes Opus in the
+viewer engine and schedules the resulting PCM through AVAudioEngine. No remote
+microphone, recording, or full OS audio-device redirection is included.
 
 On the viewer control data channel, the viewer may send sampled telemetry
 `{"type":"frame-presented","rtpTimestamp":123}`. The host resolves that RTP
@@ -76,6 +90,15 @@ frame IDs are attached to those local viewer records. The host's
 `displayAckRoundTripNs` measures from the first RTP packet writer call through the
 viewer presentation callback and the returning telemetry message. It is a round trip,
 not a one-way display delay or a physical panel photon measurement.
+
+The native viewer helper stdout uses the same length-prefixed framing with
+direction-specific packet kinds: type 3 contains a screen index, a uint32 BE
+frame duration and an H.264 access unit; type 4 contains newline-delimited JSON
+events; type 5 contains one 3,840-byte 48 kHz stereo s16le PCM frame. The native
+viewer uses Opus packet-loss concealment for gaps of up to five RTP packets and
+discards duplicate or late packets. Browser playback relies on the WebRTC audio
+jitter buffer. Audio device permission and measured audiovisual latency remain
+platform validation items.
 
 Engine stdout is newline-delimited JSON only (logs to stderr):
 - `{"type":"status","state":"connecting|ready|connected|disconnected|error","message":"..."}`
@@ -111,7 +134,8 @@ address history after reading, and are never included in HTTP query/access logs.
 ## Initial limitations
 
 Mirror the logged-in user's selected display; no separate login session, kernel
-extension, FileVault pre-login, audio or file transfer. Clipboard support is
+extension, FileVault pre-login, remote microphone, recording, full audio-device
+or file transfer. Clipboard support is
 explicit plain-text transfer only, not automatic OS clipboard sync. Initial
 video is H.264 4:2:0, bounded to 1920x1080 and up to 60 fps; text quality differs
 from RDP AVC444. Mac capture/permissions/encoding/input require hardware validation.

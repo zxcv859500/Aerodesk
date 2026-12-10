@@ -17,6 +17,7 @@ import (
 
 	"github.com/gorilla/websocket"
 	"github.com/pion/webrtc/v4"
+	"github.com/zxcv859500/Aerodesk/internal/audio"
 	"github.com/zxcv859500/Aerodesk/internal/protocol"
 )
 
@@ -342,6 +343,12 @@ func (e *Engine) newPeer(ctx context.Context, ice []webrtc.ICEServer) (*webrtc.P
 			return nil, err
 		}
 	}
+	if _, err = pc.AddTransceiverFromKind(webrtc.RTPCodecTypeAudio, webrtc.RTPTransceiverInit{
+		Direction: webrtc.RTPTransceiverDirectionRecvonly,
+	}); err != nil {
+		_ = pc.Close()
+		return nil, err
+	}
 	channel, err := pc.CreateDataChannel("control", nil)
 	if err != nil {
 		_ = pc.Close()
@@ -374,6 +381,10 @@ func (e *Engine) newPeer(ctx context.Context, ice []webrtc.ICEServer) (*webrtc.P
 		}
 	})
 	pc.OnTrack(func(track *webrtc.TrackRemote, _ *webrtc.RTPReceiver) {
+		if track.Kind() == webrtc.RTPCodecTypeAudio && strings.EqualFold(track.Codec().MimeType, webrtc.MimeTypeOpus) {
+			go e.readAudio(ctx, track)
+			return
+		}
 		if track.Kind() != webrtc.RTPCodecTypeVideo || track.Codec().MimeType != webrtc.MimeTypeH264 {
 			return
 		}
@@ -384,6 +395,43 @@ func (e *Engine) newPeer(ctx context.Context, ice []webrtc.ICEServer) (*webrtc.P
 		go e.readVideo(ctx, track, screen)
 	})
 	return pc, nil
+}
+
+func (e *Engine) readAudio(ctx context.Context, track *webrtc.TrackRemote) {
+	decoder, err := audio.NewDecoder()
+	if err != nil {
+		return
+	}
+	defer decoder.Close()
+	var previousSequence uint16
+	hasPrevious := false
+	for {
+		packet, _, readErr := track.ReadRTP()
+		if readErr != nil || ctx.Err() != nil {
+			return
+		}
+		if hasPrevious {
+			missing, accept := audioSequenceGap(previousSequence, packet.SequenceNumber)
+			if !accept {
+				continue
+			}
+			for range missing {
+				concealed, concealErr := decoder.ConcealFrame()
+				if concealErr != nil || e.emit(5, concealed) != nil {
+					return
+				}
+			}
+		}
+		previousSequence = packet.SequenceNumber
+		hasPrevious = true
+		frame, decodeErr := decoder.DecodePacket(packet.Payload)
+		if decodeErr != nil {
+			continue
+		}
+		if e.emit(5, frame) != nil {
+			return
+		}
+	}
 }
 
 func screenIndexFromTrackID(id string) (int, bool) {

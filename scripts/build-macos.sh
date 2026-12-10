@@ -53,6 +53,7 @@ swift build --sdk "$macos_sdk" --package-path "$project_root/macos" --configurat
 swift_bin_path="$(swift build --sdk "$macos_sdk" --package-path "$project_root/macos" --configuration release --arch arm64 --show-bin-path)"
 cp "$swift_bin_path/AeroDesk" "$app_path/Contents/MacOS/AeroDesk"
 cp "$project_root/macos/Resources/Info.plist" "$app_path/Contents/Info.plist"
+cp "$project_root/THIRD_PARTY_NOTICES.md" "$app_path/Contents/Resources/THIRD_PARTY_NOTICES.md"
 
 signing_identity="${CODESIGN_IDENTITY:--}"
 if [[ "$signing_identity" == "-" ]]; then

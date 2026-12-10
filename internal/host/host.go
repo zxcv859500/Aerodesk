@@ -14,6 +14,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/gorilla/websocket"
@@ -91,16 +92,18 @@ type signalMessage struct {
 }
 
 type Engine struct {
-	config    Config
-	input     io.Reader
-	output    io.Writer
-	outMu     sync.Mutex
-	mu        sync.Mutex
-	peer      *peer
-	commands  chan struct{}
-	failures  chan *peer
-	screensMu sync.RWMutex
-	screens   []ScreenDescriptor
+	config         Config
+	input          io.Reader
+	output         io.Writer
+	outMu          sync.Mutex
+	mu             sync.Mutex
+	peer           *peer
+	commands       chan struct{}
+	failures       chan *peer
+	screensMu      sync.RWMutex
+	screens        []ScreenDescriptor
+	audioAvailable atomic.Bool
+	audioEnabled   atomic.Bool
 }
 
 func New(config Config, input io.Reader, output io.Writer) (*Engine, error) {
@@ -151,11 +154,21 @@ func (e *Engine) readInput() error {
 			if p := e.current(); p != nil {
 				p.enqueue(frame)
 			}
+		case 3:
+			frame, err := protocol.ParseAudioFrame(packet.Payload)
+			if err != nil {
+				return err
+			}
+			if p := e.current(); p != nil {
+				p.enqueueAudio(frame)
+			}
 		case 2:
 			var command struct {
-				Type    string             `json:"type"`
-				Text    string             `json:"text,omitempty"`
-				Screens []ScreenDescriptor `json:"screens,omitempty"`
+				Type      string             `json:"type"`
+				Text      string             `json:"text,omitempty"`
+				Screens   []ScreenDescriptor `json:"screens,omitempty"`
+				Available *bool              `json:"available,omitempty"`
+				Enabled   *bool              `json:"enabled,omitempty"`
 			}
 			if len(packet.Payload) > protocol.MaxControlMessageBytes || json.Unmarshal(packet.Payload, &command) != nil {
 				return errors.New("invalid host command")
@@ -176,6 +189,15 @@ func (e *Engine) readInput() error {
 			case "screens":
 				if err := e.setScreens(command.Screens); err != nil {
 					return errors.New("invalid screen selection")
+				}
+			case "audio-state":
+				if command.Available == nil || command.Enabled == nil || (*command.Enabled && !*command.Available) {
+					return errors.New("invalid audio state")
+				}
+				e.audioAvailable.Store(*command.Available)
+				e.audioEnabled.Store(*command.Enabled)
+				if p := e.current(); p != nil {
+					p.setAudioState(*command.Available, *command.Enabled)
 				}
 			default:
 				return errors.New("invalid host command")
@@ -403,6 +425,7 @@ func (e *Engine) connect(ctx context.Context) error {
 					return err
 				}
 				p.signalID = message.Session
+				p.setAudioState(e.audioAvailable.Load(), e.audioEnabled.Load())
 				if err = p.sendScreens(e.currentScreens()); err != nil {
 					p.close()
 					return errors.New("invalid host screen selection")

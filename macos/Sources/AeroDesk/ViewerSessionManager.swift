@@ -25,9 +25,13 @@ final class ViewerSessionManager: ObservableObject {
     @Published private(set) var screenFrameDurations: [Int: UInt32] = [:]
     @Published private(set) var remoteClipboardText: String?
     @Published private(set) var isConnected = false
+    @Published private(set) var isHostAudioAvailable = false
+    @Published private(set) var isHostAudioEnabled = false
+    @Published private(set) var isAudioMuted = true
     @Published private(set) var isBusy = false
 
     private let identityStore = KeychainClientDeviceIdentityStore()
+    private let remoteAudioPlayback = RemoteAudioPlayback()
     private let deviceStore: PairedDeviceStore?
     private let usesInitialHosts: Bool
     private var currentHost: PairedHost?
@@ -56,6 +60,13 @@ final class ViewerSessionManager: ObservableObject {
     }
 
     var selectedHost: PairedHost? { hosts.first { $0.pairID == selectedPairID } }
+    var canPlayRemoteAudio: Bool { isConnected && isHostAudioAvailable && isHostAudioEnabled }
+
+    func toggleRemoteAudio() {
+        guard canPlayRemoteAudio else { return }
+        isAudioMuted.toggle()
+        remoteAudioPlayback.setMuted(isAudioMuted)
+    }
 
     var visibleScreens: [ViewerScreenDescriptor] {
         guard didReceiveScreenMetadata else {
@@ -278,6 +289,10 @@ final class ViewerSessionManager: ObservableObject {
         bridge.onFrame = { [weak self] screen, frame, duration in
             self?.receiveFrame(screen: screen, frame: frame, duration: duration)
         }
+        bridge.onAudio = { [weak self] frame in
+            guard let self, self.canPlayRemoteAudio, !self.isAudioMuted else { return }
+            self.remoteAudioPlayback.play(frame)
+        }
         bridge.onEvent = { [weak self] event in
             Task { @MainActor in
                 guard let self else { return }
@@ -288,6 +303,17 @@ final class ViewerSessionManager: ObservableObject {
                     if let message = event["message"] as? String { self.status = message }
                 } else if event["type"] as? String == "screens" {
                     self.receiveScreens(event)
+                } else if event["type"] as? String == "audio-state",
+                          let available = event["available"] as? Bool,
+                          let enabled = event["enabled"] as? Bool,
+                          !enabled || available {
+                    self.isHostAudioAvailable = available
+                    self.isHostAudioEnabled = enabled
+                    if !available || !enabled {
+                        self.isAudioMuted = true
+                        self.remoteAudioPlayback.setMuted(true)
+                        self.remoteAudioPlayback.stop()
+                    }
                 } else if event["type"] as? String == "clipboard-text",
                           let text = event["text"] as? String,
                           ViewerClipboardPolicy.permits(text) {
@@ -299,6 +325,7 @@ final class ViewerSessionManager: ObservableObject {
         bridge.onFailure = { [weak self] message in
             Task { @MainActor in
                 self?.isConnected = false
+                self?.remoteAudioPlayback.stop()
                 self?.errorMessage = message
                 self?.status = "세션 전송이 중단되었습니다."
             }
@@ -351,6 +378,11 @@ final class ViewerSessionManager: ObservableObject {
     }
 
     private func clearVideoFrames() {
+        isHostAudioAvailable = false
+        isHostAudioEnabled = false
+        isAudioMuted = true
+        remoteAudioPlayback.setMuted(true)
+        remoteAudioPlayback.stop()
         latestFrame = nil
         screenFrames.removeAll()
         screenFrameDurations.removeAll()

@@ -123,9 +123,11 @@ test("Windows viewer preserves clipboard limits and retries initial, ICE, signal
   }
   class FakeMediaStream {
     constructor(tracks) { this.tracks = tracks; }
-    getVideoTracks() { return this.tracks; }
+    getVideoTracks() { return this.tracks.filter((track) => track.kind !== "audio"); }
+    getAudioTracks() { return this.tracks.filter((track) => track.kind === "audio"); }
   }
   const video = new FakeElement("video");
+  const audioToggle = new FakeElement("button");
   const primaryTile = new FakeElement("section");
   primaryTile.className = "screen-tile";
   primaryTile.dataset.screen = "0";
@@ -184,7 +186,7 @@ test("Windows viewer preserves clipboard limits and retries initial, ICE, signal
   Object.assign(globalThis, {
     document: {
       querySelector: (selector) => selector === "#remote-screen" ? video :
-        selector === "#remote-screens" ? screenGrid : statusText,
+        selector === "#remote-screens" ? screenGrid : selector === "#audio-toggle" ? audioToggle : statusText,
       createElement: (tagName) => new FakeElement(tagName),
       addEventListener() {},
     },
@@ -221,11 +223,25 @@ test("Windows viewer preserves clipboard limits and retries initial, ICE, signal
     channel.readyState = "open";
     channel.onopen();
     assert.deepEqual(channel.sent.map(JSON.parse).filter((message) => message.type === "resize").map((message) => message.screen), [0, 1]);
+    peer.ontrack({ track: { id: "screen-0", kind: "video", readyState: "live" }, transceiver: { mid: "0" } });
     peer.ontrack({ track: { id: "opaque-track-id", readyState: "live" }, transceiver: { mid: "1" } });
     const secondTile = screenGrid.children.find((element) => element.dataset.screen === "1");
     const secondVideo = secondTile.querySelector("video");
     assert.equal(secondTile.hidden, false);
     assert.equal(secondVideo.srcObject.getVideoTracks()[0].id, "opaque-track-id");
+    const audioTrack = { id: "aerodesk-audio", kind: "audio", readyState: "live" };
+    peer.ontrack({ track: audioTrack, transceiver: { mid: "4" } });
+    assert.equal(video.srcObject.getAudioTracks()[0], audioTrack);
+    assert.equal(video.muted, true, "remote audio starts muted until the viewer opts in");
+    channel.onmessage({ data: JSON.stringify({ type: "audio-state", available: true, enabled: true }) });
+    assert.equal(audioToggle.disabled, false);
+    assert.equal(audioToggle.textContent, "소리 켜기");
+    await audioToggle.handlers.get("click")[0]();
+    assert.equal(video.muted, false);
+    assert.equal(audioToggle.attributes.get("aria-pressed"), "true");
+    channel.onmessage({ data: JSON.stringify({ type: "audio-state", available: true, enabled: false }) });
+    assert.equal(video.muted, true, "host mute immediately silences local playback");
+    assert.equal(audioToggle.disabled, true);
     const peerCount = peers.length;
     const transceiverCount = peer.transceivers.length;
     channel.onmessage({ data: JSON.stringify({ type: "screens", screens: [screenDescriptors[0]] }) });

@@ -29,6 +29,13 @@ final class HostModel: ObservableObject {
     @Published var inputPermission = false
     @Published var targetBitrate = 6_000_000
     @Published var linkCopied = false
+    @Published var shareSystemAudio = false {
+        didSet {
+            guard oldValue != shareSystemAudio, isSharing, isSystemAudioCaptureRunning else { return }
+            engine?.sendAudioState(available: true, enabled: shareSystemAudio)
+        }
+    }
+    @Published private(set) var isSystemAudioCaptureRunning = false
     @Published var allowControl = false {
         didSet { if !allowControl { input.releaseAll() } }
     }
@@ -41,6 +48,7 @@ final class HostModel: ObservableObject {
     private var nextDisplayAckRoundTripSample = 0
     private var lastFrameTimingSummaryNs = DispatchTime.now().uptimeNanoseconds
     private var engine: EngineBridge?
+    private var systemAudioCapture: SystemAudioCapture?
     private var captures: [CGDirectDisplayID: ScreenCapture] = [:]
     private var displaySlots: [CGDirectDisplayID: Int] = [:]
     private var pendingViewerResolutions: [Int: (width: Int, height: Int)] = [:]
@@ -196,6 +204,31 @@ final class HostModel: ObservableObject {
                 sessionID: sessionID,
                 authorization: authorization
             )
+            engine.sendAudioState(available: shareSystemAudio, enabled: shareSystemAudio)
+            if shareSystemAudio, let primaryDisplay = selected.first {
+                let audioCapture = SystemAudioCapture()
+                audioCapture.onFrame = { [weak engine] frame in engine?.sendAudioFrame(frame) }
+                audioCapture.onFailure = { [weak self, weak audioCapture] message in
+                    Task { @MainActor in
+                        guard let self, let audioCapture, self.systemAudioCapture === audioCapture else { return }
+                        self.systemAudioCapture = nil
+                        self.isSystemAudioCaptureRunning = false
+                        self.shareSystemAudio = false
+                        self.engine?.sendAudioState(available: false, enabled: false)
+                        self.errorMessage = message
+                        await audioCapture.stop()
+                    }
+                }
+                do {
+                    try await audioCapture.start(display: primaryDisplay)
+                    systemAudioCapture = audioCapture
+                    isSystemAudioCaptureRunning = true
+                } catch {
+                    shareSystemAudio = false
+                    engine.sendAudioState(available: false, enabled: false)
+                    errorMessage = "시스템 오디오를 캡처할 수 없어 화면만 공유합니다: \(error.localizedDescription)"
+                }
+            }
             engine.onKeyframeNeeded = { [weak self] screen in
                 guard let self,
                       let displayID = self.displaySlots.first(where: { $0.value == screen })?.key else { return }
@@ -253,6 +286,9 @@ final class HostModel: ObservableObject {
             if generation == stoppedGeneration { isBusy = false }
         }
         let oldCaptures = Array(captures.values)
+        let oldAudioCapture = systemAudioCapture
+        systemAudioCapture = nil
+        isSystemAudioCaptureRunning = false
         captures.removeAll()
         displaySlots.removeAll()
         let endSession = pairedSessionEndHandler
@@ -267,6 +303,7 @@ final class HostModel: ObservableObject {
         viewerLink = ""
         linkCopied = false
         status = "공유 중지됨"
+        await oldAudioCapture?.stop()
         for capture in oldCaptures { await capture.stop() }
         await endSession?()
     }
@@ -280,6 +317,9 @@ final class HostModel: ObservableObject {
         let endSession = pairedSessionEndHandler
         pairedSessionEndHandler = nil
         engine?.stop()
+        systemAudioCapture?.stopImmediately()
+        systemAudioCapture = nil
+        isSystemAudioCaptureRunning = false
         endPreventingIdleSleep()
         input.releaseAll()
         captures.removeAll()
