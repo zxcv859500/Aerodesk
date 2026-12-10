@@ -1284,6 +1284,16 @@ Microsoft는 64-bit Windows의 machine/current-user Runtime 탐지 경로를 [�
 설치 코드에서 bootstrapper의 재시작 필요 응답 `3010`은 `NeedsRestart`로 전달하도록 처리했지만, CI smoke는
 이 exit code를 강제로 주입하지 않습니다. 해당 분기는 소스 리뷰 대상이며 실행 검증 결과로 주장하지 않습니다.
 
-이 두 OS별 lifecycle 검증은 해당 AD-038 PR의 GitHub Actions에서 확인해야 합니다. manual workflow run은
-1일짜리 OS 설치 파일 artifact를 제공합니다. 현재 패키지는 서명되지 않은 미리보기용이므로
-SmartScreen/Gatekeeper 통과나 일반 배포 신뢰는 검사하지 않으며 AD-008에 남깁니다.
+2026-12-10 PR [#93](https://github.com/zxcv859500/Aerodesk/pull/93)의 최종 head
+`e6ae7bc0fbc00b61036c61f940e05b43047698a2`에서 Actions run
+[#516](https://github.com/zxcv859500/Aerodesk/actions/runs/48571028217)의 Linux·Windows·macOS job이
+모두 성공했습니다. 수동 배포 run [#518](https://github.com/zxcv859500/Aerodesk/actions/runs/48573258805)도
+세 job 모두 성공했고 `AeroDesk-windows-x64-installer` 및 `AeroDesk-macos-arm64-installer` artifact를
+생성했습니다. artifact는 하루 동안 보관됩니다. Cloud shell에서 `gh run download`는 artifact 저장소의
+서명된 redirect URL에서 HTTP 403을 반환해 로컬 archive를 열어보지 못했습니다. 설치 산출물의 파일·수명주기
+검증은 CI runner 내부의 Windows/macOS lifecycle 검사에서 통과한 범위로만 기록합니다.
+
+headless Intel macOS runner에서 arm64 SwiftUI 앱 GUI launch는 제외했습니다. WebView2 bootstrapper의
+재시작 코드 `3010`은 Inno Setup 코드가 `NeedsRestart`로 전달하는 것을 확인했지만 CI smoke에서 이 응답을
+강제로 주입하지 않았습니다. 현재 패키지는 서명되지 않은 미리보기용이므로 SmartScreen/Gatekeeper 통과나
+일반 배포 신뢰는 검사하지 않으며 AD-008에 남깁니다.
