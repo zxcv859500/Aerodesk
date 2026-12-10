@@ -1487,6 +1487,7 @@ AD-001의 Mac 전용 동작과 AD-013의 외부 실측은 실제 기기·외부 
     실제 macOS ScreenCaptureKit 권한·시스템 출력 capture,
     native AVAudioEngine/Windows WebView2 기기 재생 및 측정 지연은 확인하지 않아 작업을 미완료로 유지합니다.
     세부 명령·결과는 `docs/validation.md`에 남깁니다.
+  - PR #92 병합 기록: 최신 head `468ad96a29b9eddd5b2fccc6fa73440524a10ef8`의 [8차 독립 재리뷰](https://github.com/zxcv859500/Aerodesk/pull/92#issuecomment-7586944384)는 실행 가능한 발견 사항이 없다고 확인했습니다. PR run [#511 attempt 2](https://github.com/zxcv859500/Aerodesk/actions/runs/48551361537)의 Linux·Windows·macOS job이 모두 통과했고, squash merge commit `50ac36de666eba3ddac4e15c861a86e0f02780e1`로 병합된 뒤 `origin/main`에서 같은 SHA를 확인했습니다. 이 근거는 가상 검증 범위만 충족하므로 AD-037은 미완료로 유지합니다.
 
 - [ ] **AD-038 · macOS·Windows 설치 절차 단순화**
   - 선행: AD-034와 AD-035의 native client 패키징.
