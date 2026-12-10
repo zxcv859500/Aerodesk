@@ -128,15 +128,16 @@ internal static class Program
         Assert(Find(root, "session-status").Current.BoundingRectangle.Width > 0, "status remains visible at large text size");
         Assert(Find(root, "remote-viewer").Current.BoundingRectangle.Height > 0, "remote view remains visible at large text size");
 
+        window.Activate();
         picker.SetFocus();
+        await WaitUntilAsync(() => FocusedAutomationId() == "paired-host-picker",
+            "paired host picker receives keyboard focus", diagnostic: DescribeFocusedElement);
         System.Windows.Forms.SendKeys.SendWait("{TAB}");
-        await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
-        var focused = AutomationElement.FocusedElement;
-        Assert(focused is not null && focused.Current.AutomationId == "refresh-devices-button", "Tab moves from PC selection to refresh");
+        await WaitUntilAsync(() => FocusedAutomationId() == "refresh-devices-button",
+            "Tab moves from PC selection to refresh", diagnostic: DescribeFocusedElement);
         System.Windows.Forms.SendKeys.SendWait("{TAB}");
-        await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
-        focused = AutomationElement.FocusedElement;
-        Assert(focused is not null && focused.Current.AutomationId == "session-action-button", "Tab moves to the session action without a pointer");
+        await WaitUntilAsync(() => FocusedAutomationId() == "session-action-button",
+            "Tab moves to the session action without a pointer", diagnostic: DescribeFocusedElement);
 
         action = Find(root, "session-action-button");
         System.Windows.Forms.SendKeys.SendWait("{ENTER}");
@@ -185,6 +186,23 @@ internal static class Program
         root.FindFirst(TreeScope.Descendants,
             new PropertyCondition(AutomationElement.AutomationIdProperty, automationId))
         ?? throw new InvalidOperationException($"UI Automation element '{automationId}' was not found.");
+
+    private static string? FocusedAutomationId() => AutomationElement.FocusedElement?.Current.AutomationId;
+
+    private static string DescribeFocusedElement()
+    {
+        try
+        {
+            var focused = AutomationElement.FocusedElement;
+            return focused is null
+                ? "No UI Automation element has focus."
+                : $"Focused automation ID '{focused.Current.AutomationId}', name '{focused.Current.Name}'.";
+        }
+        catch (Exception error)
+        {
+            return $"Unable to read focused element: {error.GetType().Name}: {error.Message}";
+        }
+    }
 
     private static async Task WaitUntilAsync(Func<bool> predicate, string label, TimeSpan? timeout = null,
         Func<string>? diagnostic = null)
