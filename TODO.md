@@ -1352,9 +1352,13 @@ UI는 Microsoft Remote Desktop처럼 PC 목록과 원격 세션을 분리하는 
     바로잡았습니다. 독립 리뷰는 busy 버튼 시험이 비동기 요청을 충분히 기다리지 않는 P2를 찾아 inverted
     expectation으로 1초 동안 요청이 발생하지 않는지 기다리도록 수정했습니다. 같은 리뷰어 재리뷰에서는 거절 시험도
     요청 완료 전에 끝날 수 있다는 P2가 나와 거절 상태 반영·요청 제거를 기다리고 host 시작 콜백의 inverted
-    expectation을 확인하도록 수정했습니다. 수정 head의 재리뷰와 CI는 대기 중입니다. OS 접근성 트리 출력, 실제
-    키 입력 전달, 큰 글자 레이아웃은 이 검사로 확인하지 않습니다. headless CI 결과와 PR 리뷰를 기록하기 전까지
-    AD-033은 미완료로 유지합니다. 실기기 UI 확인은 계획하지 않습니다.
+    expectation을 확인하도록 수정했습니다. 후속 Actions run [#48596807119](https://github.com/zxcv859500/Aerodesk/actions/runs/48596807119)에서는
+    macOS app/test target build와 Core 21개가 통과했지만 새 contract test 4개는 ViewInspector 0.9.11이 현재 SwiftUI
+    `ButtonAction`을 호출하지 못하고, SwiftUI가 `accessibilityHidden(false)` modifier를 생략해 실패했습니다.
+    ViewInspector 0.10.5의 고정 revision으로 올리고 생략될 수 있는 false modifier 단언을 제거했습니다. 거절 시험은
+    응답 완료 상태와 host 콜백 부재까지 확인합니다. 최신 head의 CI와 같은 리뷰어 재검토는 대기 중입니다.
+    OS 접근성 트리 출력, 실제 키 입력 전달, 큰 글자 레이아웃은 이 검사로 확인하지 않습니다. headless CI 결과와 PR
+    리뷰를 기록하기 전까지 AD-033은 미완료로 유지합니다. 실기기 UI 확인은 계획하지 않습니다.
 
 - [ ] **AD-034 · macOS native paired-session client — 가상 구현 병합, UI/OS 동작 미검증**
   - 선행: AD-033.

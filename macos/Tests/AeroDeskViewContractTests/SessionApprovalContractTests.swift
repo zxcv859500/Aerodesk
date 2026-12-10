@@ -28,13 +28,11 @@ final class SessionApprovalContractTests: XCTestCase {
         XCTAssertEqual(try approve.accessibilityLabel().string(), "기기 \(clientLabel) 세션 요청 승인")
         XCTAssertEqual(try approve.accessibilityHint().string(), "키보드 단축키 ⌘⌥2")
         XCTAssertEqual(try approve.accessibilityIdentifier(), "approve-session-\(challenge.sessionID)")
-        XCTAssertFalse(try approve.accessibilityHidden())
 
         XCTAssertEqual(try deny.accessibilityLabel().string(), "기기 \(clientLabel) 세션 요청 거절")
         XCTAssertEqual(try deny.accessibilityHint().string(), "키보드 단축키 ⌘⌃2")
         XCTAssertEqual(try deny.accessibilityIdentifier(), "deny-session-\(challenge.sessionID)")
         XCTAssertEqual(try deny.role(), .destructive)
-        XCTAssertFalse(try deny.accessibilityHidden())
     }
 
     func testBusyHostExplainsWhyApprovalCannotRunAndKeepsControlAccessible() async throws {
@@ -69,7 +67,6 @@ final class SessionApprovalContractTests: XCTestCase {
             try approve.accessibilityHint().string(),
             "현재 다른 화면 공유를 종료한 뒤 사용할 수 있습니다."
         )
-        XCTAssertFalse(try approve.accessibilityHidden())
 
         try approve.tap()
         await fulfillment(of: [decisionRequested], timeout: 1)

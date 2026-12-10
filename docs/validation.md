@@ -710,10 +710,14 @@ before the button's `Task` reached the decision handler. The manifest declaratio
 on an inverted expectation for one second. Re-review of head `0fb763689fdd79b85d7d6f379a55fe168ae86f22` found a second
 race in the denial test: waiting only for handler entry did not prove the decision completed or that the host-start callback
 stayed unused. The current change waits for the denied status, verifies that the pending request was removed, and waits on
-an inverted host-start expectation. Same-reviewer re-review and CI for this latest change are pending. These contract tests
-do not exercise macOS's accessibility tree, actual keyboard event delivery, large-text layout, or VoiceOver. The existing
-AppKit UI tests remain unexecuted on the headless runner. AD-033 stays incomplete until the corrected CI and PR review are
-recorded.
+an inverted host-start expectation. Run [#48596807119](https://github.com/zxcv859500/Aerodesk/actions/runs/48596807119)
+compiled the Swift app and test targets and passed all 21 Core tests, but all four new contract tests failed: ViewInspector
+0.9.11 could not invoke SwiftUI's current `ButtonAction`, and SwiftUI omitted the explicit `.accessibilityHidden(false)`
+modifier from its representation. The dependency is now pinned to ViewInspector 0.10.5 at revision
+`2dacb6e514be19379c605a5a11564d0f3fea89d9`, whose button inspector handles current SwiftUI, and tests no longer assert the
+omitted false modifier. CI and same-reviewer re-review for this latest change are pending. These contract tests do not
+exercise macOS's accessibility tree, actual keyboard event delivery, large-text layout, or VoiceOver. The existing AppKit
+UI tests remain unexecuted on the headless runner. AD-033 stays incomplete until corrected CI and PR review are recorded.
 
 ## GitHub Actions 운영체제 검증
 
