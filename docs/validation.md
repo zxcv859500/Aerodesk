@@ -19,9 +19,9 @@ Cloud Linux에서 Docker Go 1.27.4 runner로 `go vet ./...`와 `go test -race ./
 `node --check web/app.js` 및 `node --check web/windows-viewer.js`도 통과했습니다. 입력 계약은 JSON escape 뒤
 16 KiB를 넘는 최대 8 KiB clipboard text를 Go·Swift·브라우저 경로에서 허용하도록 control envelope을
 64 KiB로 제한합니다. Windows viewer 단위 검사는 escaped clipboard payload, backpressure 시 무한 재진입 방지,
-승인된 session ID를 유지한 bounded reconnect를 확인합니다. Playwright 합성 H.264 direct 경로는 1280×720
-95프레임, forced-TURN 경로는 91프레임을 디코드했고, 키보드·포인터·휠, 보기 전용 기본값, 8 KiB 텍스트,
-release, reconnect 및 TURN 자격 증명 갱신 검사를 통과했습니다.
+초기 연결 실패와 연결 후 장애에서 승인된 session ID를 유지하는 bounded reconnect를 확인합니다. Playwright 합성 H.264 direct 경로는 1280×720
+100프레임, forced-TURN 경로는 97프레임을 디코드했고, 키보드·포인터·휠, 보기 전용 기본값, 8 KiB 텍스트,
+release, 초기 연결 재시도, established reconnect 및 TURN 자격 증명 갱신 검사를 통과했습니다.
 
 Linux .NET SDK 10.0.405에서 `dotnet build windows/AeroDesk.WindowsClient.UiChecks/AeroDesk.WindowsClient.UiChecks.csproj
 --configuration Release --no-restore`가 warning/error 없이 Windows 타깃 WPF 앱과 UI 검사 코드를 빌드했습니다.
@@ -30,7 +30,7 @@ Go client를 `GOOS=windows GOARCH=amd64`로 빌드한 뒤 `dotnet publish window
 publish 디렉터리에서 `aerodesk-client.exe`, `web/windows-viewer.js`와 입력·protocol 자산을 확인했습니다.
 Windows UI Automation은 실제 WebView2 컨트롤을 초기화하고 viewer 준비 메시지를 기다리도록 구성했습니다.
 접근성 이름·역할·polite live-region, 큰 글자 레이아웃, Tab 이동 후 Enter로 연결 요청·취소, 명시적 클립보드
-복사, 요청 응답이 돌아오기 전 창을 닫을 때 결과를 받아 취소한 뒤 종료하는 흐름을 Windows runner에서
+복사, 요청 응답이 돌아오기 전 창을 닫을 때 결과를 받아 취소하고 연속 취소 실패 때 창을 유지한 뒤 재시도하는 흐름을 Windows runner에서
 검사합니다. 이 UI Automation 실행은 아직 로컬 Linux에서 수행하지 않았습니다.
 Linux에서는 UI Automation과 WebView2 런타임을 실행하지 않았으며 PR Windows runner에서 검사합니다. 이 로컬
 Docker/SDK 결과는 GitHub status check가 아닙니다. 실제 Windows 장치 입력, 시스템 클립보드, Narrator 사용감,

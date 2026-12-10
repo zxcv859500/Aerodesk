@@ -128,7 +128,7 @@ test('limits automatic recovery and uses bounded backoff', () => {
 
 test('retries transient relay registration errors only within the recovery budget', () => {
   for (const message of ['authentication failed', 'session unavailable']) {
-    assert.equal(shouldRetryRelayError(message, 0), false, message);
+    assert.equal(shouldRetryRelayError(message, 0), true, message);
     assert.equal(shouldRetryRelayError(message, 1), true, message);
     assert.equal(shouldRetryRelayError(message, 2), true, message);
     assert.equal(shouldRetryRelayError(message, 3), false, message);

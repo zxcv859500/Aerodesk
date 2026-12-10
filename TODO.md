@@ -1414,9 +1414,9 @@ AD-001의 Mac 전용 동작과 AD-013의 외부 실측은 실제 기기·외부 
     별도 검증으로 남깁니다. UI 접근성 트리의 이름/역할·상태 알림, 키보드만으로의 주요 흐름
     이동·실행과 큰 글자 레이아웃을 자동 검사합니다. Narrator 실제 사용감은 별도 플랫폼 검증으로 남깁니다.
   - 로컬 가상 검증: Docker Go 1.27.4의 `go vet ./...`, `go test -race ./...`, Windows amd64 Go client
-    build가 통과했습니다. Web input/viewer protocol test 21개와 합성 H.264 direct(95 frames)/TURN
-    (91 frames) E2E가 통과했습니다. JSON escaping 뒤에도 8 KiB clipboard 계약을 유지하도록 control 메시지
-    상한을 64 KiB로 맞췄고, viewer의 bounded reconnect·backpressure·최대 clipboard payload 단위 검사를
+    build가 통과했습니다. Web input/viewer protocol test 21개와 합성 H.264 direct(100 frames)/TURN
+    (97 frames) E2E가 통과했습니다. JSON escaping 뒤에도 8 KiB clipboard 계약을 유지하도록 control 메시지
+    상한을 64 KiB로 맞췄고, viewer의 초기 연결·재연결 bounded retry, backpressure·최대 clipboard payload 단위 검사를
     추가했습니다. .NET 10.0.405의 Windows-target WPF/UI project build와 win-x64
     publish에서 Go helper 및 WebView2 자산을 확인했습니다. UI 자동화가 WebView2를 실제 초기화하고
     로컬 viewer의 준비 메시지까지 기다리도록 보강했습니다. 상세 근거는 `docs/validation.md`와

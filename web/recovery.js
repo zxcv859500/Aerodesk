@@ -9,7 +9,6 @@ export function recoveryDecision(attempts) {
 export function shouldRetryRelayError(message, recoveryAttempts) {
   return (
     recoveryDecision(recoveryAttempts).retry &&
-    recoveryAttempts > 0 &&
     (message === 'authentication failed' || message === 'session unavailable')
   );
 }

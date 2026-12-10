@@ -356,10 +356,10 @@ public partial class MainWindow : Window
         RefreshConnectionControls();
     }
 
-    private async Task EndSessionAsync(bool cancel)
+    private async Task<bool> EndSessionAsync(bool cancel)
     {
         if (_busy || _sessionId is null || _sessionPairId is null)
-            return;
+            return false;
         SetBusy(true);
         _sessionTimer.Stop();
         await StopViewerAsync();
@@ -369,12 +369,14 @@ public partial class MainWindow : Window
             var pairId = _sessionPairId;
             await _clientProcess.RunAsync(["session", "cancel", "--pair-id", pairId, "--session-id", sessionId]);
             ClearSession(cancel ? "세션 요청을 취소했습니다." : "세션을 종료했습니다.");
+            return true;
         }
         catch (Exception error)
         {
             SessionStatus.Text = "세션 종료를 확인하지 못했습니다. " + SafeMessage(error);
-            if (_sessionState is "pending" or "unknown")
+            if (_sessionState is "pending" or "unknown" or "approved")
                 _sessionTimer.Start();
+            return false;
         }
         finally
         {
@@ -473,16 +475,27 @@ public partial class MainWindow : Window
         _ = Task.Run(async () =>
         {
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(4));
+            string? cancellationFailure = null;
             try
             {
                 await _clientProcess.RunAsync(
                     ["session", "cancel", "--pair-id", pairId, "--session-id", sessionId], timeout.Token);
             }
-            catch { }
+            catch (Exception error)
+            {
+                cancellationFailure = SafeMessage(error);
+            }
             await Dispatcher.InvokeAsync(() =>
             {
-                _allowClose = true;
                 _closePending = false;
+                if (cancellationFailure is not null)
+                {
+                    SessionStatus.Text = "세션 종료를 확인하지 못했습니다. " + cancellationFailure;
+                    if (_sessionId is not null)
+                        _sessionTimer.Start();
+                    return;
+                }
+                _allowClose = true;
                 Close();
             });
         });
@@ -491,7 +504,13 @@ public partial class MainWindow : Window
     private async Task CompleteDeferredCloseAsync()
     {
         if (_sessionId is not null && _sessionPairId is not null)
-            await EndSessionAsync(cancel: true);
+        {
+            if (!await EndSessionAsync(cancel: true))
+            {
+                _closePending = false;
+                return;
+            }
+        }
         else
             await StopViewerAsync();
         _allowClose = true;

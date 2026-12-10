@@ -50,6 +50,8 @@ internal static class Program
         await WaitUntilAsync(() => window.Viewer.CoreWebView2 is not null && window.ViewerReady,
             "WebView2 viewer page and message bridge initialization", TimeSpan.FromSeconds(30),
             () => $"CoreWebView2 initialized: {window.Viewer.CoreWebView2 is not null}; status: {window.SessionStatus.Text}");
+        Assert(System.Windows.Application.Current.Windows.Count == 1,
+            "UI checks start only the injected test window");
         window.UpdateLayout();
 
         var root = AutomationElement.FromHandle(new WindowInteropHelper(window).Handle);
@@ -124,10 +126,19 @@ internal static class Program
         await WaitUntilAsync(() => client.LastSessionCommand == "request", "second request start");
         window.Close();
         Assert(window.IsVisible, "closing waits while the session request outcome is unknown");
+        client.CancelFailuresRemaining = 2;
         client.BlockNextSessionRequest.SetResult(JsonSerializer.Serialize(
             new SessionResult(SessionId, PairId, HostId, "pending")));
-        await WaitUntilAsync(() => client.LastSessionCommand == "cancel" && !window.IsVisible,
-            "request result is cancelled before deferred window close");
+        await WaitUntilAsync(() => client.CancelRequests >= 2 && window.IsVisible &&
+            Find(root, "session-status").Current.Name.Contains("세션 종료를 확인하지 못했습니다"),
+            "failed cancellation keeps the pending session window open");
+        window.Close();
+        await WaitUntilAsync(() => client.CancelRequests >= 3 && window.IsVisible &&
+            Find(root, "session-status").Current.Name.Contains("세션 종료를 확인하지 못했습니다"),
+            "a second cancellation failure still keeps the window open");
+        window.Close();
+        await WaitUntilAsync(() => client.CancelRequests >= 4 && !window.IsVisible,
+            "successful retry cancels the request before deferred window close");
     }
 
     private static AutomationElement Find(AutomationElement root, string automationId) =>
@@ -157,6 +168,8 @@ internal static class Program
     {
         public string? LastSessionCommand { get; private set; }
         public TaskCompletionSource<string>? BlockNextSessionRequest { get; set; }
+        public int CancelFailuresRemaining { get; set; }
+        public int CancelRequests { get; private set; }
 
         public Task<string> RunAsync(IReadOnlyList<string> arguments, CancellationToken cancellationToken = default)
         {
@@ -190,6 +203,14 @@ internal static class Program
                     BlockNextSessionRequest = null;
                     return blockedRequest.Task;
                 }
+                if (arguments[1] == "cancel" && CancelFailuresRemaining > 0)
+                {
+                    CancelRequests++;
+                    CancelFailuresRemaining--;
+                    throw new InvalidOperationException("Simulated directory cancellation failure.");
+                }
+                if (arguments[1] == "cancel")
+                    CancelRequests++;
                 var result = arguments[1] switch
                 {
                     "request" => new SessionResult(SessionId, PairId, HostId, "pending"),

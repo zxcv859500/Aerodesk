@@ -113,7 +113,13 @@ test("Windows viewer accepts escaped max clipboard text and recovers from data-c
     await viewer.start("http://127.0.0.1:4100", sessionId, authorization);
     await new Promise((resolve) => setImmediate(resolve));
     const socket = sockets.at(-1);
-    await socket.onmessage({ data: JSON.stringify({ type: "ready", iceServers: [] }) });
+    socket.close();
+    const initialRetryDeadline = Date.now() + 2500;
+    while (sockets.length < 2 && Date.now() < initialRetryDeadline)
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.equal(sockets.length, 2, "an initial signaling failure retries the approved session");
+    assert.equal(JSON.parse(sockets.at(-1).sent[0]).room, sessionId);
+    await sockets.at(-1).onmessage({ data: JSON.stringify({ type: "ready", iceServers: [] }) });
 
     const text = '"'.repeat(8 * 1024);
     const incoming = JSON.stringify({ type: "clipboard-text", text });
@@ -128,9 +134,9 @@ test("Windows viewer accepts escaped max clipboard text and recovers from data-c
     assert.equal(viewer.sendClipboardText("text"), false);
     assert.ok(messages.some((message) => message.type === "status" && message.state === "recovering"));
     const retryDeadline = Date.now() + 2500;
-    while (sockets.length < 2 && Date.now() < retryDeadline)
+    while (sockets.length < 3 && Date.now() < retryDeadline)
       await new Promise((resolve) => setTimeout(resolve, 20));
-    assert.equal(sockets.length, 2, "the approved session retries without requesting approval again");
+    assert.equal(sockets.length, 3, "the approved session retries without requesting approval again");
     await sockets.at(-1).onmessage({ data: JSON.stringify({ type: "ready", iceServers: [] }) });
     assert.equal(channel.readyState, "connecting");
     assert.equal(JSON.parse(sockets.at(-1).sent[0]).room, sessionId);
@@ -138,9 +144,9 @@ test("Windows viewer accepts escaped max clipboard text and recovers from data-c
     peer.onconnectionstatechange();
     sockets.at(-1).close();
     const secondRetryDeadline = Date.now() + 2500;
-    while (sockets.length < 3 && Date.now() < secondRetryDeadline)
+    while (sockets.length < 4 && Date.now() < secondRetryDeadline)
       await new Promise((resolve) => setTimeout(resolve, 20));
-    assert.equal(sockets.length, 3, "transient signaling loss reconnects within the approved session");
+    assert.equal(sockets.length, 4, "transient signaling loss reconnects within the approved session");
   } finally {
     viewer?.stop();
     for (const name of names) {
