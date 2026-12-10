@@ -1,4 +1,6 @@
 using System.Text.Json;
+using System.Collections;
+using System.Reflection;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Automation.Peers;
@@ -74,8 +76,15 @@ internal static class Program
         Assert(status.Current.ControlType == ControlType.Text && status.Current.Name.Contains("Virtual Windows Host"), "session state is exposed as live text");
         var liveSettingProperty = AutomationElementIdentifiers.LiveSettingProperty;
         var statusPeer = UIElementAutomationPeer.FromElement(window.SessionStatus);
+        var propertyMap = typeof(AutomationPeer).GetField("s_propertyInfo", BindingFlags.Static | BindingFlags.NonPublic)
+            ?.GetValue(null) as IDictionary;
+        var providerValue = liveSettingProperty is not null && statusPeer is not null
+            ? typeof(AutomationPeer).GetMethod("GetPropertyValue", BindingFlags.Instance | BindingFlags.NonPublic)
+                ?.Invoke(statusPeer, [liveSettingProperty.Id])
+            : null;
         Console.WriteLine($"LiveSetting UIA property: {liveSettingProperty?.ProgrammaticName ?? "unavailable"}; " +
-            $"WPF peer: {statusPeer?.GetType().FullName ?? "unavailable"}; peer value: {statusPeer?.GetLiveSetting()}");
+            $"WPF peer: {statusPeer?.GetType().FullName ?? "unavailable"}; peer value: {statusPeer?.GetLiveSetting()}; " +
+            $"provider map entry: {propertyMap?.Contains(liveSettingProperty?.Id ?? -1)}; provider value: {providerValue ?? "null"}");
         var liveSetting = liveSettingProperty is null
             ? AutomationElement.NotSupported
             : status.GetCurrentPropertyValue(liveSettingProperty, true);
