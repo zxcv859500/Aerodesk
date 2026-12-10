@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Automation.Peers;
+using System.Windows.Automation.Provider;
 using System.Windows.Controls;
 
 namespace AeroDesk.WindowsClient;
@@ -30,4 +31,6 @@ public sealed class LiveRegionTextBlock : TextBlock
 internal sealed class LiveRegionTextBlockAutomationPeer(LiveRegionTextBlock owner) : TextBlockAutomationPeer(owner)
 {
     protected override AutomationLiveSetting GetLiveSettingCore() => AutomationLiveSetting.Polite;
+
+    internal IRawElementProviderSimple GetProviderForTesting() => ProviderFromPeer(this);
 }

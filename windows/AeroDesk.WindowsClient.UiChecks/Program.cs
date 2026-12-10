@@ -1,9 +1,8 @@
 using System.Text.Json;
-using System.Collections;
-using System.Reflection;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Automation.Peers;
+using System.Windows.Automation.Provider;
 using System.Windows.Interop;
 using System.Windows.Threading;
 using AeroDesk.WindowsClient;
@@ -76,21 +75,27 @@ internal static class Program
         Assert(status.Current.ControlType == ControlType.Text && status.Current.Name.Contains("Virtual Windows Host"), "session state is exposed as live text");
         var liveSettingProperty = AutomationElementIdentifiers.LiveSettingProperty;
         var statusPeer = UIElementAutomationPeer.FromElement(window.SessionStatus);
-        var propertyMap = typeof(AutomationPeer).GetField("s_propertyInfo", BindingFlags.Static | BindingFlags.NonPublic)
-            ?.GetValue(null) as IDictionary;
-        var providerValue = liveSettingProperty is not null && statusPeer is not null
-            ? typeof(AutomationPeer).GetMethod("GetPropertyValue", BindingFlags.Instance | BindingFlags.NonPublic)
-                ?.Invoke(statusPeer, [liveSettingProperty.Id])
-            : null;
-        Console.WriteLine($"LiveSetting UIA property: {liveSettingProperty?.ProgrammaticName ?? "unavailable"}; " +
-            $"WPF peer: {statusPeer?.GetType().FullName ?? "unavailable"}; peer value: {statusPeer?.GetLiveSetting()}; " +
-            $"provider map entry: {propertyMap?.Contains(liveSettingProperty?.Id ?? -1)}; provider value: {providerValue ?? "null"}");
+        var statusProvider = (statusPeer as LiveRegionTextBlockAutomationPeer)?.GetProviderForTesting();
         var liveSetting = liveSettingProperty is null
-            ? AutomationElement.NotSupported
-            : status.GetCurrentPropertyValue(liveSettingProperty, true);
+            ? null
+            : statusProvider?.GetPropertyValue(liveSettingProperty.Id);
+        object? clientValue;
+        try
+        {
+            clientValue = liveSettingProperty is null
+                ? AutomationElement.NotSupported
+                : status.GetCurrentPropertyValue(liveSettingProperty, true);
+        }
+        catch (Exception error)
+        {
+            clientValue = error;
+        }
+        Console.WriteLine($"LiveSetting property: {liveSettingProperty?.ProgrammaticName ?? "unavailable"}; " +
+            $"WPF peer: {statusPeer?.GetType().FullName ?? "unavailable"}; " +
+            $"raw provider value: {liveSetting ?? "null"}; .NET UIA client result: {clientValue}");
         Assert(Equals(liveSetting, AutomationLiveSetting.Polite) ||
             liveSetting is int liveSettingValue && liveSettingValue == (int)AutomationLiveSetting.Polite,
-            $"session status exposes a polite live-region setting; actual value: {liveSetting} ({liveSetting?.GetType().FullName ?? "null"})");
+            $"session provider exposes a polite live-region setting; actual value: {liveSetting} ({liveSetting?.GetType().FullName ?? "null"})");
         var liveRegionChanged = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         AutomationEventHandler liveRegionHandler = (_, _) => liveRegionChanged.TrySetResult(true);
         Automation.AddAutomationEventHandler(AutomationElementIdentifiers.LiveRegionChangedEvent,

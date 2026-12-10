@@ -331,6 +331,9 @@ the base TextBlock provider does not publish that UI Automation property. Text c
 `LiveRegionChanged` event so screen readers are notified when the session state updates.
 Both the app and UI-check runtime explicitly disable WPF's legacy accessibility compatibility switch so
 the runtime provider exposes `LiveSetting` through UI Automation.
+The hosted .NET 10.0.4 `AutomationElement` client schema does not include `LiveSettingProperty`, so the
+Windows check reads the value from the WPF `IRawElementProviderSimple` and separately verifies the
+`LiveRegionChanged` event. This does not verify Narrator announcements.
 
 Local Go/API, JavaScript protocol, synthetic direct/TURN browser decode, Windows-target .NET build, and Windows
 publish checks pass. The Windows UI Automation executable is configured for the Windows runner and is not counted
