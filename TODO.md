@@ -7,9 +7,9 @@ UI는 Microsoft Remote Desktop처럼 PC 목록과 원격 세션을 분리하는 
 동등한 가독성과 전송량도 함께 비교합니다. 현재는 실측 전이므로 달성을 보장하지 않습니다.
 
 구현 기준 커밋: [`701a469`](https://github.com/zxcv859500/Aerodesk/commit/701a4690ac76b3908dd7b01ee4133fd3339cc5a0).
-2026-12-07 임시 방침: 코드 변경은 **AD-026 Cloud 가상 소프트웨어 검증 게이트**로 우선 확인합니다.
-AD-001의 Mac 전용 동작과 AD-013의 외부 실측은 실제 기기·외부 환경이 준비될 때까지
-미완료로 유지하며, AD-026 결과로 대체 완료 처리하지 않습니다.
+2026-12-10 사용자 지침: 실기기 시험은 계획하지 않습니다. 실기기·외부 환경에서만 확인할 수 있는
+기준은 미검증으로 남겨 완료 처리하지 않되, 가상 소프트웨어 검증과 구현은 계속 진행합니다.
+실기기 검증 대기 상태는 다음 가상 작업을 막지 않습니다.
 
 ## 관리 규칙
 
@@ -1517,7 +1517,7 @@ AD-001의 Mac 전용 동작과 AD-013의 외부 실측은 실제 기기·외부 
     PR은 squash merge commit `48e0771c490e3fbfba211e86dec8f28b78a61b20`으로 병합됐고 `origin/main`에서
     같은 SHA를 확인했습니다. 서명·공증 및 SmartScreen/Gatekeeper 신뢰는 AD-008에 남습니다.
 
-- [ ] **AD-039 · 다운로드·쉬운 설치·첫 실행 경로 단순화 — 진행 중**
+- [ ] **AD-039 · 다운로드·쉬운 설치·첫 실행 경로 단순화 — 진행 중 (tagged Release 공개 검증 미완료)**
   - 선행: AD-038의 macOS·Windows 설치 패키지.
   - 배경: 현재 설치 파일은 사용자가 GitHub Actions workflow를 직접 실행하고, 하루 뒤 만료되는 OS별
     artifact를 찾아 내려받아야 합니다. Windows 첫 PC 등록은 PowerShell에서 pairing 명령도 실행해야 합니다.
@@ -1531,10 +1531,29 @@ AD-001의 Mac 전용 동작과 AD-013의 외부 실측은 실제 기기·외부 
     UI는 자동화 가능한 UI 및 가짜 directory 응답으로 성공·만료 코드·네트워크 오류를 검증하고, 저장된
     pairing identity를 확인합니다. 서명·공증과 SmartScreen/Gatekeeper 신뢰는 AD-008에 남기며, 미서명 파일을
     일반 배포 완료로 취급하지 않습니다.
-  - 구현 중 (2026-12-10): `vMAJOR.MINOR.PATCH` 태그의 검증 통과 빌드만 unsigned preview Release로
-    만들고, Windows/macOS installer와 SHA-256 목록을 첨부하는 경로를 추가하고 있습니다. Windows 앱에는
-    directory 주소·기기 이름·1회 코드를 입력하는 pairing 대화상자를 추가 중이며, 코드는 helper 표준 입력으로
-    전달해 프로세스 인수와 저장 데이터에 남기지 않습니다. Releases 실제 공개와 태그 생성은 아직 하지 않았습니다.
+  - 구현·가상 검증 (2026-12-10): PR [#94](https://github.com/zxcv859500/Aerodesk/pull/94)의
+    head `84de257e1801202fb26678130d6500e62727fb9d`에서 Windows GUI pairing, Release 다운로드 진입점,
+    SHA-256 목록 생성, OS별 쉬운 설치 안내를 구현했습니다. 1회 코드는 CLI helper 표준 입력으로만 전달하고
+    프로세스 인수나 저장 데이터에 넣지 않습니다.
+  - 독립 리뷰: 1차 리뷰는 만료 초대의 HTTP 404와 UI의 잘못된 HTTP 400 기대를 지적했습니다
+    ([기록](https://github.com/zxcv859500/Aerodesk/pull/94#issuecomment-7591791877)). 코드를 404로 수정하고
+    해당 UI case도 404를 주도록 바꿨습니다. 같은 리뷰어는 수정 head `db540a43e383c9c1374f9f07c8ecc0f87f1f5e18`에서
+    추가 실행 가능 발견 사항이 없음을 확인했습니다
+    ([재리뷰](https://github.com/zxcv859500/Aerodesk/pull/94#issuecomment-7591791233)).
+    AD-039 설치 안내 조건을 명확히 한 최종 head 재리뷰도 발견 사항이 없었습니다
+    ([기록](https://github.com/zxcv859500/Aerodesk/pull/94#issuecomment-7591854675)).
+  - CI·병합: Actions PR run [#524](https://github.com/zxcv859500/Aerodesk/actions/runs/48585550292)에서
+    Linux·Windows·macOS job이 모두 성공했습니다. Windows runner의 WPF build/UI Automation, pairing 성공·404·
+    network error·retry, installer 설치·업데이트·제거 및 사용자 데이터 보존 검사를 통과했습니다. macOS runner의
+    Swift/Core 계약 테스트, Apple Silicon 앱·DMG build와 mount·복사·교체·제거 검사가 통과했습니다.
+    headless macOS GUI launch는 확인하지 않았습니다. 같은 head의 수동 run
+    [#525](https://github.com/zxcv859500/Aerodesk/actions/runs/48587785768)은 세 OS build/test와 artifact 다운로드,
+    `SHA256SUMS` 생성을 검증했습니다. 두 installer checksum이 모두 `OK`였습니다. 확인한 임시 artifact 두 개는
+    Actions 저장 공간을 아끼기 위해 삭제했습니다. PR은 squash merge commit
+    `6df62a410567341872e5fae45ec4d53d09bb849d`로 병합됐고 `origin/main`에서 같은 SHA를 확인했습니다.
+  - 미완료: `vMAJOR.MINOR.PATCH` tag 생성과 GitHub Release 공개를 하지 않아 실제 Releases 다운로드 및
+    `publish-release` job은 실행되지 않았습니다. 그러므로 공개 다운로드 경로 검증 전까지 AD-039는 체크하지 않습니다.
+    package signing/notarization 및 SmartScreen/Gatekeeper 신뢰는 AD-008에 남습니다.
 
 WindowServer 그리기 명령 전송, 별도 로그인 세션, FileVault 부팅 전 접속은
 **현재 설계 범위 밖**입니다. 커널 드라이버를 추가한다고 이 기능들이 자동으로

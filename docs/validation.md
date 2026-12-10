@@ -8,6 +8,37 @@ GitHub Actions 저장공간을 사용할 수 없는 경우에는 저장소의
 
 ## 실행한 검증
 
+### AD-039 다운로드·쉬운 설치·Windows pairing 가상 검증 (2026-12-10)
+
+PR [#94](https://github.com/zxcv859500/Aerodesk/pull/94)의 검증된 head
+`84de257e1801202fb26678130d6500e62727fb9d`는 squash merge commit
+`6df62a410567341872e5fae45ec4d53d09bb849d`로 병합됐고, `origin/main`에서 같은 SHA를
+확인했습니다. README와 [`설치 안내`](installation.md)는 Releases 링크, Windows·macOS별 다운로드,
+짧은 단계별 설치·첫 실행·pairing·업데이트·제거 방법을 제공합니다.
+
+Actions PR run [#524](https://github.com/zxcv859500/Aerodesk/actions/runs/48585550292)에서 Linux,
+Windows, macOS job이 모두 성공했습니다. Windows hosted runner는 WPF build와 UI Automation으로 PC 등록
+dialog의 성공·HTTP 404·network error·retry, 1회 코드가 프로세스 인수에 포함되지 않는 점을 확인했습니다.
+가짜 helper로 UI 흐름을 시험했고, Go directory/CLI 통합 시험은 invitation redeem 뒤 기기 목록 저장·조회와
+코드 미저장을 확인했습니다. Windows installer 설치·업데이트·제거, pairing data와 Credential Manager 보존도
+통과했습니다. macOS hosted runner는 Swift/Core 계약 테스트, Apple Silicon 앱과 DMG build, DMG mount·앱 복사·
+교체·제거를 통과했습니다. 이 runner에서 macOS GUI launch는 수행하지 않았습니다.
+
+같은 head의 수동 workflow-dispatch run [#525](https://github.com/zxcv859500/Aerodesk/actions/runs/48587785768)
+에서도 세 OS job이 성공했습니다. `validate-release-assets`는 Windows/macOS installer artifact를 다운로드하고
+`SHA256SUMS`를 만들어 두 파일의 checksum이 모두 `OK`임을 확인했습니다. `publish-release`는 실행하지 않았습니다.
+임시 Actions artifact 두 개는 검사 뒤 삭제했습니다.
+
+독립 리뷰에서 만료 초대의 HTTP 404 응답과 UI 기대값 불일치를 발견해 수정했습니다
+([1차 리뷰와 수정](https://github.com/zxcv859500/Aerodesk/pull/94#issuecomment-7591791877)). 같은 리뷰어는
+고친 head에서 남은 실행 가능 발견 사항이 없다고 확인했고
+([재리뷰](https://github.com/zxcv859500/Aerodesk/pull/94#issuecomment-7591791233)), 최종 AD-039 설치 기준을
+구체화한 head도 확인했습니다 ([최종 리뷰](https://github.com/zxcv859500/Aerodesk/pull/94#issuecomment-7591854675)).
+
+실제 버전 tag나 공개 GitHub Release는 만들지 않았으므로, `publish-release`와 사용자 계정에서 Releases 자산을
+내려받는 흐름은 검증하지 않았습니다. 따라서 TODO의 AD-039는 완료로 표시하지 않습니다. unsigned 패키지의
+서명·공증과 SmartScreen/Gatekeeper 신뢰는 AD-008에 남고, headless macOS GUI launch도 확인하지 않았습니다.
+
 ### AD-035 Windows paired-session client 가상 검증 (2026-12-10)
 
 Cloud Linux에서 Docker Go 1.27.4 runner로 `go vet ./...`와 `go test -race ./...`가
