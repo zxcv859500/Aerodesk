@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Automation.Peers;
@@ -13,6 +14,13 @@ internal static class Program
     private static readonly string PairId = new('a', 32);
     private static readonly string HostId = new('b', 64);
     private static readonly string SessionId = new('c', 32);
+
+    [DllImport("user32.dll")]
+    private static extern nint GetForegroundWindow();
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetForegroundWindow(nint windowHandle);
 
     [STAThread]
     private static int Main()
@@ -59,6 +67,8 @@ internal static class Program
                     $"refreshWithin={window.RefreshButton.IsKeyboardFocusWithin}, " +
                     $"focused={DescribeFocusedElement()}");
         }), handledEventsToo: true);
+        InputManager.Current.PreProcessInput += (_, e) => LogTabInputManagerEvent("pre", e);
+        InputManager.Current.PostProcessInput += (_, e) => LogTabInputManagerEvent("post", e);
         await WaitUntilAsync(() => window.Devices.Count == 1, "paired device load");
         await WaitUntilAsync(() => window.Viewer.CoreWebView2 is not null && window.ViewerReady,
             "WebView2 viewer page and message bridge initialization", TimeSpan.FromSeconds(30),
@@ -138,6 +148,12 @@ internal static class Program
         Assert(Find(root, "remote-viewer").Current.BoundingRectangle.Height > 0, "remote view remains visible at large text size");
 
         window.Activate();
+        var windowHandle = new WindowInteropHelper(window).Handle;
+        var foregroundRequestSucceeded = SetForegroundWindow(windowHandle);
+        await WaitUntilAsync(() => window.IsActive && GetForegroundWindow() == windowHandle,
+            "Windows client becomes the native foreground window",
+            diagnostic: () => $"window active={window.IsActive}, SetForegroundWindow returned {foregroundRequestSucceeded}, " +
+                $"foreground=0x{GetForegroundWindow().ToInt64():X}, window=0x{windowHandle.ToInt64():X}");
         picker.SetFocus();
         await WaitUntilAsync(() => FocusedAutomationId() == "paired-host-picker" && window.HostPicker.IsKeyboardFocusWithin,
             "paired host picker receives UI Automation and WPF keyboard focus",
@@ -147,7 +163,8 @@ internal static class Program
         Console.WriteLine($"Keyboard flow starting at PC picker: refresh enabled={window.RefreshButton.IsEnabled}, " +
             $"tabStop={window.RefreshButton.IsTabStop}, visible={window.RefreshButton.IsVisible}, " +
             $"width={window.RefreshButton.ActualWidth}, focused={DescribeFocusedElement()}, " +
-            $"WPF focus={Keyboard.FocusedElement?.GetType().Name ?? "none"}");
+            $"WPF focus={Keyboard.FocusedElement?.GetType().Name ?? "none"}, " +
+            $"native foreground=0x{GetForegroundWindow().ToInt64():X}/0x{windowHandle.ToInt64():X}");
         System.Windows.Forms.SendKeys.SendWait("{TAB}");
         await WaitUntilAsync(() => FocusedAutomationId() == "refresh-devices-button",
             "Tab moves from PC selection to refresh", diagnostic: DescribeFocusedElement);
@@ -218,6 +235,13 @@ internal static class Program
         {
             return $"Unable to read focused element: {error.GetType().Name}: {error.Message}";
         }
+    }
+
+    private static void LogTabInputManagerEvent(string phase, ProcessInputEventArgs args)
+    {
+        if (args.StagingItem.Input is System.Windows.Input.KeyEventArgs { Key: Key.Tab } key)
+            Console.WriteLine($"UI check InputManager {phase} Tab: routedEvent={key.RoutedEvent?.Name ?? "none"}, " +
+                $"handled={key.Handled}, source={key.OriginalSource?.GetType().Name ?? "none"}");
     }
 
     private static async Task WaitUntilAsync(Func<bool> predicate, string label, TimeSpan? timeout = null,
