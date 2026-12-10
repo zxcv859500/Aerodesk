@@ -69,7 +69,7 @@ internal static class Program
         Assert(picker.Current.Name == "연결할 PC", "paired host picker has a localized accessible name");
         Assert(refresh.Current.Name == "기기 새로 고침", "refresh button has an accessible name");
         Assert(status.Current.ControlType == ControlType.Text && status.Current.Name.Contains("Virtual Windows Host"), "session state is exposed as live text");
-        var liveSetting = status.GetCurrentPropertyValue(AutomationElementIdentifiers.LiveSettingProperty);
+        var liveSetting = status.GetCurrentPropertyValue(AutomationElementIdentifiers.LiveSettingProperty, true);
         Assert(Equals(liveSetting, AutomationLiveSetting.Polite) ||
             liveSetting is int liveSettingValue && liveSettingValue == (int)AutomationLiveSetting.Polite,
             $"session status exposes a polite live-region setting; actual value: {liveSetting} ({liveSetting?.GetType().FullName ?? "null"})");

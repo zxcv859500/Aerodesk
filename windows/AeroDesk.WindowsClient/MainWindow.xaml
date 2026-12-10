@@ -1,6 +1,7 @@
 <Window x:Class="AeroDesk.WindowsClient.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:AeroDesk.WindowsClient"
         xmlns:wv2="clr-namespace:Microsoft.Web.WebView2.Wpf;assembly=Microsoft.Web.WebView2.Wpf"
         Title="AeroDesk 원격 연결" Width="1080" Height="760" MinWidth="460" MinHeight="600"
         Background="#F5F7FA" AutomationProperties.Name="AeroDesk Windows 원격 데스크톱"
@@ -40,7 +41,7 @@
         <ColumnDefinition Width="Auto" />
         <ColumnDefinition Width="Auto" />
       </Grid.ColumnDefinitions>
-      <TextBlock x:Name="SessionStatus" Grid.Column="0" VerticalAlignment="Center" Margin="0,0,10,0"
+      <local:LiveRegionTextBlock x:Name="SessionStatus" Grid.Column="0" VerticalAlignment="Center" Margin="0,0,10,0"
                  Text="저장된 PC를 불러오는 중입니다." TextWrapping="Wrap" FontSize="15" Foreground="#344054"
                  AutomationProperties.AutomationId="session-status"
                  AutomationProperties.LiveSetting="Polite" />
