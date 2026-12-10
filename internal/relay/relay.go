@@ -539,7 +539,7 @@ func (s *Server) forward(p *peer, m message) bool {
 	}
 	switch {
 	case p.role == "viewer" && m.Type == "offer":
-		if r.offered || len(m.SDP) == 0 || len(m.SDP) > 96<<10 {
+		if r.host == nil || r.offered || len(m.SDP) == 0 || len(m.SDP) > 96<<10 {
 			return false
 		}
 		r.offered = true

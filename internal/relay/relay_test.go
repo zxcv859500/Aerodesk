@@ -686,6 +686,56 @@ func TestRemoveNativeViewerBeforeHostKeepsSessionRoomAvailable(t *testing.T) {
 	}
 }
 
+func TestNativeViewerOfferBeforeHostClosesAndCanReconnect(t *testing.T) {
+	serverPublic, serverPrivate, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	claims := sessionauth.Claims{
+		Version: 1, SessionID: strings.Repeat("a", 32), ClientID: strings.Repeat("b", 64),
+		HostID: strings.Repeat("c", 64), PairID: strings.Repeat("d", 32),
+		ClientNonce: strings.Repeat("e", 64), ServerNonce: strings.Repeat("f", 64), HostNonce: strings.Repeat("1", 64),
+		Approval: "approved", IssuedAt: time.Now().Unix(), ExpiresAt: time.Now().Add(time.Minute).Unix(),
+	}
+	claims.Audience = "viewer"
+	viewerToken, err := sessionauth.Sign(serverPrivate, claims)
+	if err != nil {
+		t.Fatal(err)
+	}
+	claims.Audience = "host"
+	hostToken, err := sessionauth.Sign(serverPrivate, claims)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := setup(t, func(c *Config) {
+		c.SessionPublicKey = serverPublic
+		c.SessionActive = func(string) bool { return true }
+	})
+	connect := func(role, token string) *websocket.Conn {
+		conn := h.dial(t, false)
+		send(t, conn, message{Type: "session", Role: role, Room: claims.SessionID, Authorization: token})
+		read(t, conn, "ready")
+		return conn
+	}
+
+	viewer := connect("viewer", viewerToken)
+	send(t, viewer, message{Type: "offer", SDP: "offer-before-host"})
+	closed(t, viewer)
+
+	host := connect("host", hostToken)
+	viewer = connect("viewer", viewerToken)
+	if read(t, host, "peer-joined").Session == "" {
+		t.Fatal("host joined session without a signaling session ID")
+	}
+	if read(t, viewer, "peer-joined").Session == "" {
+		t.Fatal("viewer rejoined session without a signaling session ID")
+	}
+	send(t, viewer, message{Type: "offer", SDP: "offer-after-host"})
+	if offer := read(t, host, "offer"); offer.SDP != "offer-after-host" {
+		t.Fatalf("expected reconnected viewer offer to reach host, got %q", offer.SDP)
+	}
+}
+
 func runNativeSessionWebRTC(t *testing.T, forceTURN bool) {
 	serverPublic, serverPrivate, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
