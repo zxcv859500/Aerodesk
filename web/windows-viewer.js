@@ -119,7 +119,12 @@ function gatherIce(context) {
     };
     context.cancelGather = () => finish(new Error("연결이 취소되었습니다."));
     context.iceTimer = setTimeout(
-      () => finish(new Error("네트워크 경로를 확인하는 시간이 초과됐습니다.")), 15000,
+      () => {
+        const error = new Error("네트워크 경로를 확인하는 시간이 초과됐습니다.");
+        error.name = "TimeoutError";
+        finish(error);
+      },
+      15000,
     );
     pc.addEventListener("icegatheringstatechange", changed);
   });
@@ -184,7 +189,15 @@ async function startPeer(context, iceServers) {
   };
 
   await pc.setLocalDescription(await pc.createOffer());
-  await gatherIce(context);
+  try {
+    await gatherIce(context);
+  } catch (error) {
+    if (error instanceof Error && error.name === "TimeoutError") {
+      recover(context, "네트워크 경로 확인 시간이 초과되어 다시 연결합니다.");
+      return;
+    }
+    throw error;
+  }
   if (!context.active || context.ws.readyState !== WebSocket.OPEN) return;
   context.ws.send(JSON.stringify({ type: "offer", sdp: pc.localDescription.sdp }));
 }

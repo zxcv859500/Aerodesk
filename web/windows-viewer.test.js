@@ -42,11 +42,12 @@ test("paired viewer signaling requires HTTPS except for loopback development", (
   }
 });
 
-test("Windows viewer accepts escaped max clipboard text and recovers from data-channel backpressure", async () => {
-  const names = ["document", "window", "WebSocket", "RTCPeerConnection", "RTCRtpReceiver", "devicePixelRatio", "requestAnimationFrame", "cancelAnimationFrame"];
+test("Windows viewer preserves clipboard limits and retries initial, ICE, signaling, and backpressure failures", async () => {
+  const names = ["document", "window", "WebSocket", "RTCPeerConnection", "RTCRtpReceiver", "devicePixelRatio", "requestAnimationFrame", "cancelAnimationFrame", "setTimeout"];
   const saved = new Map(names.map((name) => [name, Object.getOwnPropertyDescriptor(globalThis, name)]));
   const messages = [];
   const sockets = [];
+  let failIceGathering = false;
   let peer;
   let channel;
   const video = {
@@ -84,11 +85,13 @@ test("Windows viewer accepts escaped max clipboard text and recovers from data-c
     }
   }
   class FakePeerConnection {
-    iceGatheringState = "complete";
+    iceGatheringState = failIceGathering ? "gathering" : "complete";
     connectionState = "new";
     localDescription = null;
     constructor() { peer = this; }
     addTransceiver() { return { setCodecPreferences() {} }; }
+    addEventListener() {}
+    removeEventListener() {}
     createDataChannel() { channel = new FakeChannel(); return channel; }
     async createOffer() { return { type: "offer", sdp: "synthetic-offer" }; }
     async setLocalDescription(description) { this.localDescription = description; }
@@ -147,6 +150,16 @@ test("Windows viewer accepts escaped max clipboard text and recovers from data-c
     while (sockets.length < 4 && Date.now() < secondRetryDeadline)
       await new Promise((resolve) => setTimeout(resolve, 20));
     assert.equal(sockets.length, 4, "transient signaling loss reconnects within the approved session");
+
+    failIceGathering = true;
+    const originalSetTimeout = globalThis.setTimeout;
+    globalThis.setTimeout = (callback, delay, ...args) =>
+      originalSetTimeout(callback, delay === 15000 ? 10 : delay, ...args);
+    await sockets.at(-1).onmessage({ data: JSON.stringify({ type: "ready", iceServers: [] }) });
+    const iceRetryDeadline = Date.now() + 2500;
+    while (sockets.length < 5 && Date.now() < iceRetryDeadline)
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.equal(sockets.length, 5, "ICE gathering timeout retries the same approved session");
   } finally {
     viewer?.stop();
     for (const name of names) {

@@ -19,7 +19,7 @@ Cloud Linux에서 Docker Go 1.27.4 runner로 `go vet ./...`와 `go test -race ./
 `node --check web/app.js` 및 `node --check web/windows-viewer.js`도 통과했습니다. 입력 계약은 JSON escape 뒤
 16 KiB를 넘는 최대 8 KiB clipboard text를 Go·Swift·브라우저 경로에서 허용하도록 control envelope을
 64 KiB로 제한합니다. Windows viewer 단위 검사는 escaped clipboard payload, backpressure 시 무한 재진입 방지,
-초기 연결 실패와 연결 후 장애에서 승인된 session ID를 유지하는 bounded reconnect를 확인합니다. Playwright 합성 H.264 direct 경로는 1280×720
+초기 연결 실패, ICE gathering timeout, 연결 후 장애에서 승인된 session ID를 유지하는 bounded reconnect를 확인합니다. Playwright 합성 H.264 direct 경로는 1280×720
 100프레임, forced-TURN 경로는 97프레임을 디코드했고, 키보드·포인터·휠, 보기 전용 기본값, 8 KiB 텍스트,
 release, 초기 연결 재시도, established reconnect 및 TURN 자격 증명 갱신 검사를 통과했습니다.
 
