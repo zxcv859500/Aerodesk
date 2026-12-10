@@ -44,6 +44,14 @@ Go 검사·web 21개와 합성 direct/TURN E2E를 통과했고, macOS는 Swift n
 pairing 및 외부망 연결은 확인하지 않았습니다. Linux에서 WPF UI Automation과 WebView2 Runtime은 실행하지 않았고,
 가상 결과를 실기기 확인으로 취급하지 않습니다.
 
+PR [#90](https://github.com/zxcv859500/Aerodesk/pull/90)의 최종 문서 head
+`e18e6d840437937e149047d886ea5d4e8b048064`에서 Actions run
+[48498933884](https://github.com/zxcv859500/Aerodesk/actions/runs/48498933884)의 Linux·Windows·macOS 세 job이
+모두 성공했습니다. Windows는 WPF/UI Automation, WebView2 Runtime, win-x64 publish와 direct/TURN 검사를,
+macOS는 Swift identity/session 계약, Apple Silicon 앱 빌드와 direct/TURN 검사를 통과했습니다. PR은 독립 리뷰 뒤
+squash merge commit `32c703e351312f22abb4fcf256e9597dcff1e5ac`로 병합됐고 GitHub 및 `origin/main`에서 확인했습니다.
+실기기 입력·clipboard·Narrator·기기 간 pairing·외부망 확인은 계속 미검증입니다.
+
 ### AD-034 macOS paired-session viewer 후속 가상 검증 (2026-12-08)
 
 독립 리뷰에서 나온 pairing host ID/공개키 불일치와 malformed viewer input 오류 검증 문제를
