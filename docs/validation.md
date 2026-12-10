@@ -724,9 +724,15 @@ Windows continue to run those E2E paths. The macOS lane retains Swift app/contra
 Apple Silicon app/DMG packaging, and Go builds. The dependency is pinned instead to upstream ViewInspector 0.10.2 commit
 `a6fcac8485bc8f57b2d2b55bb6d97138e8659e4b`; its release notes include the Swift 6 `Button.tap()` fix, and this revision
 does not contain the macOS 26-only `GlassEffectTransition` inspection. The tests no longer assert the omitted false
-modifier. Compatibility and all contract tests must pass on the revised head before this task is complete. These contract tests do not
-exercise macOS's accessibility tree, actual keyboard event delivery, large-text layout, or VoiceOver. The existing AppKit
-UI tests remain unexecuted on the headless runner. AD-033 stays incomplete until corrected CI and PR review are recorded.
+modifier. Exact-head Actions run [#48606949306](https://github.com/zxcv859500/Aerodesk/actions/runs/48606949306)
+passed Linux, macOS, and Windows. The macOS job passed the Swift app/test build, 21 Core tests, all four contract tests,
+Apple Silicon app/DMG packaging and lifecycle, and Go builds. Linux and Windows passed synthetic direct/TURN E2E; Windows
+also passed UI Automation and installer lifecycle. Independent review of head `e99c5a62b368d2ec9417131739c38ab8a58a2ce2`
+found no actionable issues ([review log](https://github.com/zxcv859500/Aerodesk/pull/95#issuecomment-7594974176)).
+PR [#95](https://github.com/zxcv859500/Aerodesk/pull/95) was squash-merged as
+`2a137c8e2c6c36f337f9a24b31d631cdf093718c`; GitHub reports merged and `origin/main` points to the same merge commit.
+This verifies SwiftUI value/action contracts, not the macOS accessibility tree, actual keyboard event delivery, large-text
+layout, VoiceOver, permissions, or physical-device behavior. AD-033 remains incomplete; further virtual coverage continues.
 
 ## GitHub Actions 운영체제 검증
 

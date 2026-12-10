@@ -1367,9 +1367,17 @@ UI는 Microsoft Remote Desktop처럼 PC 목록과 원격 세션을 분리하는 
     7분 이상 머물러 취소했습니다. macOS job에서 중복 Playwright/FFmpeg direct·TURN E2E를 제거하고,
     해당 합성 경로는 계속 실행하는 Linux·Windows job에 맡겼습니다. macOS lane은 Swift 앱·계약 시험,
     Go/web 단위 검사, arm64 앱·DMG 패키징과 Go 빌드를 유지합니다. 거절 시험은 응답 완료 상태와 host
-    콜백 부재까지 확인합니다. 새 macOS 계약 시험과 같은 리뷰어 재검토 결과는 대기 중입니다.
-    OS 접근성 트리 출력, 실제 키 입력 전달, 큰 글자 레이아웃은 이 검사로 확인하지 않습니다. headless CI 결과와 PR
-    리뷰를 기록하기 전까지 AD-033은 미완료로 유지합니다. 실기기 UI 확인은 계획하지 않습니다.
+    콜백 부재까지 확인합니다. 최종 head `e99c5a62b368d2ec9417131739c38ab8a58a2ce2`의 Actions run
+    [#48606949306](https://github.com/zxcv859500/Aerodesk/actions/runs/48606949306)은 Linux·macOS·Windows
+    세 job이 모두 성공했습니다. macOS에서는 Swift 앱/test target build, Core 21개와 headless contract 4개,
+    Apple Silicon 앱·DMG lifecycle 및 Go 빌드를 통과했습니다. Linux와 Windows는 synthetic direct/TURN E2E를
+    통과했고, Windows에서는 UI Automation과 설치 수명주기도 성공했습니다. 독립 7차 재리뷰는 실행 가능한
+    발견 사항 없음을 확인했습니다 ([PR 코멘트](https://github.com/zxcv859500/Aerodesk/pull/95#issuecomment-7594974176)).
+    PR [#95](https://github.com/zxcv859500/Aerodesk/pull/95)은 squash merge commit
+    `2a137c8e2c6c36f337f9a24b31d631cdf093718c`로 병합됐고 GitHub merged 상태와 `origin/main`에서 같은 SHA를
+    확인했습니다. 이 PR은 headless SwiftUI 값 계약을 검증합니다. OS 접근성 트리, 실제 키 이벤트 전달,
+    큰 글자 레이아웃과 VoiceOver는 확인하지 않았습니다. AD-033은 미완료로 유지하고 가능한 가상 검증을 계속합니다.
+    실기기 UI 확인은 계획하지 않습니다.
 
 - [ ] **AD-034 · macOS native paired-session client — 가상 구현 병합, UI/OS 동작 미검증**
   - 선행: AD-033.
