@@ -35,7 +35,8 @@ internal static class Program
             }
             finally
             {
-                window.Close();
+                if (window.IsVisible)
+                    window.Close();
                 app.Shutdown();
             }
         };
@@ -114,6 +115,18 @@ internal static class Program
         System.Windows.Forms.SendKeys.SendWait("{ENTER}");
         await WaitUntilAsync(() => client.LastSessionCommand == "cancel" &&
             Find(root, "session-action-button").Current.Name == "선택한 PC에 연결 요청", "session cancellation command");
+
+        client.BlockNextSessionRequest = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        action = Find(root, "session-action-button");
+        action.SetFocus();
+        System.Windows.Forms.SendKeys.SendWait("{ENTER}");
+        await WaitUntilAsync(() => client.LastSessionCommand == "request", "second request start");
+        window.Close();
+        Assert(window.IsVisible, "closing waits while the session request outcome is unknown");
+        client.BlockNextSessionRequest.SetResult(JsonSerializer.Serialize(
+            new SessionResult(SessionId, PairId, HostId, "pending")));
+        await WaitUntilAsync(() => client.LastSessionCommand == "cancel" && !window.IsVisible,
+            "request result is cancelled before deferred window close");
     }
 
     private static AutomationElement Find(AutomationElement root, string automationId) =>
@@ -140,6 +153,7 @@ internal static class Program
     private sealed class FakeClientProcess : IClientProcess
     {
         public string? LastSessionCommand { get; private set; }
+        public TaskCompletionSource<string>? BlockNextSessionRequest { get; set; }
 
         public Task<string> RunAsync(IReadOnlyList<string> arguments, CancellationToken cancellationToken = default)
         {
@@ -168,6 +182,11 @@ internal static class Program
             if (arguments.Count > 1 && arguments[0] == "session")
             {
                 LastSessionCommand = arguments[1];
+                if (arguments[1] == "request" && BlockNextSessionRequest is { } blockedRequest)
+                {
+                    BlockNextSessionRequest = null;
+                    return blockedRequest.Task;
+                }
                 var result = arguments[1] switch
                 {
                     "request" => new SessionResult(SessionId, PairId, HostId, "pending"),

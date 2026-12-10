@@ -156,7 +156,7 @@ public partial class MainWindow : Window
         }
 
         SetBusy(true);
-        _operationCancellation = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        _operationCancellation = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         try
         {
             var json = await _clientProcess.RunAsync(
@@ -185,6 +185,8 @@ public partial class MainWindow : Window
             SetBusy(false);
             UpdateSessionAction();
         }
+        if (_closePending)
+            await CompleteDeferredCloseAsync();
     }
 
     private async Task PollSessionAsync()
@@ -331,6 +333,10 @@ public partial class MainWindow : Window
                 _viewerConnected = false;
                 SessionStatus.Text = "원격 화면에 연결하고 있습니다.";
                 break;
+            case "recovering":
+                _viewerConnected = false;
+                SessionStatus.Text = ReadString(root, "message", "원격 화면 연결을 다시 시도하고 있습니다.");
+                break;
             case "disconnected":
             case "failed":
                 _viewerConnected = false;
@@ -436,10 +442,16 @@ public partial class MainWindow : Window
     private void Window_Closing(object? sender, CancelEventArgs e)
     {
         _sessionTimer.Stop();
-        _operationCancellation?.Cancel();
         if (_closePending)
         {
             e.Cancel = true;
+            return;
+        }
+        if (_operationCancellation is not null)
+        {
+            e.Cancel = true;
+            _closePending = true;
+            SessionStatus.Text = "연결 요청이 끝나면 요청을 취소하고 창을 닫습니다.";
             return;
         }
         if (_allowClose || _sessionId is null || _sessionPairId is null)
@@ -469,6 +481,17 @@ public partial class MainWindow : Window
                 Close();
             });
         });
+    }
+
+    private async Task CompleteDeferredCloseAsync()
+    {
+        if (_sessionId is not null && _sessionPairId is not null)
+            await EndSessionAsync(cancel: true);
+        else
+            await StopViewerAsync();
+        _allowClose = true;
+        _closePending = false;
+        Close();
     }
 
     private void ClearSession(string message)

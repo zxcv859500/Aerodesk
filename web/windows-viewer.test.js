@@ -41,3 +41,112 @@ test("paired viewer signaling requires HTTPS except for loopback development", (
     assert.throws(() => viewerWebSocketURL(url));
   }
 });
+
+test("Windows viewer accepts escaped max clipboard text and recovers from data-channel backpressure", async () => {
+  const names = ["document", "window", "WebSocket", "RTCPeerConnection", "RTCRtpReceiver", "devicePixelRatio", "requestAnimationFrame", "cancelAnimationFrame"];
+  const saved = new Map(names.map((name) => [name, Object.getOwnPropertyDescriptor(globalThis, name)]));
+  const messages = [];
+  const sockets = [];
+  let peer;
+  let channel;
+  const video = {
+    srcObject: null,
+    hidden: false,
+    addEventListener() {},
+    focus() {},
+  };
+  const statusText = { textContent: "" };
+
+  class FakeChannel {
+    readyState = "connecting";
+    bufferedAmount = 0;
+    sent = [];
+    send(message) { this.sent.push(message); }
+    close() { this.readyState = "closed"; }
+  }
+  class FakeWebSocket {
+    static OPEN = 1;
+    static instances = sockets;
+    readyState = 0;
+    sent = [];
+    constructor(url) {
+      this.url = url;
+      sockets.push(this);
+      queueMicrotask(() => {
+        this.readyState = 1;
+        this.onopen?.();
+      });
+    }
+    send(message) { this.sent.push(message); }
+    close() {
+      this.readyState = 3;
+      this.onclose?.();
+    }
+  }
+  class FakePeerConnection {
+    iceGatheringState = "complete";
+    connectionState = "new";
+    localDescription = null;
+    constructor() { peer = this; }
+    addTransceiver() { return { setCodecPreferences() {} }; }
+    createDataChannel() { channel = new FakeChannel(); return channel; }
+    async createOffer() { return { type: "offer", sdp: "synthetic-offer" }; }
+    async setLocalDescription(description) { this.localDescription = description; }
+    close() {}
+  }
+
+  Object.assign(globalThis, {
+    document: { querySelector: (selector) => selector === "#remote-screen" ? video : statusText, addEventListener() {} },
+    window: { addEventListener() {}, chrome: { webview: { postMessage: (message) => messages.push(message) } } },
+    WebSocket: FakeWebSocket,
+    RTCPeerConnection: FakePeerConnection,
+    RTCRtpReceiver: { getCapabilities: () => ({ codecs: [{ mimeType: "video/H264" }] }) },
+    devicePixelRatio: 1,
+    requestAnimationFrame: () => 1,
+    cancelAnimationFrame() {},
+  });
+
+  let viewer;
+  try {
+    await import(`./windows-viewer.js?contract=${Date.now()}`);
+    viewer = globalThis.window.aeroDeskViewer;
+    await viewer.start("http://127.0.0.1:4100", sessionId, authorization);
+    await new Promise((resolve) => setImmediate(resolve));
+    const socket = sockets.at(-1);
+    await socket.onmessage({ data: JSON.stringify({ type: "ready", iceServers: [] }) });
+
+    const text = '"'.repeat(8 * 1024);
+    const incoming = JSON.stringify({ type: "clipboard-text", text });
+    assert.ok(incoming.length > 16 * 1024);
+    channel.onmessage({ data: incoming });
+    assert.deepEqual(messages.at(-1), { type: "clipboard-text", text });
+
+    peer.connectionState = "connected";
+    peer.onconnectionstatechange();
+    channel.readyState = "open";
+    channel.bufferedAmount = 300 * 1024;
+    assert.equal(viewer.sendClipboardText("text"), false);
+    assert.ok(messages.some((message) => message.type === "status" && message.state === "recovering"));
+    const retryDeadline = Date.now() + 2500;
+    while (sockets.length < 2 && Date.now() < retryDeadline)
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.equal(sockets.length, 2, "the approved session retries without requesting approval again");
+    await sockets.at(-1).onmessage({ data: JSON.stringify({ type: "ready", iceServers: [] }) });
+    assert.equal(channel.readyState, "connecting");
+    assert.equal(JSON.parse(sockets.at(-1).sent[0]).room, sessionId);
+    peer.connectionState = "connected";
+    peer.onconnectionstatechange();
+    sockets.at(-1).close();
+    const secondRetryDeadline = Date.now() + 2500;
+    while (sockets.length < 3 && Date.now() < secondRetryDeadline)
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.equal(sockets.length, 3, "transient signaling loss reconnects within the approved session");
+  } finally {
+    viewer?.stop();
+    for (const name of names) {
+      const descriptor = saved.get(name);
+      if (descriptor) Object.defineProperty(globalThis, name, descriptor);
+      else delete globalThis[name];
+    }
+  }
+});

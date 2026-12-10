@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { calculateMetrics, isSupportedKeyCode, keyReleaseEvent, mapPointer, normalizeWheel, parseSessionLink, validateClipboardText, validateSession } from './input.js';
+import { calculateMetrics, isControlMessageWithinLimit, isSupportedKeyCode, keyReleaseEvent, mapPointer, normalizeWheel, parseSessionLink, validateClipboardText, validateSession } from './input.js';
 import { recoveryDecision, shouldRetryRelayError } from './recovery.js';
 import { createTelemetry, setBoundedMapEntry, summarizeTelemetry } from './telemetry.js';
 import { MAX_RESOLUTION_HEIGHT, MAX_RESOLUTION_WIDTH, MIN_RESOLUTION_HEIGHT, MIN_RESOLUTION_WIDTH, resolutionRequest } from './resolution.js';
@@ -105,6 +105,17 @@ test('bounds clipboard text by UTF-8 bytes', () => {
   assert.throws(() => validateClipboardText(''), /비어/);
   assert.equal(validateClipboardText('', true), '');
   assert.throws(() => validateClipboardText('😀'.repeat(2049)), /너무 깁니다/);
+});
+
+test('bounds escaped control messages without dropping valid maximum clipboard text', () => {
+  const text = '"'.repeat(8 * 1024);
+  validateClipboardText(text);
+  const message = JSON.stringify({ type: 'clipboard-text', text });
+  assert.ok(message.length > 16 * 1024);
+  assert.equal(isControlMessageWithinLimit(message), true);
+  assert.equal(isControlMessageWithinLimit(`${message}${' '.repeat(64 * 1024 - message.length + 1)}`), false);
+  assert.equal(isControlMessageWithinLimit('😀'.repeat(16 * 1024 + 1)), false);
+  assert.equal(isControlMessageWithinLimit({ type: 'clipboard-text' }), false);
 });
 
 test('limits automatic recovery and uses bounded backoff', () => {

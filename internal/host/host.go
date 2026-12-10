@@ -154,7 +154,7 @@ func (e *Engine) readInput() error {
 				Type string `json:"type"`
 				Text string `json:"text,omitempty"`
 			}
-			if len(packet.Payload) > 16*1024 || json.Unmarshal(packet.Payload, &command) != nil {
+			if len(packet.Payload) > protocol.MaxControlMessageBytes || json.Unmarshal(packet.Payload, &command) != nil {
 				return errors.New("invalid host command")
 			}
 			switch command.Type {

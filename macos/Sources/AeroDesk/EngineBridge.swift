@@ -1,5 +1,7 @@
 import Foundation
 
+private let maxControlMessageBytes = 64 * 1024
+
 /// The pipe has at most two queued access units. Never block ScreenCaptureKit's
 /// callback on a network process; after overflow resume only at a new IDR.
 final class EngineBridge {
@@ -131,7 +133,7 @@ final class EngineBridge {
         var command: [String: Any] = ["type": type]
         if let text { command["text"] = text }
         guard let data = try? JSONSerialization.data(withJSONObject: command),
-              data.count <= 16 * 1024 else { return }
+              data.count <= maxControlMessageBytes else { return }
         let packet = framed(Data([2]) + data)
         writer.async { [weak self] in self?.write(packet) }
     }

@@ -1,4 +1,5 @@
 import {
+  isControlMessageWithinLimit,
   isSupportedKeyCode,
   keyReleaseEvent,
   mapPointer,
@@ -6,6 +7,7 @@ import {
   validateClipboardText,
 } from "./input.js";
 import { sessionHello, viewerWebSocketURL } from "./windows-viewer-protocol.js";
+import { recoveryDecision, shouldRetryRelayError } from "./recovery.js";
 
 const video = document.querySelector("#remote-screen");
 const statusText = document.querySelector("#viewer-status");
@@ -24,7 +26,9 @@ function sendControl(data) {
   const channel = current?.channel;
   if (!current?.active || !channel || channel.readyState !== "open") return false;
   if (channel.bufferedAmount > 262144) {
-    fail(current, "입력 전송이 지연되어 원격 세션을 멈췄습니다.");
+    const message = "입력 전송이 지연되어 원격 세션을 다시 연결합니다.";
+    if (current.wasConnected || current.recoveryAttempts > 0) recover(current, message);
+    else fail(current, message);
     return false;
   }
   if (data.type === "pointer" && data.action === "move" && channel.bufferedAmount > 16384)
@@ -57,9 +61,9 @@ function releaseInput(notify = false) {
   if (notify) post({ type: "status", state: "control-disabled", connected: current?.connected === true });
 }
 
-function closePeer(context) {
+function closePeer(context, deactivate = true) {
   if (!context) return;
-  context.active = false;
+  if (deactivate) context.active = false;
   clearTimeout(context.connectionTimer);
   clearTimeout(context.iceTimer);
   try { context.channel?.close(); } catch {}
@@ -72,13 +76,34 @@ function closePeer(context) {
 
 function fail(context, message) {
   if (!context?.active || current !== context) return;
+  context.active = false;
   releaseInput();
   context.connected = false;
   context.authorization = "";
-  closePeer(context);
+  closePeer(context, false);
   try { context.ws?.close(); } catch {}
   statusText.textContent = message;
   post({ type: "status", state: "failed", message });
+}
+
+function recover(context, message) {
+  if (!context?.active || current !== context || context.recoveryScheduled ||
+      (!context.wasConnected && context.recoveryAttempts === 0)) return;
+  const decision = recoveryDecision(context.recoveryAttempts);
+  if (!decision.retry) {
+    fail(context, message);
+    return;
+  }
+  context.recoveryScheduled = true;
+  releaseInput();
+  context.connected = false;
+  closePeer(context, false);
+  try { context.ws?.close(); } catch {}
+  setStatus("recovering", message);
+  context.recoveryTimer = setTimeout(() => {
+    if (!context.active || current !== context) return;
+    start(context.directoryURL, context.sessionId, context.authorization, context.recoveryAttempts + 1);
+  }, decision.delayMs);
 }
 
 function gatherIce(context) {
@@ -125,11 +150,13 @@ async function startPeer(context, iceServers) {
     if (pc.connectionState === "connected") {
       clearTimeout(context.connectionTimer);
       context.connected = true;
+      context.wasConnected = true;
+      context.recoveryAttempts = 0;
       setStatus("connected", "원격 화면에 연결되었습니다.");
     } else if (pc.connectionState === "failed") {
-      fail(context, "직접 연결과 TURN 중계에 실패했습니다. 네트워크 설정을 확인하세요.");
+      recover(context, "직접 연결과 TURN 중계가 끊겼습니다. 다시 연결을 시도합니다.");
     } else if (pc.connectionState === "disconnected") {
-      fail(context, "원격 네트워크 연결이 끊겼습니다.");
+      recover(context, "원격 네트워크 연결이 끊겼습니다. 다시 연결을 시도합니다.");
     }
   };
 
@@ -145,10 +172,12 @@ async function startPeer(context, iceServers) {
   };
   channel.onclose = () => {
     if (!context.active) return;
-    fail(context, "원격 제어 채널이 종료되었습니다.");
+    if (context.wasConnected || context.recoveryAttempts > 0)
+      recover(context, "원격 제어 채널이 종료되어 다시 연결합니다.");
+    else fail(context, "원격 제어 채널이 종료되었습니다.");
   };
   channel.onmessage = (event) => {
-    if (!context.active || typeof event.data !== "string" || event.data.length > 16384) return;
+    if (!context.active || !isControlMessageWithinLimit(event.data)) return;
     try {
       const data = JSON.parse(event.data);
       if (data.type === "clipboard-text" && typeof data.text === "string") {
@@ -166,7 +195,7 @@ async function startPeer(context, iceServers) {
   context.ws.send(JSON.stringify({ type: "offer", sdp: pc.localDescription.sdp }));
 }
 
-async function start(directoryURL, sessionId, authorization) {
+async function start(directoryURL, sessionId, authorization, recoveryAttempts = 0) {
   stop();
   let socketURL;
   let hello;
@@ -180,6 +209,10 @@ async function start(directoryURL, sessionId, authorization) {
   const context = current = {
     active: true,
     connected: false,
+    wasConnected: false,
+    recoveryAttempts,
+    recoveryScheduled: false,
+    directoryURL,
     sessionId,
     authorization,
     ws: null,
@@ -194,11 +227,9 @@ async function start(directoryURL, sessionId, authorization) {
     context.ws.onopen = () => {
       if (!context.active) return;
       try {
-        context.ws.send(JSON.stringify(hello));
+        context.ws.send(JSON.stringify(sessionHello(sessionId, context.authorization)));
       } catch {
         fail(context, "중계 서버 인증을 시작하지 못했습니다.");
-      } finally {
-        hello.authorization = "";
       }
     };
     context.ws.onmessage = async (event) => {
@@ -208,15 +239,26 @@ async function start(directoryURL, sessionId, authorization) {
         if (message.type === "ready") await startPeer(context, message.iceServers || []);
         else if (message.type === "answer" && context.pc && typeof message.sdp === "string")
           await context.pc.setRemoteDescription({ type: "answer", sdp: message.sdp });
-        else if (message.type === "error") fail(context, "중계 서버가 원격 연결을 거부했습니다.");
+        else if (message.type === "error") {
+          const error = typeof message.message === "string" ? message.message : "중계 서버가 원격 연결을 거부했습니다.";
+          if (shouldRetryRelayError(error, context.recoveryAttempts)) recover(context, "중계 서버가 다시 연결을 요청했습니다.");
+          else fail(context, "중계 서버가 원격 연결을 거부했습니다.");
+        }
         else if (message.type === "peer-left") fail(context, "호스트 공유가 종료되었습니다.");
       } catch (error) {
         fail(context, error instanceof Error ? error.message : "원격 연결 응답이 올바르지 않습니다.");
       }
     };
-    context.ws.onerror = () => fail(context, "중계 서버에 연결할 수 없습니다.");
+    context.ws.onerror = () => {
+      if (context.wasConnected || context.recoveryAttempts > 0)
+        recover(context, "중계 서버에 다시 연결하고 있습니다.");
+      else fail(context, "중계 서버에 연결할 수 없습니다.");
+    };
     context.ws.onclose = () => {
-      if (context.active) fail(context, "중계 서버 연결이 종료되었습니다.");
+      if (!context.active) return;
+      if (context.wasConnected || context.recoveryAttempts > 0)
+        recover(context, "중계 서버 연결이 종료되어 다시 연결합니다.");
+      else fail(context, "중계 서버 연결이 종료되었습니다.");
     };
   } catch (error) {
     fail(context, error instanceof Error ? error.message : "원격 연결을 시작하지 못했습니다.");
@@ -230,6 +272,7 @@ function stop() {
   if (!context) return;
   context.active = false;
   clearTimeout(context.connectionTimer);
+  clearTimeout(context.recoveryTimer);
   context.cancelGather?.();
   closePeer(context);
   try { context.ws?.close(); } catch {}

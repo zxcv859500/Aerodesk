@@ -17,6 +17,7 @@ import (
 	"github.com/gorilla/websocket"
 	"github.com/pion/webrtc/v4"
 	"github.com/pion/webrtc/v4/pkg/media"
+	"github.com/zxcv859500/Aerodesk/internal/protocol"
 	"github.com/zxcv859500/Aerodesk/internal/relay"
 	"github.com/zxcv859500/Aerodesk/internal/sessionauth"
 )
@@ -202,13 +203,16 @@ func TestEngineNegotiatesApprovedSessionAndReceivesH264AndControl(t *testing.T) 
 		t.Fatalf("received H.264 access unit is not an Annex-B IDR: %x", frame.payload[4:])
 	}
 
-	text := "explicit viewer clipboard text"
+	text := strings.Repeat("\"", 8*1024)
 	select {
 	case <-controlOpened:
 	case <-time.After(5 * time.Second):
 		t.Fatal("viewer control data channel did not open")
 	}
 	command, _ := json.Marshal(map[string]string{"type": "clipboard-set", "text": text})
+	if len(command) <= 16*1024 || len(command) > protocol.MaxControlMessageBytes {
+		t.Fatalf("escaped clipboard command has unexpected size %d", len(command))
+	}
 	inputPacket := make([]byte, 5+len(command))
 	binary.BigEndian.PutUint32(inputPacket[:4], uint32(len(command)+1))
 	inputPacket[4] = 2

@@ -15,10 +15,13 @@ Cloud Linux에서 Docker Go 1.27.4 runner로 `go vet ./...`와 `go test -race ./
 임의 Origin의 업그레이드 거부, 같은 Origin의 host 역할 거부, legacy bearer-link 양쪽 역할의 거부를
 확인합니다. CLI/API 시험은 JSON 기기 목록과
 디렉터리 URL, 승인된 pair의 session request/status/cancel, viewer grant의 메모리 반환, 호스트 identity 변경
-차단, final response 유실 뒤 같은 session ID 조회·취소를 확인합니다. `npm --prefix web test` 19개와
-`node --check web/windows-viewer.js`도 통과했습니다. relay 변경 후 Playwright 합성 H.264 direct 경로는
-1280×720 91프레임, forced-TURN 경로는 94프레임을 디코드했고, 키보드·포인터·휠, 보기 전용 기본값,
-8 KiB 텍스트, release, reconnect 및 TURN 자격 증명 갱신 검사를 통과했습니다.
+차단, final response 유실 뒤 같은 session ID 조회·취소를 확인합니다. `npm --prefix web test` 21개와
+`node --check web/app.js` 및 `node --check web/windows-viewer.js`도 통과했습니다. 입력 계약은 JSON escape 뒤
+16 KiB를 넘는 최대 8 KiB clipboard text를 Go·Swift·브라우저 경로에서 허용하도록 control envelope을
+64 KiB로 제한합니다. Windows viewer 단위 검사는 escaped clipboard payload, backpressure 시 무한 재진입 방지,
+승인된 session ID를 유지한 bounded reconnect를 확인합니다. Playwright 합성 H.264 direct 경로는 1280×720
+95프레임, forced-TURN 경로는 91프레임을 디코드했고, 키보드·포인터·휠, 보기 전용 기본값, 8 KiB 텍스트,
+release, reconnect 및 TURN 자격 증명 갱신 검사를 통과했습니다.
 
 Linux .NET SDK 10.0.405에서 `dotnet build windows/AeroDesk.WindowsClient.UiChecks/AeroDesk.WindowsClient.UiChecks.csproj
 --configuration Release --no-restore`가 warning/error 없이 Windows 타깃 WPF 앱과 UI 검사 코드를 빌드했습니다.
@@ -27,7 +30,8 @@ Go client를 `GOOS=windows GOARCH=amd64`로 빌드한 뒤 `dotnet publish window
 publish 디렉터리에서 `aerodesk-client.exe`, `web/windows-viewer.js`와 입력·protocol 자산을 확인했습니다.
 Windows UI Automation은 실제 WebView2 컨트롤을 초기화하고 viewer 준비 메시지를 기다리도록 구성했습니다.
 접근성 이름·역할·polite live-region, 큰 글자 레이아웃, Tab 이동 후 Enter로 연결 요청·취소, 명시적 클립보드
-복사를 확인합니다.
+복사, 요청 응답이 돌아오기 전 창을 닫을 때 결과를 받아 취소한 뒤 종료하는 흐름을 Windows runner에서
+검사합니다. 이 UI Automation 실행은 아직 로컬 Linux에서 수행하지 않았습니다.
 Linux에서는 UI Automation과 WebView2 런타임을 실행하지 않았으며 PR Windows runner에서 검사합니다. 이 로컬
 Docker/SDK 결과는 GitHub status check가 아닙니다. 실제 Windows 장치 입력, 시스템 클립보드, Narrator 사용감,
 장치 간 실세션은 확인하지 않았습니다.

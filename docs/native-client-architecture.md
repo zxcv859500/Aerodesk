@@ -322,6 +322,9 @@ memory and the WebSocket uses the `session` role envelope. The viewer requests H
 allowlisted keyboard/pointer/wheel events only after the user enables input, and releases held input when the
 window deactivates. Host text is displayed without changing the Windows clipboard; only the copy button calls
 the Windows clipboard adapter. Both text directions enforce the 8 KiB UTF-8 limit.
+The bounded control envelope is 64 KiB so JSON escaping cannot discard a valid maximum-size clipboard value.
+Transient signaling/data-channel failures retry the same approved session with bounded backoff; a user closing the
+window during the initial request waits for its known/unknown outcome and cancels the resulting session before exit.
 
 Local Go/API, JavaScript protocol, synthetic direct/TURN browser decode, Windows-target .NET build, and Windows
 publish checks pass. The Windows UI Automation executable is configured for the Windows runner and is not counted

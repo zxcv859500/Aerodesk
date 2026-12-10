@@ -1,6 +1,11 @@
 export const ROOM_RE = /^[a-f0-9]{32}$/;
 export const TOKEN_RE = /^[a-f0-9]{64}$/;
 export const MAX_CLIPBOARD_BYTES = 8 * 1024;
+export const MAX_CONTROL_MESSAGE_BYTES = 64 * 1024;
+
+export function isControlMessageWithinLimit(value) {
+  return typeof value === 'string' && new TextEncoder().encode(value).length <= MAX_CONTROL_MESSAGE_BYTES;
+}
 
 export function validateClipboardText(value, allowEmpty = false) {
   if (typeof value !== "string") throw new Error("클립보드 텍스트가 아닙니다.");
