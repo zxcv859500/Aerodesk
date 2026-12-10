@@ -5,6 +5,19 @@ import XCTest
 
 @MainActor
 final class PairingManagerSessionTests: XCTestCase {
+    func testExplicitEmptyScreenListDoesNotRestoreLegacyPlaceholder() {
+        let model = ViewerSessionManager(initialHosts: [])
+        XCTAssertEqual(model.visibleScreens.map(\.index), [0])
+
+        model.receiveScreens(["screens": []])
+
+        XCTAssertTrue(model.didReceiveScreenMetadata)
+        XCTAssertTrue(model.visibleScreens.isEmpty)
+        model.receiveFrame(screen: 0, frame: Data([1]), duration: 16_667)
+        XCTAssertTrue(model.visibleScreens.isEmpty)
+        XCTAssertTrue(model.screenFrames.isEmpty)
+    }
+
     func testLostApprovalResponseCanBeRetriedWithTheSameDecision() async {
         let challenge = DirectorySessionApprovalChallenge(
             sessionID: String(repeating: "11", count: 16),

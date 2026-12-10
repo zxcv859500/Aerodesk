@@ -71,41 +71,45 @@ struct ViewerSessionView: View {
                 }
 
                 if isSessionActive {
-                    let visibleScreens = model.screens.isEmpty
-                        ? [ViewerScreenDescriptor(index: 0, name: "화면 1", width: 1, height: 1)]
-                        : model.screens
+                    let visibleScreens = model.visibleScreens
                     VStack(alignment: .leading, spacing: 12) {
                         Text("공유 화면").font(.headline)
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 320), spacing: 12)], alignment: .leading, spacing: 12) {
-                            ForEach(visibleScreens) { screen in
-                                VStack(alignment: .leading, spacing: 6) {
-                                    Text(screen.name).font(.subheadline).foregroundStyle(.secondary)
-                                    ZStack {
-                                        H264VideoSurface(
-                                            frame: model.screenFrames[screen.index],
-                                            durationUS: model.screenFrameDurations[screen.index] ?? 16_667
-                                        )
-                                        ViewerInputSurface(
-                                            screenIndex: screen.index,
-                                            sourceWidth: screen.width,
-                                            sourceHeight: screen.height
-                                        ) { model.sendControl($0) }
-                                            .allowsHitTesting(model.isConnected)
-                                            .accessibilityLabel("원격 \(screen.name) 입력 영역")
-                                            .accessibilityIdentifier(screen.index == 0 ? "viewer-input-surface" : "viewer-input-surface-\(screen.index)")
-                                    }
-                                    .frame(minHeight: 260, idealHeight: 420)
-                                    .background(Color.black)
-                                    .clipShape(RoundedRectangle(cornerRadius: 8))
-                                    .overlay {
-                                        if model.screenFrames[screen.index] == nil {
-                                            Text("호스트 영상 연결을 기다리고 있습니다.")
-                                                .font(.body).foregroundStyle(Color.white.opacity(0.8))
-                                                .allowsHitTesting(false)
+                        if visibleScreens.isEmpty {
+                            Text("호스트에서 공유 중인 화면이 없습니다.")
+                                .font(.body).foregroundStyle(.secondary)
+                                .accessibilityIdentifier("viewer-no-shared-screens")
+                        } else {
+                            LazyVGrid(columns: [GridItem(.adaptive(minimum: 320), spacing: 12)], alignment: .leading, spacing: 12) {
+                                ForEach(visibleScreens) { screen in
+                                    VStack(alignment: .leading, spacing: 6) {
+                                        Text(screen.name).font(.subheadline).foregroundStyle(.secondary)
+                                        ZStack {
+                                            H264VideoSurface(
+                                                frame: model.screenFrames[screen.index],
+                                                durationUS: model.screenFrameDurations[screen.index] ?? 16_667
+                                            )
+                                            ViewerInputSurface(
+                                                screenIndex: screen.index,
+                                                sourceWidth: screen.width,
+                                                sourceHeight: screen.height
+                                            ) { model.sendControl($0) }
+                                                .allowsHitTesting(model.isConnected)
+                                                .accessibilityLabel("원격 \(screen.name) 입력 영역")
+                                                .accessibilityIdentifier(screen.index == 0 ? "viewer-input-surface" : "viewer-input-surface-\(screen.index)")
+                                        }
+                                        .frame(minHeight: 260, idealHeight: 420)
+                                        .background(Color.black)
+                                        .clipShape(RoundedRectangle(cornerRadius: 8))
+                                        .overlay {
+                                            if model.screenFrames[screen.index] == nil {
+                                                Text("호스트 영상 연결을 기다리고 있습니다.")
+                                                    .font(.body).foregroundStyle(Color.white.opacity(0.8))
+                                                    .allowsHitTesting(false)
+                                            }
                                         }
                                     }
+                                    .accessibilityElement(children: .contain)
                                 }
-                                .accessibilityElement(children: .contain)
                             }
                         }
 

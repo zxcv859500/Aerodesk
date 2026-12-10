@@ -175,6 +175,10 @@ func TestWebRTCVideoAndValidatedControl(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer p.close()
+	initialScreens := []ScreenDescriptor{{Index: 0, Name: "화면 1", Width: 1920, Height: 1080}}
+	if err := p.sendScreens(initialScreens); err != nil {
+		t.Fatal(err)
+	}
 	// The native capture stream starts before a viewer negotiates. These frames
 	// must not hit an unbound SRTP writer and abort the pending connection.
 	for range 10 {
@@ -200,8 +204,14 @@ func TestWebRTCVideoAndValidatedControl(t *testing.T) {
 	opened := make(chan struct{})
 	control.OnOpen(func() { close(opened) })
 	pongs := make(chan string, 1)
+	screenUpdates := make(chan []ScreenDescriptor, 8)
 	control.OnMessage(func(message webrtc.DataChannelMessage) {
-		if strings.Contains(string(message.Data), `"type":"screens"`) {
+		var screenMessage struct {
+			Type    string             `json:"type"`
+			Screens []ScreenDescriptor `json:"screens"`
+		}
+		if json.Unmarshal(message.Data, &screenMessage) == nil && screenMessage.Type == "screens" {
+			screenUpdates <- screenMessage.Screens
 			return
 		}
 		select {
@@ -243,6 +253,33 @@ func TestWebRTCVideoAndValidatedControl(t *testing.T) {
 	case <-opened:
 	case <-ctx.Done():
 		t.Fatal("control channel did not open")
+	}
+	select {
+	case screens := <-screenUpdates:
+		if len(screens) != 1 || screens[0] != initialScreens[0] {
+			t.Fatalf("open-time screen selection = %+v, want %+v", screens, initialScreens)
+		}
+	case <-ctx.Done():
+		t.Fatal("control open did not replay the current screen selection")
+	}
+	updatedScreens := []ScreenDescriptor{{Index: 0, Name: "화면 1", Width: 1280, Height: 720}}
+	if err := p.sendScreens(updatedScreens); err != nil {
+		t.Fatal(err)
+	}
+	for replay := 0; replay < 2; replay++ {
+		if replay == 1 {
+			if err := p.sendCurrentScreens(); err != nil {
+				t.Fatal(err)
+			}
+		}
+		select {
+		case screens := <-screenUpdates:
+			if len(screens) != 1 || screens[0] != updatedScreens[0] {
+				t.Fatalf("screen selection update = %+v, want %+v", screens, updatedScreens)
+			}
+		case <-ctx.Done():
+			t.Fatal("current screen selection was not delivered")
+		}
 	}
 	p.enqueue(protocol.Frame{
 		ID: 42, Data: []byte{0, 0, 0, 1, 0x65, 0x88, 0x84, 0x21}, Keyframe: true, Duration: time.Second / 60,

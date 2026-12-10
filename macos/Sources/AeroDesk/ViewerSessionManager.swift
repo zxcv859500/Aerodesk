@@ -20,6 +20,7 @@ final class ViewerSessionManager: ObservableObject {
     @Published private(set) var latestFrame: Data?
     @Published private(set) var frameDurationUS: UInt32 = 16_667
     @Published private(set) var screens: [ViewerScreenDescriptor] = []
+    @Published private(set) var didReceiveScreenMetadata = false
     @Published private(set) var screenFrames: [Int: Data] = [:]
     @Published private(set) var screenFrameDurations: [Int: UInt32] = [:]
     @Published private(set) var remoteClipboardText: String?
@@ -55,6 +56,15 @@ final class ViewerSessionManager: ObservableObject {
     }
 
     var selectedHost: PairedHost? { hosts.first { $0.pairID == selectedPairID } }
+
+    var visibleScreens: [ViewerScreenDescriptor] {
+        guard didReceiveScreenMetadata else {
+            return screens.isEmpty
+                ? [ViewerScreenDescriptor(index: 0, name: "화면 1", width: 1, height: 1)]
+                : screens
+        }
+        return screens
+    }
 
     func loadSavedHosts() {
         guard !usesInitialHosts else { return }
@@ -301,15 +311,16 @@ final class ViewerSessionManager: ObservableObject {
         engine = bridge
     }
 
-    private func receiveFrame(screen: Int, frame: Data, duration: UInt32) {
+    func receiveFrame(screen: Int, frame: Data, duration: UInt32) {
         guard (0..<4).contains(screen), !frame.isEmpty, duration > 0 else { return }
+        if didReceiveScreenMetadata && !screens.contains(where: { $0.index == screen }) { return }
         screenFrames[screen] = frame
         screenFrameDurations[screen] = duration
         if screen == 0 {
             latestFrame = frame
             frameDurationUS = duration
         }
-        if !screens.contains(where: { $0.index == screen }) {
+        if !didReceiveScreenMetadata && !screens.contains(where: { $0.index == screen }) {
             screens.append(ViewerScreenDescriptor(
                 index: screen, name: "화면 \(screen + 1)", width: 1, height: 1
             ))
@@ -317,7 +328,7 @@ final class ViewerSessionManager: ObservableObject {
         }
     }
 
-    private func receiveScreens(_ event: [String: Any]) {
+    func receiveScreens(_ event: [String: Any]) {
         guard let values = event["screens"] as? [[String: Any]], values.count <= 4 else { return }
         var next: [ViewerScreenDescriptor] = []
         var previous = -1
@@ -330,12 +341,13 @@ final class ViewerSessionManager: ObservableObject {
             next.append(ViewerScreenDescriptor(index: index, name: name, width: width, height: height))
             previous = index
         }
+        didReceiveScreenMetadata = true
         screens = next
         let activeSlots = Set(next.map(\.index))
         screenFrames = screenFrames.filter { activeSlots.contains($0.key) }
         screenFrameDurations = screenFrameDurations.filter { activeSlots.contains($0.key) }
         latestFrame = screenFrames[0]
-        if let duration = screenFrameDurations[0] { frameDurationUS = duration }
+        frameDurationUS = screenFrameDurations[0] ?? 16_667
     }
 
     private func clearVideoFrames() {
@@ -343,6 +355,7 @@ final class ViewerSessionManager: ObservableObject {
         screenFrames.removeAll()
         screenFrameDurations.removeAll()
         screens.removeAll()
+        didReceiveScreenMetadata = false
         frameDurationUS = 16_667
     }
 

@@ -30,6 +30,7 @@ type peer struct {
 	onFailure        func()
 	closeOnce        sync.Once
 	controlOnce      sync.Once
+	screensSendMu    sync.Mutex
 	mu               sync.Mutex
 	target           int
 	ceiling          int
@@ -212,12 +213,20 @@ func (p *peer) sendScreens(screens []ScreenDescriptor) error {
 			filtered = append(filtered, screen)
 		}
 	}
-	payload, err := encodeScreens(filtered)
+	p.screensSendMu.Lock()
+	defer p.screensSendMu.Unlock()
+	return p.publishScreensLocked(filtered)
+}
+
+// publishScreensLocked serializes the stored selection and its wire message
+// with the control channel's open-time replay.
+func (p *peer) publishScreensLocked(screens []ScreenDescriptor) error {
+	payload, err := encodeScreens(screens)
 	if err != nil {
 		return err
 	}
 	p.mu.Lock()
-	p.screens = append([]ScreenDescriptor(nil), filtered...)
+	p.screens = append([]ScreenDescriptor(nil), screens...)
 	channel := p.control
 	p.mu.Unlock()
 	if channel == nil || channel.ReadyState() != webrtc.DataChannelStateOpen {
@@ -227,10 +236,12 @@ func (p *peer) sendScreens(screens []ScreenDescriptor) error {
 }
 
 func (p *peer) sendCurrentScreens() error {
+	p.screensSendMu.Lock()
+	defer p.screensSendMu.Unlock()
 	p.mu.Lock()
 	screens := append([]ScreenDescriptor(nil), p.screens...)
 	p.mu.Unlock()
-	return p.sendScreens(screens)
+	return p.publishScreensLocked(screens)
 }
 
 func (p *peer) answer(sdp string) (string, error) {
