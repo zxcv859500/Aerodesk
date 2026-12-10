@@ -210,8 +210,8 @@ private final class H264SampleBufferView: NSView {
                       let ppsBase = ppsBytes.bindMemory(to: UInt8.self).baseAddress else {
                     return kCMFormatDescriptionError_InvalidParameter
                 }
-                var pointers: [UnsafePointer<UInt8>] = [spsBase, ppsBase]
-                var sizes = [sps.count, pps.count]
+                let pointers: [UnsafePointer<UInt8>] = [spsBase, ppsBase]
+                let sizes = [sps.count, pps.count]
                 return pointers.withUnsafeBufferPointer { pointerBuffer in
                     sizes.withUnsafeBufferPointer { sizeBuffer in
                         CMVideoFormatDescriptionCreateFromH264ParameterSets(
@@ -227,7 +227,7 @@ private final class H264SampleBufferView: NSView {
             }
         }
         guard status == noErr else { return nil }
-        return result as? CMVideoFormatDescription
+        return result
     }
 
     private func makeSampleBuffer(
