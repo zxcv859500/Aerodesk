@@ -70,6 +70,7 @@ begin
     Exit;
   end;
 
+  Log('WebView2 Runtime not found; running bootstrapper.');
   ExtractTemporaryFile('MicrosoftEdgeWebView2Setup.exe');
   if not Exec(ExpandConstant('{tmp}\MicrosoftEdgeWebView2Setup.exe'), '/silent /install', '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
     Result := 'Could not start the Microsoft Edge WebView2 Runtime installer.'

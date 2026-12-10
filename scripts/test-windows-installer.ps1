@@ -92,6 +92,10 @@ if ($runtimeBefore) {
 }
 
 Invoke-Setup -Path $InstallerPath -LogPath $installLog
+if ($SimulateMissingWebView2Runtime -and
+    -not (Select-String -LiteralPath $installLog -SimpleMatch 'WebView2 Runtime not found; running bootstrapper.' -Quiet)) {
+    throw 'The installer did not run the WebView2 bootstrapper for the missing-runtime smoke test.'
+}
 $runtimeAfterInstall = Get-WebView2RuntimeVersion
 if (-not $runtimeAfterInstall) {
     throw 'The installer completed without making the WebView2 Runtime available.'
