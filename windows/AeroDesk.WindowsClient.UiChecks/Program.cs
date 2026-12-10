@@ -100,7 +100,7 @@ internal static class Program
             }
             catch (Exception error)
             {
-                Console.Error.WriteLine(error.Message);
+                Console.Error.WriteLine($"Windows UI check failed: {error}");
                 exitCode = 1;
             }
             finally
@@ -118,14 +118,14 @@ internal static class Program
     {
         window.AddHandler(Keyboard.PreviewKeyDownEvent, new System.Windows.Input.KeyEventHandler((_, e) =>
         {
-            if (e.Key == Key.Tab)
-                Console.WriteLine($"UI check observed Tab preview: handled={e.Handled}, " +
+            if (e.Key is Key.Tab or Key.Enter)
+                Console.WriteLine($"UI check observed {e.Key} preview: handled={e.Handled}, " +
                     $"pickerWithin={window.HostPicker.IsKeyboardFocusWithin}, " +
                     $"refreshWithin={window.RefreshButton.IsKeyboardFocusWithin}, " +
                     $"focused={DescribeFocusedElement()}");
         }), handledEventsToo: true);
-        InputManager.Current.PreProcessInput += (_, e) => LogTabInputManagerEvent("pre", e);
-        InputManager.Current.PostProcessInput += (_, e) => LogTabInputManagerEvent("post", e);
+        InputManager.Current.PreProcessInput += (_, e) => LogKeyboardInputManagerEvent("pre", e);
+        InputManager.Current.PostProcessInput += (_, e) => LogKeyboardInputManagerEvent("post", e);
         await WaitUntilAsync(() => window.Devices.Count == 1, "paired device load");
         await WaitUntilAsync(() => window.Viewer.CoreWebView2 is not null && window.ViewerReady,
             "WebView2 viewer page and message bridge initialization", TimeSpan.FromSeconds(30),
@@ -255,16 +255,22 @@ internal static class Program
         Assert(clipboard.Value == "host clipboard text", "explicit copy action writes the local clipboard adapter");
 
         action = Find(root, "session-action-button");
-        action.SetFocus();
+        await FocusForKeyboardInputAsync(window, action, "session-action-button", windowHandle);
         SendKeyboardKey(windowHandle, EnterVirtualKey);
         await WaitUntilAsync(() => client.LastSessionCommand == "cancel" &&
-            Find(root, "session-action-button").Current.Name == "선택한 PC에 연결 요청", "session cancellation command");
+            Find(root, "session-action-button").Current.Name == "선택한 PC에 연결 요청", "session cancellation command",
+            diagnostic: () => $"command={client.LastSessionCommand ?? "none"}; {DescribeFocusedElement()} " +
+                $"WPF focus={Keyboard.FocusedElement?.GetType().Name ?? "none"}; " +
+                $"foreground=0x{GetForegroundWindow().ToInt64():X}/0x{windowHandle.ToInt64():X}");
 
         client.BlockNextSessionRequest = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
         action = Find(root, "session-action-button");
-        action.SetFocus();
+        await FocusForKeyboardInputAsync(window, action, "session-action-button", windowHandle);
         SendKeyboardKey(windowHandle, EnterVirtualKey);
-        await WaitUntilAsync(() => client.LastSessionCommand == "request", "second request start");
+        await WaitUntilAsync(() => client.LastSessionCommand == "request", "second request start",
+            diagnostic: () => $"command={client.LastSessionCommand ?? "none"}; {DescribeFocusedElement()} " +
+                $"WPF focus={Keyboard.FocusedElement?.GetType().Name ?? "none"}; " +
+                $"foreground=0x{GetForegroundWindow().ToInt64():X}/0x{windowHandle.ToInt64():X}");
         window.Close();
         Assert(window.IsVisible, "closing waits while the session request outcome is unknown");
         client.CancelFailuresRemaining = 2;
@@ -304,11 +310,28 @@ internal static class Program
         }
     }
 
-    private static void LogTabInputManagerEvent(string phase, ProcessInputEventArgs args)
+    private static void LogKeyboardInputManagerEvent(string phase, ProcessInputEventArgs args)
     {
-        if (args.StagingItem.Input is System.Windows.Input.KeyEventArgs { Key: Key.Tab } key)
-            Console.WriteLine($"UI check InputManager {phase} Tab: routedEvent={key.RoutedEvent?.Name ?? "none"}, " +
+        if (args.StagingItem.Input is System.Windows.Input.KeyEventArgs key && key.Key is Key.Tab or Key.Enter)
+            Console.WriteLine($"UI check InputManager {phase} {key.Key}: routedEvent={key.RoutedEvent?.Name ?? "none"}, " +
                 $"handled={key.Handled}, source={key.OriginalSource?.GetType().Name ?? "none"}");
+    }
+
+    private static async Task FocusForKeyboardInputAsync(MainWindow window, AutomationElement target,
+        string automationId, nint windowHandle)
+    {
+        window.Activate();
+        var foregroundRequestSucceeded = SetForegroundWindow(windowHandle);
+        await WaitUntilAsync(() => window.IsActive && GetForegroundWindow() == windowHandle,
+            "Windows client becomes foreground before keyboard input",
+            diagnostic: () => $"window active={window.IsActive}, SetForegroundWindow returned {foregroundRequestSucceeded}, " +
+                $"foreground=0x{GetForegroundWindow().ToInt64():X}/0x{windowHandle.ToInt64():X}");
+        target.SetFocus();
+        await WaitUntilAsync(() => FocusedAutomationId() == automationId &&
+            GetForegroundWindow() == windowHandle,
+            $"'{automationId}' receives keyboard focus",
+            diagnostic: () => $"{DescribeFocusedElement()}, WPF focus={Keyboard.FocusedElement?.GetType().Name ?? "none"}, " +
+                $"foreground=0x{GetForegroundWindow().ToInt64():X}/0x{windowHandle.ToInt64():X}");
     }
 
     private static void SendKeyboardKey(nint windowHandle, ushort virtualKey)
