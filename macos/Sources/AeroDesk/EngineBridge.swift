@@ -17,6 +17,7 @@ final class EngineBridge {
     private let lock = NSLock()
     private var stopped = false
     private var pendingFrames = [Int](repeating: 0, count: 4)
+    private var pendingAudioFrames = 0
     private var waitingForKeyframe = [Bool](repeating: true, count: 4)
     private var didReportFailure = false
 
@@ -115,6 +116,29 @@ final class EngineBridge {
         sendCommand(type: "screens", screens: screens)
     }
 
+    func sendAudioState(available: Bool, enabled: Bool) {
+        sendCommand(type: "audio-state", audioAvailable: available, audioEnabled: enabled && available)
+    }
+
+    func sendAudioFrame(_ pcmS16LE: Data) {
+        guard pcmS16LE.count == 3_840 else { return }
+        lock.lock()
+        guard !stopped, pendingAudioFrames < 3 else { lock.unlock(); return }
+        pendingAudioFrames += 1
+        lock.unlock()
+
+        let packet = framed(Data([3]) + pcmS16LE)
+        writer.async { [weak self] in
+            guard let self else { return }
+            defer {
+                self.lock.lock()
+                self.pendingAudioFrames -= 1
+                self.lock.unlock()
+            }
+            self.write(packet)
+        }
+    }
+
     func stop() {
         lock.lock()
         guard !stopped else { lock.unlock(); return }
@@ -134,10 +158,13 @@ final class EngineBridge {
         catch { fail("전송 엔진에 프레임을 전달하지 못했습니다. 다시 공유를 시작하세요.") }
     }
 
-    private func sendCommand(type: String, text: String? = nil, screens: [[String: Any]]? = nil) {
+    private func sendCommand(type: String, text: String? = nil, screens: [[String: Any]]? = nil,
+                             audioAvailable: Bool? = nil, audioEnabled: Bool? = nil) {
         var command: [String: Any] = ["type": type]
         if let text { command["text"] = text }
         if let screens { command["screens"] = screens }
+        if let audioAvailable { command["available"] = audioAvailable }
+        if let audioEnabled { command["enabled"] = audioEnabled }
         guard let data = try? JSONSerialization.data(withJSONObject: command),
               data.count <= maxControlMessageBytes else { return }
         let packet = framed(Data([2]) + data)

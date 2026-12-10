@@ -203,6 +203,15 @@ private struct HostView: View {
                                     .disabled(model.isBusy)
                             }
                         }
+                        Toggle("시스템 오디오 공유", isOn: $model.shareSystemAudio)
+                            .toggleStyle(.switch)
+                            .controlSize(.small)
+                            .accessibilityIdentifier("share-system-audio")
+                            .disabled(model.isBusy || (model.isSharing && !model.isSystemAudioCaptureRunning))
+                        Text(model.isSharing && !model.isSystemAudioCaptureRunning
+                             ? "오디오 공유는 다음 화면 공유를 시작할 때 켤 수 있습니다."
+                             : "켜면 이 Mac의 시스템 소리를 연결된 viewer로 전송합니다.")
+                            .font(.caption).foregroundStyle(.secondary)
                         Toggle("키보드 및 마우스 제어 허용", isOn: $model.allowControl)
                             .toggleStyle(.switch)
                             .controlSize(.small)

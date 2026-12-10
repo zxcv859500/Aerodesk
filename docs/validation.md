@@ -1218,3 +1218,46 @@ PR은 squash merge됐으며 merge commit
 제한: 여기서 사용한 화면은 합성 H.264이며 macOS의 ScreenCaptureKit이나 Windows WebView2 실제
 호스트·입력 장치가 아닙니다. 외장 모니터, 실제 Retina scaling, 화면 분리/재연결, OS 권한,
 실제 입력 효과는 검증하지 않았으므로 AD-036은 TODO에서 미완료 상태로 둡니다.
+
+## AD-037 호스트 오디오 가상 검증 — 기기 캡처·출력 미검증
+
+2026-12-10 Cloud Linux에서 아래 검증을 실행했습니다.
+
+- `go vet ./...`
+- `go test -race -gcflags='github.com/kazzmir/opus-go/...=-d=checkptr=0' ./...`
+- `npm --prefix web test` (Windows viewer 포함 21개 통과)
+- `node --check web/app.js && node --check web/windows-viewer.js && node --check scripts/e2e.mjs`
+- `npm run test:e2e` (합성 audio/video, direct host ICE 후보)
+- `E2E_TURN=1 npm run test:e2e` (강제 local TURN, 양쪽 relay 후보)
+
+Go 시험은 48 kHz stereo PCM 20 ms frame 검증, Opus encode/decode와 packet-loss concealment,
+손실 RTP sequence·wrap·duplicate·late packet 동작, host audio queue 상한 및 reconnect 중
+동시 audio enqueue가 오래된 프레임을 남기지 않는지 확인합니다. 연결 generation은 mute/disconnect
+전환 때 인코딩 중인 프레임을 폐기하며, mock RTP write를 정체시킨 상태에서도 상태 변경이 잠금에
+갇히지 않는지 단위 시험으로 확인합니다. Pion v4.2.29의 `PeerConnection.Close()` 자체는 transceiver와
+track을 unbind한 뒤 SCTP·DTLS transport를 중단하고 마지막에 ICE transport를 닫습니다. AeroDesk는
+PeerConnection 종료 전에 ICE transport를 먼저 중단해 막힌 RTP send가 공유 전송 경로에서 풀리게 합니다.
+기본 `TrackLocalStaticSample`은 동기 RTP write 동안
+binding read lock을 보유하므로, AeroDesk는 Opus track의 codec negotiation은 Pion에 맡기고 RTP packetize/send는
+binding snapshot을 만든 뒤 lock을 놓고 수행합니다. `Unbind`는 잠깐 binding lock을 사용하므로 정체된 network
+write를 기다리지 않습니다. 시험은 fake `TrackLocalWriter`의 RTP send를 정체시킨 채 이 track의 `Unbind`가
+반환하는지, 그리고 가짜 ICE 중단 동작이 대기 중인 RTP writer를 푼 뒤에만 PeerConnection 종료를 호출하는지 확인합니다.
+실제 SRTP/ICE backpressure에서 `PeerConnection.Close()`가 공유 socket write를 해제하는 통합 시험은 하지 않았습니다.
+이미 WriteSample에 진입한 RTP 패킷 하나는 mute/disconnect 전환과 동시에
+완료될 수 있습니다. 브라우저 E2E는
+합성 440 Hz PCM이 Opus RTP를 거쳐 viewer에 도착하고 Web Audio analyser에서 신호가 관측되는지,
+audio/video track이 같은 WebRTC stream ID를 쓰는지, viewer의 초기 mute와 local/host mute 동작,
+측정용 Web Audio 경로가 zero-gain 처리되어 viewer의 video-element mute 경로를 우회하지 않는지,
+host mute 시 실제 RTP audio가 silence로 바뀌고 host unmute 뒤 tone이 돌아오는지, viewer disconnect 및
+signaling 복구 뒤의 audio packet 수신을 확인합니다. 강제 TURN 시험은 candidate pair가
+모두 relay인지도 확인합니다. 이 검증은 합성 입력·로컬 네트워크만 사용합니다.
+
+`opus-go`는 C-to-Go 변환 코드가 `uintptr` offset으로 내부 메모리를 접근하므로 Go `checkptr`가
+이 패턴을 잘못 거부합니다. race detector는 유지하고 `checkptr`만 해당 모듈 패키지에 한정해 끕니다.
+프로젝트 패키지와 나머지 dependency에는 기본 checkptr와 race instrumentation이 적용됩니다.
+
+macOS host는 opt-in 시 ScreenCaptureKit `.audio` output을 48 kHz stereo PCM으로 변환하고 Go helper로
+전달하도록 구현했습니다. native macOS viewer는 Opus decode 후 AVAudioEngine에 PCM을 전달하도록 구현했습니다.
+이번 Cloud Linux 환경에서는 macOS SDK/ScreenCaptureKit/AVFoundation 빌드와 실행, 권한 승인, 실제 시스템
+출력 캡처·재생 지연을 확인하지 않았습니다. Windows WebView는 JavaScript fake DOM/data-channel 시험만
+실행했으며 실제 WebView2 audio output도 확인하지 않았습니다. 따라서 AD-037은 TODO에서 미완료로 둡니다.

@@ -19,6 +19,7 @@ const processes = [];
 const forceTURN = process.env.E2E_TURN === "1";
 let browser;
 let frameTimer;
+let audioTimer;
 let childLogs = "";
 let testPage;
 let hostGateProxy;
@@ -203,6 +204,28 @@ async function writeHostCommand(hostProcess, command) {
   if (!hostProcess.stdin.write(packet))
     await new Promise((resolve) => hostProcess.stdin.once("drain", resolve));
 }
+function audioPacket(frameIndex) {
+  const packet = Buffer.alloc(5 + 3_840);
+  packet.writeUInt32BE(1 + 3_840, 0);
+  packet[4] = 3;
+  for (let sampleIndex = 0; sampleIndex < 960; sampleIndex++) {
+    const sample = Math.round(Math.sin(2 * Math.PI * 440 * (frameIndex * 960 + sampleIndex) / 48_000) * 12_000);
+    const offset = 5 + sampleIndex * 4;
+    packet.writeInt16LE(sample, offset);
+    packet.writeInt16LE(sample, offset + 2);
+  }
+  return packet;
+}
+async function waitForAudio(page, minimumPackets = 20) {
+  await page.waitForFunction(async (required) => {
+    const pc = window.__testPeers.at(-1);
+    if (!pc) return false;
+    const stats = await pc.getStats();
+    return Array.from(stats.values()).some((stat) =>
+      stat.type === "inbound-rtp" && (stat.kind === "audio" || stat.mediaType === "audio") &&
+      (stat.packetsReceived ?? 0) >= required && (stat.bytesReceived ?? 0) > 1000);
+  }, minimumPackets, { timeout: 15000 });
+}
 async function startTurnFixture(secret, port = 0) {
   let assignedPort = null;
   let startupError;
@@ -368,6 +391,7 @@ try {
       { index: 1, name: "Synthetic secondary", width: 640, height: 360 },
     ],
   });
+  writeHostPipeCommand({ type: "audio-state", available: true, enabled: true });
   let writePending = false;
   frameTimer = setInterval(() => {
     if (writePending || host.stdin.destroyed) return;
@@ -394,6 +418,15 @@ try {
       }
     }
   }, 1000 / 30);
+  let audioWritePending = false;
+  let audioFrameIndex = 0;
+  audioTimer = setInterval(() => {
+    if (audioWritePending || host.stdin.destroyed) return;
+    if (!host.stdin.write(audioPacket(audioFrameIndex++))) {
+      audioWritePending = true;
+      host.stdin.once("drain", () => { audioWritePending = false; });
+    }
+  }, 20);
 
   browser = await chromium.launch({
     executablePath: process.env.CHROMIUM_PATH || undefined,
@@ -451,6 +484,7 @@ try {
           window.__testPeers.push(pc);
           pc.addEventListener("track", (event) => window.__testTracks.push({
             id: event.track.id,
+            kind: event.track.kind,
             mid: event.transceiver?.mid,
             streamIds: event.streams.map((stream) => stream.id),
           }));
@@ -628,6 +662,70 @@ try {
   });
   await page.locator("#connect").click();
   await waitForVideo(page);
+  await page.waitForFunction(() => {
+    const button = document.querySelector("#audio-toggle");
+    return button && !button.disabled && button.textContent === "소리 켜기" &&
+      document.querySelector("#remote-video")?.srcObject?.getAudioTracks?.().length === 1;
+  }, null, { timeout: 15000 });
+  const audioVideoStreamIDs = await page.evaluate(() => {
+    const tracks = window.__testTracks;
+    return {
+      audio: tracks.find((track) => track.kind === "audio")?.streamIds?.[0],
+      video: tracks.find((track) => track.kind === "video")?.streamIds?.[0],
+    };
+  });
+  assert.ok(audioVideoStreamIDs.audio && audioVideoStreamIDs.audio === audioVideoStreamIDs.video,
+    "audio and video tracks share a WebRTC media stream for synchronized playback");
+  await page.locator("#audio-toggle").click();
+  await waitForAudio(page);
+  await page.evaluate(async () => {
+    const video = document.querySelector("#remote-video");
+    const context = new AudioContext();
+    const source = context.createMediaStreamSource(new MediaStream([video.srcObject.getAudioTracks()[0]]));
+    const analyser = context.createAnalyser();
+    const silentMonitor = context.createGain();
+    analyser.fftSize = 2048;
+    silentMonitor.gain.value = 0;
+    source.connect(analyser);
+    analyser.connect(silentMonitor);
+    silentMonitor.connect(context.destination);
+    await context.resume();
+    window.__audioProbe = { context, analyser, silentMonitor };
+  });
+  await until(async () => page.evaluate(() => {
+    const analyser = window.__audioProbe?.analyser;
+    if (!analyser) return false;
+    const samples = new Float32Array(analyser.fftSize);
+    analyser.getFloatTimeDomainData(samples);
+    const rms = Math.sqrt(samples.reduce((sum, value) => sum + value * value, 0) / samples.length);
+    return rms > 0.002;
+  }), "decoded synthetic audio reaches the viewer track through a silent monitor");
+  await page.locator("#audio-toggle").click();
+  await page.waitForFunction(() => document.querySelector("#remote-video")?.muted === true &&
+    document.querySelector("#audio-toggle")?.textContent === "소리 켜기");
+  await page.locator("#audio-toggle").click();
+  await writeHostCommand(host, { type: "audio-state", available: true, enabled: false });
+  await page.waitForFunction(() => document.querySelector("#remote-video")?.muted === true &&
+    document.querySelector("#audio-toggle")?.textContent === "호스트 음소거");
+  await until(() => page.evaluate(() => {
+    const analyser = window.__audioProbe?.analyser;
+    if (!analyser) return false;
+    const samples = new Float32Array(analyser.fftSize);
+    analyser.getFloatTimeDomainData(samples);
+    const rms = Math.sqrt(samples.reduce((sum, value) => sum + value * value, 0) / samples.length);
+    return rms < 0.0005;
+  }), "host mute sends silence over the audio track");
+  await writeHostCommand(host, { type: "audio-state", available: true, enabled: true });
+  await page.waitForFunction(() => document.querySelector("#remote-video")?.muted === false &&
+    document.querySelector("#audio-toggle")?.textContent === "소리 끄기");
+  await until(() => page.evaluate(() => {
+    const analyser = window.__audioProbe?.analyser;
+    if (!analyser) return false;
+    const samples = new Float32Array(analyser.fftSize);
+    analyser.getFloatTimeDomainData(samples);
+    const rms = Math.sqrt(samples.reduce((sum, value) => sum + value * value, 0) / samples.length);
+    return rms > 0.002;
+  }), "host audio resumes after unmute");
 
   const secondaryVideo = page.locator('.remote-screen-tile[data-screen="1"] video');
   await secondaryVideo.waitFor({ state: "visible" });
@@ -859,6 +957,7 @@ try {
   assert.equal(await page.locator("#copy-clipboard").isDisabled(), true);
   await page.locator("#connect").click();
   await waitForVideo(page);
+  await waitForAudio(page);
 
   const peersBeforeRecovery = await page.evaluate(() => window.__testPeers.length);
   const hostConnectionsBeforeRecovery = events.filter(
@@ -958,6 +1057,7 @@ try {
     { timeout: 25000 },
   );
   await waitForVideo(page);
+  await waitForAudio(page);
   const recoveryFrames = await waitForDecodedFrames(page);
   await until(
     () =>
@@ -1272,6 +1372,12 @@ try {
         decoded,
         checks: [
           "encrypted WebRTC video decode",
+          "synthetic 48 kHz PCM is encoded as Opus and received by the viewer",
+          "AudioContext confirms decoded samples on the viewer track through a silent monitor",
+          "audio and primary video use the same WebRTC stream ID",
+          "viewer starts muted; local mute and host mute/unmute update playback",
+          "host mute sends silence and audio resumes after host unmute",
+          "audio packets resume after viewer disconnect and signaling recovery",
           "two synthetic screens decode in the same negotiated session",
           "screen add/remove reuses pre-negotiated video transceivers",
           "per-screen input, resize, and RTP frame correlation",
@@ -1360,6 +1466,7 @@ try {
   process.exitCode = 1;
 } finally {
   clearInterval(frameTimer);
+  clearInterval(audioTimer);
   await browser?.close();
   await hostGateProxy?.close();
   for (const child of processes.reverse()) {

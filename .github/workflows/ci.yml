@@ -26,7 +26,9 @@ jobs:
         with:
           node-version: '22'
       - run: go vet ./...
-      - run: go test -race ./...
+      # opus-go is generated C-to-Go code that intentionally indexes its emulated memory via uintptr.
+      # Keep race instrumentation on the application while disabling incompatible checkptr there.
+      - run: go test -race -gcflags='github.com/kazzmir/opus-go/...=-d=checkptr=0' ./...
       - run: npm --prefix web test
       - run: npm ci
       - name: Install Chromium and browser dependencies
@@ -192,7 +194,7 @@ jobs:
         with:
           node-version: '22'
       - run: go vet ./...
-      - run: go test -race ./...
+      - run: go test -race -gcflags='github.com/kazzmir/opus-go/...=-d=checkptr=0' ./...
       - run: npm --prefix web test
       - run: npm ci
       - name: Install Chromium

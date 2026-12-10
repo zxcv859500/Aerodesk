@@ -5,6 +5,7 @@ go 1.24.0
 require (
 	github.com/danieljoos/wincred v1.2.3
 	github.com/gorilla/websocket v1.5.3
+	github.com/kazzmir/opus-go v1.6.0
 	github.com/pion/interceptor v0.1.51
 	github.com/pion/rtcp v1.2.20
 	github.com/pion/rtp v1.10.6

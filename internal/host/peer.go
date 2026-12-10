@@ -13,6 +13,7 @@ import (
 	"github.com/pion/rtcp"
 	"github.com/pion/webrtc/v4"
 	"github.com/pion/webrtc/v4/pkg/media"
+	"github.com/zxcv859500/Aerodesk/internal/audio"
 	"github.com/zxcv859500/Aerodesk/internal/protocol"
 	"golang.org/x/time/rate"
 )
@@ -21,7 +22,12 @@ type peer struct {
 	connected        atomic.Bool
 	signalID         string
 	pc               *webrtc.PeerConnection
+	iceTransport     *webrtc.ICETransport
 	tracks           []*webrtc.TrackLocalStaticSample
+	audioTrack       *unlockedAudioTrack
+	audioQueue       *audioQueue
+	audioAvailable   atomic.Bool
+	audioEnabled     atomic.Bool
 	ctx              context.Context
 	cancel           context.CancelFunc
 	queues           []*frameQueue
@@ -31,6 +37,8 @@ type peer struct {
 	closeOnce        sync.Once
 	controlOnce      sync.Once
 	screensSendMu    sync.Mutex
+	audioMu          sync.Mutex
+	audioGeneration  uint64
 	mu               sync.Mutex
 	target           int
 	ceiling          int
@@ -46,6 +54,12 @@ func newPeer(ctx context.Context, ice []webrtc.ICEServer, forceRelay bool, scree
 	}
 	mediaEngine := &webrtc.MediaEngine{}
 	frameCorrelation := &frameCorrelation{}
+	if err := mediaEngine.RegisterCodec(webrtc.RTPCodecParameters{
+		RTPCodecCapability: webrtc.RTPCodecCapability{MimeType: webrtc.MimeTypeOpus,
+			ClockRate: uint32(audio.SampleRate), Channels: uint16(audio.Channels), SDPFmtpLine: "minptime=20"},
+		PayloadType: 111}, webrtc.RTPCodecTypeAudio); err != nil {
+		return nil, err
+	}
 	if err := mediaEngine.RegisterCodec(webrtc.RTPCodecParameters{
 		RTPCodecCapability: webrtc.RTPCodecCapability{MimeType: webrtc.MimeTypeH264, ClockRate: 90000,
 			SDPFmtpLine:  "level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42e02a",
@@ -78,7 +92,7 @@ func newPeer(ctx context.Context, ice []webrtc.ICEServer, forceRelay bool, scree
 		p.queues[screen] = newFrameQueue()
 		track, trackErr := webrtc.NewTrackLocalStaticSample(
 			webrtc.RTPCodecCapability{MimeType: webrtc.MimeTypeH264},
-			fmt.Sprintf("screen-%d", screen), fmt.Sprintf("aerodesk-screen-%d", screen),
+			fmt.Sprintf("screen-%d", screen), "aerodesk-session",
 		)
 		if trackErr != nil {
 			_ = pc.Close()
@@ -96,6 +110,26 @@ func newPeer(ctx context.Context, ice []webrtc.ICEServer, forceRelay bool, scree
 	for _, queue := range p.queues {
 		queue.waitingKey = true
 	}
+	staticAudioTrack, err := webrtc.NewTrackLocalStaticSample(
+		webrtc.RTPCodecCapability{MimeType: webrtc.MimeTypeOpus, ClockRate: uint32(audio.SampleRate),
+			Channels: uint16(audio.Channels), SDPFmtpLine: "minptime=20"},
+		"audio", "aerodesk-session",
+	)
+	if err != nil {
+		_ = pc.Close()
+		return nil, err
+	}
+	audioTrack := newUnlockedAudioTrack(staticAudioTrack)
+	audioSender, err := pc.AddTrack(audioTrack)
+	if err != nil {
+		_ = pc.Close()
+		return nil, err
+	}
+	p.audioTrack = audioTrack
+	p.iceTransport = audioSender.Transport().ICETransport()
+	p.audioQueue = newAudioQueue()
+	go p.readAudioRTCP(audioSender)
+	go p.writeAudio()
 	pc.OnConnectionStateChange(p.handleConnectionState)
 	pc.OnDataChannel(func(channel *webrtc.DataChannel) {
 		if channel.Label() != "control" || !channel.Ordered() || channel.MaxRetransmits() != nil || channel.MaxPacketLifeTime() != nil {
@@ -111,7 +145,10 @@ func newPeer(ctx context.Context, ice []webrtc.ICEServer, forceRelay bool, scree
 		p.mu.Lock()
 		p.control = channel
 		p.mu.Unlock()
-		channel.OnOpen(func() { _ = p.sendCurrentScreens() })
+		channel.OnOpen(func() {
+			_ = p.sendCurrentScreens()
+			_ = p.sendCurrentAudioState()
+		})
 		limiter := rate.NewLimiter(240, 480)
 		channel.OnMessage(func(message webrtc.DataChannelMessage) {
 			if peerCtx.Err() != nil {
@@ -172,21 +209,32 @@ func newPeer(ctx context.Context, ice []webrtc.ICEServer, forceRelay bool, scree
 func (p *peer) handleConnectionState(state webrtc.PeerConnectionState) {
 	switch state {
 	case webrtc.PeerConnectionStateConnected:
-		p.connected.Store(true)
+		p.setAudioConnectionState(true)
 		p.emit(map[string]any{"type": "status", "state": "connected", "message": "Viewer connected"})
 		p.requestKeyframe()
 	case webrtc.PeerConnectionStateDisconnected:
-		p.connected.Store(false)
+		p.setAudioConnectionState(false)
 		for _, queue := range p.queues {
 			queue.reset()
 		}
 		p.emit(map[string]any{"type": "status", "state": "disconnected", "message": "Viewer disconnected"})
 		p.emit(map[string]any{"type": "release"})
 	case webrtc.PeerConnectionStateFailed:
-		p.connected.Store(false)
+		p.setAudioConnectionState(false)
 		p.emit(map[string]string{"type": "status", "state": "error", "message": "WebRTC connection failed"})
 		p.onFailure()
 	}
+}
+
+// setAudioConnectionState invalidates queued or selected audio at connection
+// transitions. RTP writes happen outside audioMu so a stalled send cannot block
+// state changes or shutdown.
+func (p *peer) setAudioConnectionState(connected bool) {
+	p.audioMu.Lock()
+	p.audioGeneration++
+	p.audioQueue.clear()
+	p.connected.Store(connected)
+	p.audioMu.Unlock()
 }
 
 func (p *peer) sendClipboard(text string) error {
@@ -244,6 +292,39 @@ func (p *peer) sendCurrentScreens() error {
 	return p.publishScreensLocked(screens)
 }
 
+func (p *peer) setAudioState(available, enabled bool) {
+	if enabled && !available {
+		enabled = false
+	}
+	p.audioMu.Lock()
+	if p.audioAvailable.Load() != available || p.audioEnabled.Load() != enabled {
+		p.audioGeneration++
+	}
+	p.audioAvailable.Store(available)
+	p.audioEnabled.Store(enabled)
+	if !enabled && p.audioQueue != nil {
+		p.audioQueue.clear()
+	}
+	p.audioMu.Unlock()
+	_ = p.sendCurrentAudioState()
+}
+
+func (p *peer) sendCurrentAudioState() error {
+	p.mu.Lock()
+	channel := p.control
+	p.mu.Unlock()
+	if channel == nil || channel.ReadyState() != webrtc.DataChannelStateOpen {
+		return nil
+	}
+	payload, err := json.Marshal(map[string]any{
+		"type": "audio-state", "available": p.audioAvailable.Load(), "enabled": p.audioEnabled.Load(),
+	})
+	if err != nil {
+		return err
+	}
+	return channel.SendText(string(payload))
+}
+
 func (p *peer) answer(sdp string) (string, error) {
 	if err := p.pc.SetRemoteDescription(webrtc.SessionDescription{Type: webrtc.SDPTypeOffer, SDP: sdp}); err != nil {
 		return "", err
@@ -289,6 +370,93 @@ func (p *peer) enqueue(frame protocol.Frame) {
 	}
 	if p.queues[frame.Screen].push(frame) {
 		p.requestKeyframe()
+	}
+}
+
+func (p *peer) enqueueAudio(frame []byte) {
+	if p.ctx.Err() != nil {
+		return
+	}
+	p.audioMu.Lock()
+	defer p.audioMu.Unlock()
+	if !p.connected.Load() || !p.audioAvailable.Load() || !p.audioEnabled.Load() {
+		return
+	}
+	p.audioQueue.push(frame)
+}
+
+// audioWriteAllowed rejects a frame selected before a connection or mute
+// transition. The generation check stays separate from WriteSample because
+// that call may block while sending RTP.
+func (p *peer) audioWriteAllowed(generation uint64) bool {
+	p.audioMu.Lock()
+	defer p.audioMu.Unlock()
+	return p.connected.Load() && p.audioGeneration == generation
+}
+
+func (p *peer) writeAudioPacket(generation uint64, sample media.Sample) error {
+	if !p.audioWriteAllowed(generation) {
+		return nil
+	}
+	return p.audioTrack.WriteSample(sample)
+}
+
+func (p *peer) writeAudio() {
+	encoder, err := audio.NewEncoder()
+	if err != nil {
+		p.emit(map[string]string{"type": "status", "state": "error", "message": "Audio encoder setup failed"})
+		p.onFailure()
+		return
+	}
+	defer encoder.Close()
+	ticker := time.NewTicker(audio.FrameDurationMs * time.Millisecond)
+	defer ticker.Stop()
+	silence := make([]byte, audio.PCMFrameBytes)
+	for {
+		select {
+		case <-p.ctx.Done():
+			return
+		case <-ticker.C:
+			p.audioMu.Lock()
+			if !p.connected.Load() {
+				p.audioQueue.clear()
+				p.audioMu.Unlock()
+				continue
+			}
+			generation := p.audioGeneration
+			frame := silence
+			if p.audioAvailable.Load() && p.audioEnabled.Load() {
+				if queued, ok := p.audioQueue.pop(); ok {
+					frame = queued
+				}
+			} else {
+				p.audioQueue.clear()
+			}
+			p.audioMu.Unlock()
+
+			packet, encodeErr := encoder.EncodePCM(frame)
+			if encodeErr != nil {
+				p.emit(map[string]string{"type": "status", "state": "error", "message": "Audio encoding failed"})
+				p.onFailure()
+				return
+			}
+			writeErr := p.writeAudioPacket(generation, media.Sample{
+				Data: packet, Duration: audio.FrameDurationMs * time.Millisecond,
+			})
+			if writeErr != nil {
+				p.emit(map[string]string{"type": "status", "state": "error", "message": "Audio send failed"})
+				p.onFailure()
+				return
+			}
+		}
+	}
+}
+
+func (p *peer) readAudioRTCP(sender *webrtc.RTPSender) {
+	for {
+		if _, _, err := sender.ReadRTCP(); err != nil {
+			return
+		}
 	}
 }
 
@@ -379,9 +547,29 @@ func (p *peer) readRTCP(sender *webrtc.RTPSender) {
 
 func (p *peer) close() {
 	p.closeOnce.Do(func() {
-		p.connected.Store(false)
+		p.setAudioConnectionState(false)
 		p.cancel()
-		_ = p.pc.Close()
+		stopICE := func() error {
+			if p.iceTransport == nil {
+				return nil
+			}
+			return p.iceTransport.Stop()
+		}
+		_ = stopICEBeforePeerClose(stopICE, p.pc.Close)
 		p.emit(map[string]any{"type": "release"})
 	})
+}
+
+// stopICEBeforePeerClose aborts in-flight RTP writes before Pion's normal close
+// sequence unbinds tracks and stops DTLS. A blocked DTLS close can otherwise
+// wait on the same ICE connection that is not closed until later in Close.
+func stopICEBeforePeerClose(stopICE, closePeer func() error) error {
+	var stopErr error
+	if stopICE != nil {
+		stopErr = stopICE()
+	}
+	if closePeer == nil {
+		return stopErr
+	}
+	return errors.Join(stopErr, closePeer())
 }

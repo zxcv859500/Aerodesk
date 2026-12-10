@@ -6,6 +6,8 @@ import (
 	"errors"
 	"io"
 	"time"
+
+	"github.com/zxcv859500/Aerodesk/internal/audio"
 )
 
 const MaxPacket = 8 * 1024 * 1024
@@ -29,10 +31,19 @@ func ReadPacket(r io.Reader) (Packet, error) {
 	if _, err := io.ReadFull(r, data); err != nil {
 		return Packet{}, err
 	}
-	if data[0] != 1 && data[0] != 2 {
+	if data[0] != 1 && data[0] != 2 && data[0] != 3 {
 		return Packet{}, errors.New("unknown pipe packet type")
 	}
 	return Packet{Type: data[0], Payload: data[1:]}, nil
+}
+
+// ParseAudioFrame validates one 20 ms, 48 kHz stereo signed little-endian PCM
+// frame from the native macOS capture process.
+func ParseAudioFrame(data []byte) ([]byte, error) {
+	if len(data) != audio.PCMFrameBytes {
+		return nil, errors.New("invalid audio frame size")
+	}
+	return data, nil
 }
 
 type Frame struct {

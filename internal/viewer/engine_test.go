@@ -18,6 +18,7 @@ import (
 	"github.com/gorilla/websocket"
 	"github.com/pion/webrtc/v4"
 	"github.com/pion/webrtc/v4/pkg/media"
+	"github.com/zxcv859500/Aerodesk/internal/audio"
 	"github.com/zxcv859500/Aerodesk/internal/protocol"
 	"github.com/zxcv859500/Aerodesk/internal/relay"
 	"github.com/zxcv859500/Aerodesk/internal/sessionauth"
@@ -134,6 +135,35 @@ func TestEngineNegotiatesApprovedSessionAndReceivesH264AndControl(t *testing.T) 
 			t.Fatal(err)
 		}
 	}
+	pcm := make([]byte, audio.PCMFrameBytes)
+	for sample := 0; sample < audio.SamplesPerChannel; sample++ {
+		value := int16(8_000)
+		if sample%2 != 0 {
+			value = -value
+		}
+		binary.LittleEndian.PutUint16(pcm[sample*audio.Channels*2:], uint16(value))
+		binary.LittleEndian.PutUint16(pcm[(sample*audio.Channels+1)*2:], uint16(value))
+	}
+	encoder, err := audio.NewEncoder()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer encoder.Close()
+	opusPacket, err := encoder.EncodePCM(pcm)
+	if err != nil {
+		t.Fatal(err)
+	}
+	audioTrack, err := webrtc.NewTrackLocalStaticSample(
+		webrtc.RTPCodecCapability{MimeType: webrtc.MimeTypeOpus, ClockRate: audio.SampleRate,
+			Channels: audio.Channels, SDPFmtpLine: "minptime=10;useinbandfec=1"},
+		"audio", "synthetic-host",
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := hostPC.AddTrack(audioTrack); err != nil {
+		t.Fatal(err)
+	}
 	clipboardReceived := make(chan string, 1)
 	controlOpened := make(chan struct{}, 1)
 	hostDataChannel := make(chan *webrtc.DataChannel, 1)
@@ -199,6 +229,24 @@ func TestEngineNegotiatesApprovedSessionAndReceivesH264AndControl(t *testing.T) 
 			t.Fatal("viewer transport did not connect")
 		}
 	}
+	audioDone := make(chan struct{})
+	go func() {
+		ticker := time.NewTicker(audio.FrameDurationMs * time.Millisecond)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-audioDone:
+				return
+			case <-ticker.C:
+				if writeErr := audioTrack.WriteSample(media.Sample{
+					Data: opusPacket, Duration: audio.FrameDurationMs * time.Millisecond,
+				}); writeErr != nil {
+					return
+				}
+			}
+		}
+	}()
+	defer close(audioDone)
 
 	frames := make(map[int]nativeTestPacket)
 	frameDeadline := time.After(10 * time.Second)
@@ -230,6 +278,23 @@ func TestEngineNegotiatesApprovedSessionAndReceivesH264AndControl(t *testing.T) 
 		}
 		if !bytes.HasPrefix(frame.payload[5:], []byte{0, 0, 0, 1}) || frame.payload[9]&0x1f != 5 {
 			t.Fatalf("screen %d received a non-IDR Annex-B access unit: %x", screen, frame.payload[5:])
+		}
+	}
+	audioReceived := false
+	audioDeadline := time.NewTimer(5 * time.Second)
+	defer audioDeadline.Stop()
+	for !audioReceived {
+		select {
+		case packet := <-packets:
+			if packet.kind != 5 {
+				continue
+			}
+			if len(packet.payload) != audio.PCMFrameBytes {
+				t.Fatalf("native viewer audio payload bytes=%d", len(packet.payload))
+			}
+			audioReceived = true
+		case <-audioDeadline.C:
+			t.Fatal("native viewer did not decode a synthetic Opus audio frame")
 		}
 	}
 

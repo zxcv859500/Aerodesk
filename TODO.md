@@ -1158,7 +1158,7 @@ AD-001의 Mac 전용 동작과 AD-013의 외부 실측은 실제 기기·외부 
   - 텍스트 클립보드는 자동 동기화·백그라운드 감시 없이 명시적 사용자 동작만 허용하고,
     AD-020의 UTF-8 8 KiB 제한을 유지합니다. 이미지 클립보드는 v1에서 지원하지 않습니다.
   - 오디오는 호스트 시스템 출력의 단방향 재생만 후보로 둡니다. 원격 마이크·녹음은 v1에서
-    제외합니다. 오디오 구현은 native session 전송 기반을 먼저 갖춘 뒤 별도 작업으로 합니다.
+    제외합니다. AD-037에서 가상 전송·재생 구현은 진행했으며 실기기 검증을 완료 기준에 둡니다.
   - 여러 디스플레이는 별도 P2 작업으로 진행하되, macOS 디스플레이 모드 변경과 동시 무인 접속은
     포함하지 않습니다. AD-001의 실제 화면·배율 확인 전에는 가상 시험만으로 완료 처리하지 않습니다.
   - 파일/드라이브/프린터/USB 장치 리디렉션은 데이터 반출과 권한 표면이 커 v1 범위에서 제외합니다.
@@ -1472,11 +1472,27 @@ AD-001의 Mac 전용 동작과 AD-013의 외부 실측은 실제 기기·외부 
   - 가상 완료 기준: 결정한 오디오 포맷·전송·mute·세션 종료 계약을 합성 PCM으로 시험하고,
     패킷 손실·재연결·영상과의 동기화 동작을 가상 경로에서 검사합니다. 실제 오디오 장치·지연은
     별도 Mac/Windows 검증으로 남깁니다.
+  - 구현 계약: 48 kHz stereo s16le PCM 20 ms frame을 Opus 128 kbit/s RTP로 전송하며
+    host opt-in과 host mute 상태를 전달합니다. host mute 시 silence frame으로 RTP clock을
+    유지하고, viewer는 사용자 동작 전까지 로컬 mute합니다. 브라우저/Windows WebView는 primary
+    video와 같은 WebRTC stream에서 재생하며 native macOS viewer는 Opus PLC와 AVAudioEngine을 사용합니다.
+  - 가상 검증 (2026-12-10): `go test -race -gcflags='github.com/kazzmir/opus-go/...=-d=checkptr=0' ./...`,
+    `go vet ./...`, `npm --prefix web test`, direct·forced local TURN E2E에서 합성 440 Hz PCM encode/decode·PLC, malformed frame, 8-frame host queue,
+    native viewer sequence gap/duplicate/late handling, serialized reconnect audio queue flush,
+    RTP write 정체 중 mute/disconnect 변경과 audio track unbind가 잠금에 막히지 않는지,
+    연결 generation이 오래된 미전송 프레임을 무효화하는지,
+    Windows viewer mute·stream attachment 단위 시험,
+    browser AudioContext track signal with zero-gain monitor, local/host mute, host mute 시 실제 silence RTP와 unmute 재개,
+    same-stream A/V, disconnect/signaling reconnect를 direct 및 forced local TURN에서 확인했습니다.
+    실제 macOS ScreenCaptureKit 권한·시스템 출력 capture,
+    native AVAudioEngine/Windows WebView2 기기 재생 및 측정 지연은 확인하지 않아 작업을 미완료로 유지합니다.
+    세부 명령·결과는 `docs/validation.md`에 남깁니다.
 
 - [ ] **AD-038 · macOS·Windows 설치 절차 단순화**
   - 선행: AD-034와 AD-035의 native client 패키징.
   - 범위: 개발 도구 설치와 터미널 빌드 없이 macOS·Windows 사용자가 앱을 설치하고 실행·제거할 수
-    있는 배포 패키지와 안내를 제공합니다. 재설치/업데이트가 pairing·자격 증명 같은 사용자 데이터를
+    있는 배포 패키지와 함께, 다운로드부터 첫 실행까지 쉽게 따라갈 수 있는 짧은 단계별 설치 안내를
+    제공합니다. 재설치/업데이트가 pairing·자격 증명 같은 사용자 데이터를
     의도치 않게 지우지 않도록 동작을 정하고, Windows WebView2와 macOS 권한 요청을 설치·첫 실행
     흐름에 안내합니다.
   - 가상 완료 기준: CI에서 두 OS 패키지를 만들고, 깨끗한 가상 runner에서 설치·실행 파일/필수 자산

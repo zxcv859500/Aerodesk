@@ -20,6 +20,7 @@ const screenVideos = new Map([[0, video]]);
 const controlToggle = $("control-toggle");
 const pasteClipboard = $("paste-clipboard");
 const copyClipboard = $("copy-clipboard");
+const audioToggle = $("audio-toggle");
 let current = null;
 let serial = 0;
 let controlling = false;
@@ -283,6 +284,9 @@ function closeSession(context = current) {
   context.pc?.close();
   context.ws?.close(1000, "Session ended");
   if (context === current) {
+    audioToggle.disabled = true;
+    audioToggle.textContent = "호스트 오디오 꺼짐";
+    audioToggle.setAttribute("aria-pressed", "false");
     current = null;
     controlToggle.disabled = true;
     pasteClipboard.disabled = true;
@@ -292,6 +296,7 @@ function closeSession(context = current) {
     for (const [index, screen] of screenVideos) {
       screen.pause();
       screen.srcObject = null;
+      screen.muted = true;
       if (index === 0) screen.closest(".remote-screen-tile").hidden = true;
       else {
         screen.closest(".remote-screen-tile").remove();
@@ -370,7 +375,10 @@ function attachRemoteTrack(context, index, track) {
   context.remoteTracks.set(index, track);
   const descriptor = context.screens.get(index);
   const element = screenVideo(index, descriptor?.name || `화면 ${index + 1}`);
-  element.srcObject = new MediaStream([track]);
+  const tracks = [track];
+  if (index === 0 && context.audioTrack) tracks.push(context.audioTrack);
+  element.srcObject = new MediaStream(tracks);
+  element.muted = index !== 0 || context.audioMuted || !context.audioAvailable || !context.hostAudioEnabled;
   element.closest(".remote-screen-tile").hidden = false;
   element.hidden = false;
   $("empty-state").hidden = true;
@@ -378,6 +386,35 @@ function attachRemoteTrack(context, index, track) {
     if (context.active) $("play-video").hidden = false;
   });
   attachFrameTelemetry(context, index, element, track);
+}
+
+function updateAudioControl(context) {
+  const canPlay = Boolean(context.audioTrack && context.audioAvailable && context.hostAudioEnabled);
+  const primary = screenVideos.get(0);
+  if (primary) primary.muted = !canPlay || context.audioMuted;
+  audioToggle.disabled = !canPlay;
+  if (!context.audioAvailable) {
+    audioToggle.textContent = "호스트 오디오 꺼짐";
+  } else if (!context.hostAudioEnabled) {
+    audioToggle.textContent = "호스트 음소거";
+  } else {
+    audioToggle.textContent = context.audioMuted ? "소리 켜기" : "소리 끄기";
+  }
+  audioToggle.setAttribute("aria-pressed", String(!context.audioMuted && canPlay));
+}
+
+function attachAudioTrack(context, track) {
+  context.audioTrack = track;
+  const primary = screenVideos.get(0);
+  const primaryTrack = context.remoteTracks.get(0);
+  if (primary && primaryTrack) {
+    primary.srcObject = new MediaStream([primaryTrack, track]);
+    primary.muted = true;
+    primary.play().catch(() => {
+      if (context.active && context === current) showMessage("원격 소리를 들으려면 소리 켜기를 눌러주세요.");
+    });
+  }
+  updateAudioControl(context);
 }
 
 function screenVideo(index, name = `화면 ${index + 1}`) {
@@ -537,6 +574,7 @@ async function startPeer(context, iceServers) {
   const receivers = Array.from({ length: 4 }, () =>
     pc.addTransceiver("video", { direction: "recvonly" }),
   );
+  pc.addTransceiver("audio", { direction: "recvonly" });
   const capabilities = RTCRtpReceiver.getCapabilities("video");
   const codecs = capabilities?.codecs.filter((codec) =>
     /video\/(h264|rtx)/i.test(codec.mimeType),
@@ -548,6 +586,10 @@ async function startPeer(context, iceServers) {
   receivers.forEach((receiver) => receiver.setCodecPreferences?.(codecs));
   pc.ontrack = (event) => {
     if (!context.active) return;
+    if (event.track.kind === "audio") {
+      attachAudioTrack(context, event.track);
+      return;
+    }
     const index = trackScreenIndex(event.track, event.transceiver?.mid);
     if (index === null) return;
     attachRemoteTrack(context, index, event.track);
@@ -609,6 +651,12 @@ async function startPeer(context, iceServers) {
       const data = JSON.parse(event.data);
       if (data.type === "screens") {
         applyScreenList(context, data.screens);
+      } else if (data.type === "audio-state" &&
+                 typeof data.available === "boolean" && typeof data.enabled === "boolean" &&
+                 (!data.enabled || data.available)) {
+        context.audioAvailable = data.available;
+        context.hostAudioEnabled = data.enabled;
+        updateAudioControl(context);
       } else if (data.type === "pong" && context.pings.has(data.id)) {
         metric(
           "metric-rtt",
@@ -855,6 +903,10 @@ function connectProfile(profile, recoveryAttempts = 0) {
     pendingFrameReports: new Map(),
     displayFrameSequences: new Map(),
     remoteTracks: new Map(),
+    audioTrack: null,
+    audioAvailable: false,
+    hostAudioEnabled: false,
+    audioMuted: true,
     screens: new Map(),
     resolutionTimers: new Map(),
     pendingResolutions: new Map(),
@@ -942,6 +994,21 @@ function connectProfile(profile, recoveryAttempts = 0) {
 }
 
 $("disconnect").addEventListener("click", showLibrary);
+
+audioToggle.addEventListener("click", async () => {
+  if (!current?.active || !current.audioAvailable || !current.hostAudioEnabled) return;
+  current.audioMuted = !current.audioMuted;
+  updateAudioControl(current);
+  if (!current.audioMuted) {
+    try {
+      await screenVideos.get(0)?.play();
+    } catch {
+      current.audioMuted = true;
+      updateAudioControl(current);
+      showMessage("브라우저에서 원격 소리를 재생할 수 없습니다.", true);
+    }
+  }
+});
 
 controlToggle.addEventListener("change", () =>
   setControl(controlToggle.checked),

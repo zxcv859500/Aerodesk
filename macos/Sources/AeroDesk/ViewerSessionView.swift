@@ -73,7 +73,22 @@ struct ViewerSessionView: View {
                 if isSessionActive {
                     let visibleScreens = model.visibleScreens
                     VStack(alignment: .leading, spacing: 12) {
-                        Text("공유 화면").font(.headline)
+                        HStack {
+                            Text("공유 화면").font(.headline)
+                            Spacer()
+                            Button(model.isAudioMuted ? "소리 켜기" : "소리 끄기") {
+                                model.toggleRemoteAudio()
+                            }
+                            .disabled(!model.canPlayRemoteAudio)
+                            .accessibilityIdentifier("viewer-audio-toggle")
+                        }
+                        if !model.isHostAudioAvailable {
+                            Text("호스트가 시스템 오디오 공유를 켜지 않았습니다.")
+                                .font(.caption).foregroundStyle(.secondary)
+                        } else if !model.isHostAudioEnabled {
+                            Text("호스트가 시스템 오디오를 음소거했습니다.")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
                         if visibleScreens.isEmpty {
                             Text("호스트에서 공유 중인 화면이 없습니다.")
                                 .font(.body).foregroundStyle(.secondary)

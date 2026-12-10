@@ -6,6 +6,7 @@ private let maxControlMessageBytes = 64 * 1024
 /// are never written to the app's logs or diagnostic events.
 final class ViewerEngineBridge {
     var onFrame: (@MainActor (Int, Data, UInt32) -> Void)?
+    var onAudio: (@MainActor (Data) -> Void)?
     var onEvent: (([String: Any]) -> Void)?
     var onFailure: ((String) -> Void)?
 
@@ -20,6 +21,8 @@ final class ViewerEngineBridge {
     private var didReportFailure = false
     private var pendingFrames: [Int: (Data, UInt32)] = [:]
     private var frameDeliveryScheduled = false
+    private var pendingAudioFrames: [Data] = []
+    private var audioDeliveryScheduled = false
 
     func start(relayURL: String, sessionID: String, authorization: String) throws {
         let executable = Bundle.main.bundleURL
@@ -68,6 +71,7 @@ final class ViewerEngineBridge {
         lock.unlock()
         frameLock.lock()
         pendingFrames.removeAll()
+        pendingAudioFrames.removeAll()
         frameLock.unlock()
         if process.isRunning { process.terminate() }
         writer.async { [input] in try? input.fileHandleForWriting.close() }
@@ -115,6 +119,9 @@ final class ViewerEngineBridge {
                             continue
                         }
                         onEvent?(event)
+                    case 5:
+                        guard payload.count == 3_840 else { continue }
+                        deliverAudio(payload)
                     default:
                         fail("전송 엔진이 알 수 없는 메시지를 반환했습니다.")
                         stop()
@@ -162,6 +169,29 @@ final class ViewerEngineBridge {
         pendingFrames.removeAll()
         frameDeliveryScheduled = false
         return next.isEmpty ? nil : next
+    }
+
+    private func deliverAudio(_ frame: Data) {
+        frameLock.lock()
+        if pendingAudioFrames.count >= 10 { pendingAudioFrames.removeFirst() }
+        pendingAudioFrames.append(frame)
+        guard !audioDeliveryScheduled else { frameLock.unlock(); return }
+        audioDeliveryScheduled = true
+        frameLock.unlock()
+
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            for frame in self.takePendingAudioFrames() { self.onAudio?(frame) }
+        }
+    }
+
+    private func takePendingAudioFrames() -> [Data] {
+        frameLock.lock()
+        defer { frameLock.unlock() }
+        let next = pendingAudioFrames
+        pendingAudioFrames.removeAll(keepingCapacity: true)
+        audioDeliveryScheduled = false
+        return next
     }
 
     deinit { stop() }
