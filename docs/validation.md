@@ -695,13 +695,47 @@ Run `48104315511` on head `0684d55a1f086019aec66c1ced0da9c26b4b98d6` left the `m
 published capacity constraint. The workflow now uses the documented `macos-15-intel` runner for Core tests while
 keeping the app's Apple Silicon arm64 cross-build; that head's Linux and Windows jobs were still running when replaced.
 
+### AD-033 headless SwiftUI approval contracts (2026-12-10)
+
+PR [#95](https://github.com/zxcv859500/Aerodesk/pull/95) adds a separate `AeroDeskViewContractTests` target with
+ViewInspector 0.10.2 pinned to commit `a6fcac8485bc8f57b2d2b55bb6d97138e8659e4b`. The target inspects the SwiftUI approval
+actions without creating an `NSWindow` and checks accessible names, hints, identifiers, denial role, busy-host guidance,
+and approval/denial callback routing. Hosted macOS CI runs it with
+`swift test --package-path macos --filter AeroDeskViewContractTests`.
+
+The first run [#48595064927](https://github.com/zxcv859500/Aerodesk/actions/runs/48595064927) failed before tests because
+SwiftPM requires `products` to precede `dependencies` in the package manifest. Independent review of head
+`d47aea1b984ef478581bc04e329404b8df83157c` also found a race in the busy-state test: its synchronous assertion could run
+before the button's `Task` reached the decision handler. The manifest declarations were reordered, and the test now waits
+on an inverted expectation for one second. Re-review of head `0fb763689fdd79b85d7d6f379a55fe168ae86f22` found a second
+race in the denial test: waiting only for handler entry did not prove the decision completed or that the host-start callback
+stayed unused. The current change waits for the denied status, verifies that the pending request was removed, and waits on
+an inverted host-start expectation. Run [#48596807119](https://github.com/zxcv859500/Aerodesk/actions/runs/48596807119)
+compiled the Swift app and test targets and passed all 21 Core tests, but all four new contract tests failed: ViewInspector
+0.9.11 could not invoke SwiftUI's current `ButtonAction`, and SwiftUI omitted the explicit `.accessibilityHidden(false)`
+modifier from its representation. The dependency was first pinned to ViewInspector 0.10.5 at revision
+`2dacb6e514be19379c605a5a11564d0f3fea89d9`, but exact-head run [#48601835577](https://github.com/zxcv859500/Aerodesk/actions/runs/48601835577)
+failed compiling its `GlassEffectTransition` inspection because that SwiftUI type is absent from the hosted macOS 15 SDK.
+The setup run [#48599026835](https://github.com/zxcv859500/Aerodesk/actions/runs/48599026835) was cancelled after Homebrew's
+FFmpeg installation remained in progress for more than nine minutes. Run [#48604016232](https://github.com/zxcv859500/Aerodesk/actions/runs/48604016232)
+also remained on that install step for more than seven minutes after auto-update was disabled, so it was cancelled before
+native tests ran. The macOS job no longer installs Playwright/FFmpeg or repeats the synthetic direct/TURN E2E; Linux and
+Windows continue to run those E2E paths. The macOS lane retains Swift app/contract tests, Go and browser unit checks,
+Apple Silicon app/DMG packaging, and Go builds. The dependency is pinned instead to upstream ViewInspector 0.10.2 commit
+`a6fcac8485bc8f57b2d2b55bb6d97138e8659e4b`; its release notes include the Swift 6 `Button.tap()` fix, and this revision
+does not contain the macOS 26-only `GlassEffectTransition` inspection. The tests no longer assert the omitted false
+modifier. Compatibility and all contract tests must pass on the revised head before this task is complete. These contract tests do not
+exercise macOS's accessibility tree, actual keyboard event delivery, large-text layout, or VoiceOver. The existing AppKit
+UI tests remain unexecuted on the headless runner. AD-033 stays incomplete until corrected CI and PR review are recorded.
+
 ## GitHub Actions 운영체제 검증
 
-`.github/workflows/ci.yml`은 다음 runner에서 같은 합성 경로와 운영체제별 빌드를
-실행합니다.
+`.github/workflows/ci.yml`은 Linux·Windows runner에서 합성 direct/TURN 경로를 실행하고,
+각 OS runner에서 플랫폼별 빌드와 계약 시험을 실행합니다.
 
 - `ubuntu-latest`: Go race/vet, 브라우저 단위 테스트, 직접 WebRTC와 로컬 TURN E2E.
-- `macos-15-intel`: Go·브라우저 시험, direct/TURN E2E, Apple Silicon arm64 앱 교차 빌드.
+- `macos-15-intel`: Go·브라우저 단위 시험, Swift 앱·계약 시험, Apple Silicon arm64 앱/DMG 빌드. 중복 FFmpeg 기반
+  direct/TURN E2E는 실행하지 않으며 Linux·Windows job에서 계속 검증합니다.
 - `windows-latest`: Go race/vet, 브라우저 단위 테스트, 직접/TURN E2E와 `.exe` 실행 파일 경로.
 
 이 CI는 운영체제별 컴파일·합성 영상·브라우저 경로를 확인하지만, 실제 Mac의

@@ -1345,6 +1345,31 @@ UI는 Microsoft Remote Desktop처럼 PC 목록과 원격 세션을 분리하는 
     같은 SHA를 확인했습니다. 로그인된 Mac UI 시험은
     `swift test --package-path macos --filter AeroDeskUITests.SessionApprovalAccessibilityTests`로 남아 있고,
     실제 Mac 권한·입력, 장치 간 pairing과 외부망 검증도 미완료이므로 AD-033은 완료 처리하지 않습니다.
+    2026-12-10 headless 후속 작업: 새 `AeroDeskViewContractTests` target에 고정한 ViewInspector 의존성을
+    사용해 AppKit 창 없이 승인/거절 접근성 이름·힌트·식별자, host busy 안내, 승인·거절 동작 연결을 검사합니다.
+    macOS CI에서 이 target을 실행하도록 했습니다. 최초 Actions run [#48595064927](https://github.com/zxcv859500/Aerodesk/actions/runs/48595064927)은
+    Swift 테스트 전에 Package.swift의 `products`·`dependencies` 선언 순서가 잘못되어 실패했습니다. 이를
+    바로잡았습니다. 독립 리뷰는 busy 버튼 시험이 비동기 요청을 충분히 기다리지 않는 P2를 찾아 inverted
+    expectation으로 1초 동안 요청이 발생하지 않는지 기다리도록 수정했습니다. 같은 리뷰어 재리뷰에서는 거절 시험도
+    요청 완료 전에 끝날 수 있다는 P2가 나와 거절 상태 반영·요청 제거를 기다리고 host 시작 콜백의 inverted
+    expectation을 확인하도록 수정했습니다. 후속 Actions run [#48596807119](https://github.com/zxcv859500/Aerodesk/actions/runs/48596807119)에서는
+    macOS app/test target build와 Core 21개가 통과했지만 새 contract test 4개는 ViewInspector 0.9.11이 현재 SwiftUI
+    `ButtonAction`을 호출하지 못하고, SwiftUI가 `accessibilityHidden(false)` modifier를 생략해 실패했습니다.
+    ViewInspector 0.10.5는 현재 SwiftUI 버튼 동작을 호출하지만, 최신 head `64ca2c6`의
+    macOS 15 SDK 빌드에서 라이브러리가 SDK에 없는 `GlassEffectTransition`을 참조해 실패했습니다
+    (workflow_dispatch run [#48601835577](https://github.com/zxcv859500/Aerodesk/actions/runs/48601835577)).
+    Swift 6의 `Button.tap()` 문제를 수정한 upstream 0.10.2 release commit
+    `a6fcac8485bc8f57b2d2b55bb6d97138e8659e4b`로 pin을 낮췄습니다. 이 revision에는 macOS 26 전용
+    `GlassEffectContainer.swift`가 없습니다. ViewInspector 0.9.11에서 발견된 버튼 호환 문제 회귀를
+    새 macOS CI에서 확인해야 합니다. Run [#48599026835](https://github.com/zxcv859500/Aerodesk/actions/runs/48599026835)은
+    `brew install ffmpeg`가 9분 넘게 끝나지 않아 취소했습니다. Homebrew 자동 갱신을 끄고 10분 제한을 둔
+    뒤에도 run [#48604016232](https://github.com/zxcv859500/Aerodesk/actions/runs/48604016232)은 FFmpeg 설치에
+    7분 이상 머물러 취소했습니다. macOS job에서 중복 Playwright/FFmpeg direct·TURN E2E를 제거하고,
+    해당 합성 경로는 계속 실행하는 Linux·Windows job에 맡겼습니다. macOS lane은 Swift 앱·계약 시험,
+    Go/web 단위 검사, arm64 앱·DMG 패키징과 Go 빌드를 유지합니다. 거절 시험은 응답 완료 상태와 host
+    콜백 부재까지 확인합니다. 새 macOS 계약 시험과 같은 리뷰어 재검토 결과는 대기 중입니다.
+    OS 접근성 트리 출력, 실제 키 입력 전달, 큰 글자 레이아웃은 이 검사로 확인하지 않습니다. headless CI 결과와 PR
+    리뷰를 기록하기 전까지 AD-033은 미완료로 유지합니다. 실기기 UI 확인은 계획하지 않습니다.
 
 - [ ] **AD-034 · macOS native paired-session client — 가상 구현 병합, UI/OS 동작 미검증**
   - 선행: AD-033.
