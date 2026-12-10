@@ -2,6 +2,18 @@
 set -euo pipefail
 
 project_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+app_version="${AERODESK_VERSION:-0.1.0}"
+if [[ "${GITHUB_REF_TYPE:-}" == "tag" ]]; then
+  if [[ ! "${GITHUB_REF_NAME:-}" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
+    echo "Release tag must use vMAJOR.MINOR.PATCH: ${GITHUB_REF_NAME:-unknown}" >&2
+    exit 1
+  fi
+  app_version="${BASH_REMATCH[1]}"
+fi
+if [[ ! "$app_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+  echo "AERODESK_VERSION must use MAJOR.MINOR.PATCH: $app_version" >&2
+  exit 1
+fi
 if [[ "$(uname -s)" != "Darwin" ]]; then
   echo "AeroDesk.app requires macOS 14+ and Xcode command line tools." >&2
   exit 1
@@ -53,6 +65,8 @@ swift build --sdk "$macos_sdk" --package-path "$project_root/macos" --configurat
 swift_bin_path="$(swift build --sdk "$macos_sdk" --package-path "$project_root/macos" --configuration release --arch arm64 --show-bin-path)"
 cp "$swift_bin_path/AeroDesk" "$app_path/Contents/MacOS/AeroDesk"
 cp "$project_root/macos/Resources/Info.plist" "$app_path/Contents/Info.plist"
+/usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $app_version" "$app_path/Contents/Info.plist"
+/usr/libexec/PlistBuddy -c "Set :CFBundleVersion $app_version" "$app_path/Contents/Info.plist"
 cp "$project_root/THIRD_PARTY_NOTICES.md" "$app_path/Contents/Resources/THIRD_PARTY_NOTICES.md"
 
 signing_identity="${CODESIGN_IDENTITY:--}"

@@ -8,6 +8,7 @@ TURN 서버 배포 구성을 포함합니다.
 남은 작업과 진행 상태는 **[TODO.md](TODO.md)**에서 관리합니다.
 
 Windows와 Apple Silicon Mac 패키지 설치·업데이트·제거 방법은 **[설치 안내](docs/installation.md)**를 참고하세요.
+검증된 버전 태그 빌드의 사용자용 설치 파일은 [GitHub Releases](https://github.com/zxcv859500/Aerodesk/releases)에 공개됩니다.
 
 > Mac 앱 소스와 빌드 스크립트를 제공합니다. Linux의 프로토콜/브라우저 테스트와
 > 실제 Mac의 캡처·하드웨어 인코딩·권한·입력 검증은 별개입니다. 실제 Mac에서의
@@ -100,8 +101,9 @@ macOS 앱의 **기기** 화면에서 호스트의 1회 페어링 코드를 만�
 개인키는 Keychain에 둡니다. 페어링은 기기 등록·관리 기능이며 기존 원격 세션 링크를 대체하지
 않습니다.
 
-Windows에서는 `aerodesk-client.exe`의 pairing 명령을 사용합니다. 호스트 등록은 환경에
-`AERODESK_HOST_KEY`를 설정한 뒤 실행합니다. 호스트 키는 명령행 인수로 전달하지 않습니다.
+Windows 앱에서 **PC 추가**를 눌러 등록할 수 있습니다. 호스트 승인·취소 같은 관리 작업과 CLI 사용법은
+아래 명령을 참고하세요. 호스트 등록은 환경에 `AERODESK_HOST_KEY`를 설정한 뒤 실행합니다. 호스트 키는
+명령행 인수로 전달하지 않습니다.
 
 ```powershell
 $env:AERODESK_HOST_KEY = '<서버 AERODESK_HOST_KEY>'
@@ -114,7 +116,7 @@ $env:AERODESK_HOST_KEY = '<서버 AERODESK_HOST_KEY>'
 .\build\aerodesk-client.exe forget --pair-id '<PAIR_ID>'
 ```
 
-`pair` 실행 뒤 코드를 프롬프트에 붙여 넣습니다. Windows private identity는 현재 사용자의
+CLI `pair` 실행 뒤 코드를 프롬프트에 붙여 넣습니다. Windows private identity는 현재 사용자의
 Credential Manager에 저장되고, PC 목록에는 pair ID·host public key·서버 주소·표시 이름만
 저장됩니다. `forget`은 이 PC의 로컬 목록만 지우며 호스트의 승인 상태를 취소하지 않습니다.
 
@@ -148,10 +150,8 @@ macOS 앱 빌드, 각 운영체제의 합성 WebRTC 경로를 수행하도록 �
 - 기본 배포 예제의 TURN은 UDP/TCP 3478입니다. 443만 허용하는 네트워크에는 별도 TURN/TLS 구성이 필요합니다.
 - TURN 자격 증명은 12시간 유효하며, 긴 세션은 재접속해 갱신해야 합니다.
 - 연결 중개 서버는 신뢰 경계에 포함됩니다. 계정·MFA·독립적인 장치 키 검증·감사 시스템은 없습니다.
-- 브라우저 viewer의 PC 목록은 현재 탭 메모리와 일회성 세션 링크를 사용합니다. Native pairing 목록은
-  기기 등록·승인만 관리하며 native remote session 시작과 아직 연결되지 않았습니다.
-- Windows pairing 관리 경로는 CLI입니다. Windows native GUI와 macOS/Windows 공통 PC 목록에서 바로
-  원격 세션을 시작하는 기능은 이후 native client feature로 남아 있습니다.
+- 브라우저 viewer의 PC 목록은 현재 탭 메모리와 일회성 세션 링크를 사용합니다. Native 앱 목록은
+  OS 사용자 계정에 저장되며, Windows 호스트의 pairing 승인·취소 및 저장 기기 제거는 CLI로 수행합니다.
 
 자세한 내용: [구조와 보안](docs/architecture.md) · [프로토콜](docs/protocol.md) ·
 [인터넷 배포](docs/deployment.md) · [검증 계획](docs/validation.md).

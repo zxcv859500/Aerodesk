@@ -1517,18 +1517,24 @@ AD-001의 Mac 전용 동작과 AD-013의 외부 실측은 실제 기기·외부 
     PR은 squash merge commit `48e0771c490e3fbfba211e86dec8f28b78a61b20`으로 병합됐고 `origin/main`에서
     같은 SHA를 확인했습니다. 서명·공증 및 SmartScreen/Gatekeeper 신뢰는 AD-008에 남습니다.
 
-- [ ] **AD-039 · 다운로드와 첫 설치 경로 단순화 — 대기**
+- [ ] **AD-039 · 다운로드·쉬운 설치·첫 실행 경로 단순화 — 진행 중**
   - 선행: AD-038의 macOS·Windows 설치 패키지.
   - 배경: 현재 설치 파일은 사용자가 GitHub Actions workflow를 직접 실행하고, 하루 뒤 만료되는 OS별
     artifact를 찾아 내려받아야 합니다. Windows 첫 PC 등록은 PowerShell에서 pairing 명령도 실행해야 합니다.
   - 범위: 사용자가 지원 OS에 맞는 최신 설치 파일을 한 곳에서 바로 찾고, 다운로드부터 설치 후 첫 PC 등록까지
-    따라갈 수 있도록 배포 진입점과 짧은 안내를 제공합니다. Windows 첫 pairing에는 터미널 명령이 필요 없도록
-    앱의 첫 실행 흐름을 개선합니다. 기존 pairing 데이터와 OS 자격 증명은 업데이트·제거 과정에서 보존합니다.
+    터미널이나 개발 도구 없이 따라 하도록 배포 진입점과 OS별 짧은 번호 단계 설치 안내를 제공합니다.
+    안내에는 내려받을 파일, 설치 단계, 첫 실행에서 할 일, 업데이트·제거 방법을 쉬운 표현으로 설명합니다.
+    Windows 첫 pairing에는 터미널 명령이 필요 없도록 앱의 첫 실행 흐름을 개선합니다. 기존 pairing 데이터와
+    OS 자격 증명은 업데이트·제거 과정에서 보존합니다.
   - 가상 완료 기준: 버전·OS·아키텍처별로 재사용 가능한 다운로드 경로와 설치 파일 무결성 정보를 제공하고,
-    새 Windows/macOS 가상 환경에서 해당 경로·설치·업데이트·제거·첫 실행 안내를 검증합니다. Windows pairing
+    새 Windows/macOS 가상 환경에서 OS별 쉬운 설치 안내를 따라 설치·업데이트·제거·첫 실행을 검증합니다. Windows pairing
     UI는 자동화 가능한 UI 및 가짜 directory 응답으로 성공·만료 코드·네트워크 오류를 검증하고, 저장된
     pairing identity를 확인합니다. 서명·공증과 SmartScreen/Gatekeeper 신뢰는 AD-008에 남기며, 미서명 파일을
     일반 배포 완료로 취급하지 않습니다.
+  - 구현 중 (2026-12-10): `vMAJOR.MINOR.PATCH` 태그의 검증 통과 빌드만 unsigned preview Release로
+    만들고, Windows/macOS installer와 SHA-256 목록을 첨부하는 경로를 추가하고 있습니다. Windows 앱에는
+    directory 주소·기기 이름·1회 코드를 입력하는 pairing 대화상자를 추가 중이며, 코드는 helper 표준 입력으로
+    전달해 프로세스 인수와 저장 데이터에 남기지 않습니다. Releases 실제 공개와 태그 생성은 아직 하지 않았습니다.
 
 WindowServer 그리기 명령 전송, 별도 로그인 세션, FileVault 부팅 전 접속은
 **현재 설계 범위 밖**입니다. 커널 드라이버를 추가한다고 이 기능들이 자동으로

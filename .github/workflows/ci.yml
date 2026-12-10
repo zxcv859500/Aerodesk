@@ -3,6 +3,7 @@ name: Build and test
 on:
   push:
     branches: [main]
+    tags: ['v*']
   pull_request:
   workflow_dispatch:
 
@@ -156,7 +157,7 @@ jobs:
         env:
           E2E_TURN: '1'
       - uses: actions/upload-artifact@v4
-        if: github.event_name == 'workflow_dispatch'
+        if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v'))
         with:
           name: AeroDesk-macos-arm64-installer
           path: dist/AeroDesk-macos-arm64.dmg
@@ -225,7 +226,12 @@ jobs:
           New-Item -ItemType Directory -Path dist -Force | Out-Null
           $compiler = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
           if (-not (Test-Path $compiler)) { throw "Inno Setup compiler not found at $compiler" }
-          & $compiler windows/AeroDesk.WindowsClient.Setup.iss
+          $version = '0.1.0'
+          if ($env:GITHUB_REF_TYPE -eq 'tag') {
+            if ($env:GITHUB_REF_NAME -notmatch '^v(?<Version>\d+\.\d+\.\d+)$') { throw "Release tag must use vMAJOR.MINOR.PATCH: $env:GITHUB_REF_NAME" }
+            $version = $Matches.Version
+          }
+          & $compiler "/DAppVersion=$version" windows/AeroDesk.WindowsClient.Setup.iss
           if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed with exit code $LASTEXITCODE." }
       - name: Verify Windows installer lifecycle
         shell: pwsh
@@ -233,7 +239,7 @@ jobs:
       - name: Check Windows UI accessibility, keyboard flow, and clipboard actions
         run: dotnet run --project windows/AeroDesk.WindowsClient.UiChecks/AeroDesk.WindowsClient.UiChecks.csproj --configuration Release --no-build
       - uses: actions/upload-artifact@v4
-        if: github.event_name == 'workflow_dispatch'
+        if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v'))
         with:
           name: AeroDesk-windows-x64-installer
           path: dist/AeroDesk-Setup-windows-x64.exe
@@ -244,3 +250,82 @@ jobs:
         run: npm run test:e2e
         env:
           E2E_TURN: '1'
+
+  validate-release-assets:
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v'))
+    needs: [engine-and-viewer, windows-and-viewer, macos-build]
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: AeroDesk-windows-x64-installer
+          path: release
+      - uses: actions/download-artifact@v4
+        with:
+          name: AeroDesk-macos-arm64-installer
+          path: release
+      - name: Validate release tag
+        if: github.event_name == 'push'
+        shell: bash
+        run: |
+          if [[ ! "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Release tag must use vMAJOR.MINOR.PATCH: $GITHUB_REF_NAME" >&2
+            exit 1
+          fi
+      - name: Generate and verify checksums
+        shell: bash
+        run: |
+          cd release
+          sha256sum AeroDesk-Setup-windows-x64.exe AeroDesk-macos-arm64.dmg > SHA256SUMS
+          sha256sum --check SHA256SUMS
+  publish-release:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: [engine-and-viewer, windows-and-viewer, macos-build, validate-release-assets]
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: AeroDesk-windows-x64-installer
+          path: release
+      - uses: actions/download-artifact@v4
+        with:
+          name: AeroDesk-macos-arm64-installer
+          path: release
+      - name: Generate and verify checksums
+        shell: bash
+        run: |
+          cd release
+          sha256sum AeroDesk-Setup-windows-x64.exe AeroDesk-macos-arm64.dmg > SHA256SUMS
+          sha256sum --check SHA256SUMS
+      - name: Publish unsigned preview release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          release_title="AeroDesk $GITHUB_REF_NAME (unsigned preview)"
+          release_notes="AeroDesk preview installers. These packages are unsigned and are not suitable for general distribution. Windows SmartScreen or macOS Gatekeeper may warn or block execution. Setup steps: https://github.com/zxcv859500/Aerodesk/blob/main/docs/installation.md"
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            if [[ "$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft)" != "true" ]]; then
+              echo "A published release already exists for $GITHUB_REF_NAME; refusing to replace it." >&2
+              exit 1
+            fi
+          else
+            gh release create "$GITHUB_REF_NAME" --verify-tag --draft --prerelease \
+              --title "$release_title" --notes "$release_notes"
+          fi
+          gh release edit "$GITHUB_REF_NAME" --draft --prerelease \
+            --title "$release_title" --notes "$release_notes"
+          gh release upload "$GITHUB_REF_NAME" \
+            release/AeroDesk-Setup-windows-x64.exe \
+            release/AeroDesk-macos-arm64.dmg \
+            release/SHA256SUMS \
+            --clobber
+          gh release edit "$GITHUB_REF_NAME" --draft=false --prerelease \
+            --title "$release_title" --notes "$release_notes"

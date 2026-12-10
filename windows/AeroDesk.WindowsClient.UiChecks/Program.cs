@@ -194,6 +194,7 @@ internal static class Program
         var root = AutomationElement.FromHandle(new WindowInteropHelper(window).Handle);
         var picker = Find(root, "paired-host-picker");
         var refresh = Find(root, "refresh-devices-button");
+        var pairButton = Find(root, "pair-device-button");
         var status = Find(root, "session-status");
         var action = Find(root, "session-action-button");
         var sendText = Find(root, "send-clipboard-button");
@@ -207,6 +208,8 @@ internal static class Program
         Assert(picker.Current.ControlType == ControlType.ComboBox, "paired host picker exposes a ComboBox role");
         Assert(picker.Current.Name == "연결할 PC", "paired host picker has a localized accessible name");
         Assert(refresh.Current.Name == "기기 새로 고침", "refresh button has an accessible name");
+        Assert(pairButton.Current.ControlType == ControlType.Button && pairButton.Current.Name == "새 PC 등록",
+            "first-run pairing has an accessible button");
         Assert(status.Current.ControlType == ControlType.Text && status.Current.Name.Contains("Virtual Windows Host"), "session state is exposed as live text");
         var liveSettingProperty = AutomationElementIdentifiers.LiveSettingProperty;
         var statusPeer = UIElementAutomationPeer.FromElement(window.SessionStatus);
@@ -249,6 +252,54 @@ internal static class Program
         Assert(action.Current.ControlType == ControlType.Button && action.Current.Name == "선택한 PC에 연결 요청", "session request has a named button role");
         Assert(sendText.Current.Name == "호스트로 보내기" && requestClipboard.Current.Name == "호스트 텍스트 요청", "clipboard actions have accessible names");
         Assert(copyClipboard.Current.Name == "클립보드에 복사" && viewer.Current.Name == "원격 화면", "remote view and copy action have accessible names");
+
+        Exception? pairingDialogFailure = null;
+        var pairingDialog = new PairingDialog(window.PairDeviceAsync) { Owner = window };
+        pairingDialog.Loaded += async (_, _) =>
+        {
+            try
+            {
+                var dialogRoot = AutomationElement.FromHandle(new WindowInteropHelper(pairingDialog).Handle);
+                Assert(Find(dialogRoot, "pair-directory-url").Current.Name == "디렉터리 주소",
+                    "pairing dialog exposes the directory address");
+                Assert(Find(dialogRoot, "pair-display-name").Current.Name == "PC 이름",
+                    "pairing dialog exposes the display name");
+                Assert(Find(dialogRoot, "pair-one-time-code").Current.Name == "1회 페어링 코드",
+                    "pairing dialog exposes the one-time code as a password field");
+                pairingDialog.DirectoryUrlInput.Text = "https://directory.example.test/api/directory";
+                pairingDialog.DisplayNameInput.Text = "Office PC";
+                pairingDialog.PairingCodeInput.Password = new string('e', 32);
+                client.PairingFailure = "directory API returned HTTP 404";
+                await pairingDialog.SubmitAsync();
+                Assert(pairingDialog.IsVisible && pairingDialog.PairingCodeInput.Password.Length == 0 &&
+                    pairingDialog.PairStatus.Text.Contains("만료되었거나 디렉터리 주소"),
+                    "not found/expired pairing code is reported and cleared for safe retry");
+
+                pairingDialog.PairingCodeInput.Password = new string('n', 32);
+                client.PairingFailure = "dial tcp: network is unreachable";
+                await pairingDialog.SubmitAsync();
+                Assert(pairingDialog.IsVisible && pairingDialog.PairingCodeInput.Password.Length == 0 &&
+                    pairingDialog.PairStatus.Text.Contains("네트워크를 확인"),
+                    "directory failure is reported and the dialog remains retryable");
+
+                pairingDialog.PairingCodeInput.Password = new string('v', 32);
+                client.PairingFailure = null;
+                await pairingDialog.SubmitAsync();
+            }
+            catch (Exception error)
+            {
+                pairingDialogFailure = error;
+                pairingDialog.Close();
+            }
+        };
+        var pairingResult = pairingDialog.ShowDialog();
+        if (pairingDialogFailure is not null)
+            throw pairingDialogFailure;
+        Assert(pairingResult == true && client.PairingSucceeded && window.Devices.Count == 2,
+            "successful first-run pairing closes the dialog and refreshes the saved PC list");
+        Assert(client.LastPairingCode == new string('v', 32) && client.LastPairArguments is not null &&
+            !client.LastPairArguments.Contains(new string('v', 32)),
+            "one-time pairing code is sent through standard input rather than process arguments");
 
         window.FontSize = 22;
         window.HostPicker.FontSize = 22;
@@ -294,6 +345,9 @@ internal static class Program
         SendKeyboardKey(windowHandle, TabVirtualKey);
         await WaitUntilAsync(() => FocusedAutomationId() == "refresh-devices-button",
             "Tab moves from PC selection to refresh", diagnostic: DescribeFocusedElement);
+        SendKeyboardKey(windowHandle, TabVirtualKey);
+        await WaitUntilAsync(() => FocusedAutomationId() == "pair-device-button",
+            "Tab moves to first-run PC registration", diagnostic: DescribeFocusedElement);
         SendKeyboardKey(windowHandle, TabVirtualKey);
         await WaitUntilAsync(() => FocusedAutomationId() == "session-action-button",
             "Tab moves to the session action without a pointer", diagnostic: DescribeFocusedElement);
@@ -461,29 +515,39 @@ internal static class Program
         public int CancelFailuresRemaining { get; set; }
         public int CancelRequests { get; private set; }
 
-        public Task<string> RunAsync(IReadOnlyList<string> arguments, CancellationToken cancellationToken = default)
+        public bool PairingSucceeded { get; private set; }
+        public string? PairingFailure { get; set; }
+        public string? LastPairingCode { get; private set; }
+        public string[]? LastPairArguments { get; private set; }
+
+        public Task<string> RunAsync(
+            IReadOnlyList<string> arguments,
+            CancellationToken cancellationToken = default,
+            string? standardInput = null)
         {
+            if (arguments.Count > 0 && arguments[0] == "pair")
+            {
+                LastPairArguments = arguments.ToArray();
+                LastPairingCode = standardInput?.Trim();
+                if (PairingFailure is not null)
+                    throw new InvalidOperationException(PairingFailure);
+                if (LastPairingCode is null)
+                    throw new InvalidOperationException("Pairing code was not sent through standard input.");
+                PairingSucceeded = true;
+                return Task.FromResult("Saved Office PC.");
+            }
             if (arguments.SequenceEqual(["devices", "--json"]))
             {
-                var devices = new
+                var devices = new List<PairedDevice>
                 {
-                    devices = new[]
-                    {
-                        new
-                        {
-                            pairId = PairId,
-                            hostId = HostId,
-                            directoryUrl = "https://directory.example.test",
-                            displayName = "Virtual Windows Host",
-                            addedAt = DateTimeOffset.UtcNow,
-                            state = "approved",
-                            presence = "online",
-                            identityChanged = false,
-                            statusAvailable = true,
-                        },
-                    },
+                    new(PairId, HostId, "https://directory.example.test/api/directory", "Virtual Windows Host",
+                        DateTimeOffset.UtcNow, "approved", "online", false, true),
                 };
-                return Task.FromResult(JsonSerializer.Serialize(devices));
+                if (PairingSucceeded)
+                    devices.Add(new(new string('d', 32), new string('e', 64),
+                        "https://directory.example.test/api/directory", "Office PC",
+                        DateTimeOffset.UtcNow, "pending", "offline", false, true));
+                return Task.FromResult(JsonSerializer.Serialize(new { devices }));
             }
             if (arguments.Count > 1 && arguments[0] == "session")
             {

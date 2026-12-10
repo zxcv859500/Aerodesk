@@ -1,0 +1,56 @@
+<Window x:Class="AeroDesk.WindowsClient.PairingDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="새 PC 등록" Width="520" Height="500" MinWidth="460" MinHeight="450"
+        ResizeMode="NoResize" WindowStartupLocation="CenterOwner"
+        Background="#F5F7FA" AutomationProperties.Name="새 PC 등록" Closing="Window_Closing">
+  <Grid Margin="24">
+    <Grid.RowDefinitions>
+      <RowDefinition Height="Auto" />
+      <RowDefinition Height="Auto" />
+      <RowDefinition Height="Auto" />
+      <RowDefinition Height="Auto" />
+      <RowDefinition Height="*" />
+      <RowDefinition Height="Auto" />
+    </Grid.RowDefinitions>
+
+    <StackPanel Grid.Row="0" Margin="0,0,0,18">
+      <TextBlock Text="새 PC 등록" FontSize="24" FontWeight="SemiBold" Foreground="#172B4D" />
+      <TextBlock Text="호스트에서 만든 1회 코드를 입력하세요. 호스트가 승인하면 PC 목록에 추가됩니다."
+                 Margin="0,6,0,0" FontSize="14" Foreground="#52627A" TextWrapping="Wrap" />
+    </StackPanel>
+
+    <StackPanel Grid.Row="1" Margin="0,0,0,12">
+      <TextBlock Text="디렉터리 주소" Margin="0,0,0,5" FontWeight="SemiBold" />
+      <TextBox x:Name="DirectoryUrlInput" Text="https://" AutomationProperties.Name="디렉터리 주소"
+               AutomationProperties.AutomationId="pair-directory-url" KeyboardNavigation.TabIndex="0" />
+      <TextBlock Text="예: https://remote.example.com/api/directory" Margin="0,4,0,0"
+                 Foreground="#667085" FontSize="12" TextWrapping="Wrap" />
+    </StackPanel>
+
+    <StackPanel Grid.Row="2" Margin="0,0,0,12">
+      <TextBlock Text="PC 이름" Margin="0,0,0,5" FontWeight="SemiBold" />
+      <TextBox x:Name="DisplayNameInput" Text="내 PC" AutomationProperties.Name="PC 이름"
+               AutomationProperties.AutomationId="pair-display-name" KeyboardNavigation.TabIndex="1" />
+    </StackPanel>
+
+    <StackPanel Grid.Row="3" Margin="0,0,0,12">
+      <TextBlock Text="1회 페어링 코드" Margin="0,0,0,5" FontWeight="SemiBold" />
+      <PasswordBox x:Name="PairingCodeInput" MaxLength="32" AutomationProperties.Name="1회 페어링 코드"
+                   AutomationProperties.AutomationId="pair-one-time-code" KeyboardNavigation.TabIndex="2" />
+    </StackPanel>
+
+    <TextBlock x:Name="PairStatus" Grid.Row="4" VerticalAlignment="Top" Margin="0,0,0,14"
+               Foreground="#344054" TextWrapping="Wrap" AutomationProperties.AutomationId="pair-status"
+               AutomationProperties.LiveSetting="Polite" />
+
+    <StackPanel Grid.Row="5" Orientation="Horizontal" HorizontalAlignment="Right"
+                KeyboardNavigation.TabNavigation="Local">
+      <Button x:Name="CancelButton" Content="취소" IsCancel="True" Click="CancelButton_Click"
+              AutomationProperties.AutomationId="pair-cancel-button" KeyboardNavigation.TabIndex="3" />
+      <Button x:Name="SubmitButton" Content="PC 등록" IsDefault="True" Click="SubmitButton_Click"
+              Background="{StaticResource AccentBrush}" Foreground="White"
+              AutomationProperties.AutomationId="pair-submit-button" KeyboardNavigation.TabIndex="4" />
+    </StackPanel>
+  </Grid>
+</Window>

@@ -78,17 +78,24 @@ public partial class MainWindow : Window
             return;
         }
 
-        if (!RefreshButton.IsKeyboardFocusWithin)
+        if (!RefreshButton.IsKeyboardFocusWithin && !PairButton.IsKeyboardFocusWithin)
             return;
 
-        UIElement next = backwards
-            ? HostPicker
-            : InputToggle.IsEnabled && InputToggle.IsTabStop
-                ? InputToggle
-                : SessionActionButton.IsEnabled && SessionActionButton.IsTabStop
-                    ? SessionActionButton
-                    : Viewer;
-        e.Handled = next.Focus();
+        if (RefreshButton.IsKeyboardFocusWithin || PairButton.IsKeyboardFocusWithin)
+        {
+            UIElement next;
+            if (backwards)
+                next = PairButton.IsKeyboardFocusWithin ? RefreshButton : HostPicker;
+            else if (RefreshButton.IsKeyboardFocusWithin)
+                next = PairButton;
+            else
+                next = InputToggle.IsEnabled && InputToggle.IsTabStop
+                    ? InputToggle
+                    : SessionActionButton.IsEnabled && SessionActionButton.IsTabStop
+                        ? SessionActionButton
+                        : Viewer;
+            e.Handled = next.Focus();
+        }
     }
 
     private async Task InitializeViewerAsync()
@@ -122,6 +129,53 @@ public partial class MainWindow : Window
 
     private async void RefreshButton_Click(object sender, RoutedEventArgs e) => await RefreshDevicesAsync();
 
+    private void PairButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_busy || _sessionId is not null)
+            return;
+        var dialog = new PairingDialog(PairDeviceAsync) { Owner = this };
+        dialog.ShowDialog();
+    }
+
+    internal async Task<string?> PairDeviceAsync(PairingRequest request, CancellationToken cancellationToken)
+    {
+        if (_busy || _sessionId is not null)
+            return "세션 작업이 진행 중입니다. 완료한 뒤 PC를 등록하세요.";
+        if (!Uri.TryCreate(request.DirectoryUrl, UriKind.Absolute, out var directoryUri) ||
+            directoryUri.Scheme != Uri.UriSchemeHttps || string.IsNullOrEmpty(directoryUri.Host) ||
+            directoryUri.UserInfo.Length > 0 || directoryUri.Query.Length > 0 || directoryUri.Fragment.Length > 0)
+            return "HTTPS 디렉터리 주소를 확인하세요.";
+        if (request.DisplayName.Length == 0 || Encoding.UTF8.GetByteCount(request.DisplayName) > 128)
+            return "PC 이름은 1~128 UTF-8 바이트여야 합니다.";
+        if (request.Code.Length == 0)
+            return "호스트의 1회 페어링 코드를 입력하세요.";
+
+        SetBusy(true);
+        try
+        {
+            await _clientProcess.RunAsync(
+                ["pair", "--directory", directoryUri.ToString().TrimEnd('/'), "--name", request.DisplayName],
+                cancellationToken,
+                standardInput: request.Code);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception error)
+        {
+            return SafeMessage(error);
+        }
+        finally
+        {
+            SetBusy(false);
+        }
+
+        await RefreshDevicesAsync();
+        SessionStatus.Text = $"{request.DisplayName}를 등록했습니다. 호스트가 승인하면 연결할 수 있습니다.";
+        return null;
+    }
+
     internal async Task RefreshDevicesAsync()
     {
         if (_busy || _sessionId is not null)
@@ -142,7 +196,7 @@ public partial class MainWindow : Window
             if (!_viewerInitializationFailed)
             {
                 if (Devices.Count == 0)
-                    SessionStatus.Text = "저장된 PC가 없습니다. AeroDesk CLI에서 PC를 먼저 페어링하세요.";
+                    SessionStatus.Text = "저장된 PC가 없습니다. PC 추가를 눌러 등록하세요.";
                 else if (HostPicker.SelectedItem is PairedDevice selected)
                     ShowDeviceStatus(selected);
             }
@@ -572,6 +626,7 @@ public partial class MainWindow : Window
     {
         _busy = value;
         RefreshButton.IsEnabled = !value && _sessionId is null;
+        PairButton.IsEnabled = !value && _sessionId is null;
         HostPicker.IsEnabled = !value && _sessionId is null;
         UpdateSessionAction();
     }
