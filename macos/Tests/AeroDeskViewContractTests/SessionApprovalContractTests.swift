@@ -37,11 +37,12 @@ final class SessionApprovalContractTests: XCTestCase {
         XCTAssertFalse(try deny.accessibilityHidden())
     }
 
-    func testBusyHostExplainsWhyApprovalCannotRunAndKeepsControlAccessible() throws {
+    func testBusyHostExplainsWhyApprovalCannotRunAndKeepsControlAccessible() async throws {
         let challenge = fixtureChallenge()
-        var decisionRequested = false
+        let decisionRequested = expectation(description: "busy approval never reaches the directory")
+        decisionRequested.isInverted = true
         let model = PairingManager(initialSessionApprovals: [challenge]) { _, _ in
-            decisionRequested = true
+            decisionRequested.fulfill()
             return DirectorySessionDecision(
                 sessionID: challenge.sessionID,
                 state: "approved",
@@ -71,8 +72,8 @@ final class SessionApprovalContractTests: XCTestCase {
         XCTAssertFalse(try approve.accessibilityHidden())
 
         try approve.tap()
+        await fulfillment(of: [decisionRequested], timeout: 1)
 
-        XCTAssertFalse(decisionRequested)
         XCTAssertEqual(model.pendingSessionApprovals.count, 1)
     }
 

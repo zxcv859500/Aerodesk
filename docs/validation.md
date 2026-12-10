@@ -695,6 +695,23 @@ Run `48104315511` on head `0684d55a1f086019aec66c1ced0da9c26b4b98d6` left the `m
 published capacity constraint. The workflow now uses the documented `macos-15-intel` runner for Core tests while
 keeping the app's Apple Silicon arm64 cross-build; that head's Linux and Windows jobs were still running when replaced.
 
+### AD-033 headless SwiftUI approval contracts (2026-12-10)
+
+PR [#95](https://github.com/zxcv859500/Aerodesk/pull/95) adds a separate `AeroDeskViewContractTests` target with
+ViewInspector pinned to commit `7b1732802ffe30e6a67754bda6c7819e5cb0eb70`. The target inspects the SwiftUI approval
+actions without creating an `NSWindow` and checks accessible names, hints, identifiers, denial role, busy-host guidance,
+and approval/denial callback routing. Hosted macOS CI runs it with
+`swift test --package-path macos --filter AeroDeskViewContractTests`.
+
+The first run [#48595064927](https://github.com/zxcv859500/Aerodesk/actions/runs/48595064927) failed before tests because
+SwiftPM requires `products` to precede `dependencies` in the package manifest. Independent review of head
+`d47aea1b984ef478581bc04e329404b8df83157c` also found a race in the busy-state test: its synchronous assertion could run
+before the button's `Task` reached the decision handler. The manifest declarations were reordered, and the test now waits
+on an inverted expectation for one second. Same-reviewer re-review and corrected-head CI are pending. These contract tests
+do not exercise macOS's accessibility tree, actual keyboard event delivery, large-text layout, or VoiceOver. The existing
+AppKit UI tests remain unexecuted on the headless runner. AD-033 stays incomplete until the corrected CI and PR review are
+recorded.
+
 ## GitHub Actions 운영체제 검증
 
 `.github/workflows/ci.yml`은 다음 runner에서 같은 합성 경로와 운영체제별 빌드를
