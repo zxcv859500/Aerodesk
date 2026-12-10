@@ -11,7 +11,7 @@ let package = Package(
     dependencies: [
         .package(
             url: "https://github.com/nalexn/ViewInspector.git",
-            revision: "2dacb6e514be19379c605a5a11564d0f3fea89d9"
+            revision: "a6fcac8485bc8f57b2d2b55bb6d97138e8659e4b"
         )
     ],
     targets: [
