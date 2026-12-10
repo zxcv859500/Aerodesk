@@ -21,6 +21,7 @@
     <Content Include="../../web/windows-viewer-protocol.js" Link="web/windows-viewer-protocol.js" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="../../web/input.js" Link="web/input.js" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="../../web/recovery.js" Link="web/recovery.js" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="../../THIRD_PARTY_NOTICES.md" Link="THIRD_PARTY_NOTICES.md" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="../../build/aerodesk-client.exe" Link="aerodesk-client.exe" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Condition="Exists('../../build/aerodesk-client.exe')" />
   </ItemGroup>
 </Project>

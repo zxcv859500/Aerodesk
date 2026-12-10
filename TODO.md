@@ -553,11 +553,10 @@ AD-001의 Mac 전용 동작과 AD-013의 외부 실측은 실제 기기·외부 
     운영 relay, 실제 외부망 전환/패킷 손실, 실기기 입력, 장시간 자원 누적, 12시간 TURN 만료와
     Mac 잠자기는 미검증이므로 AD-006은 계속 진행 중입니다.
 
-- [ ] **AD-008 · 일반 배포용 서명·공증 — 외부 환경 필요**
-  - 필요한 환경: Apple Developer 계정과 Developer ID 서명·공증용 자격 증명.
-  - 완료 기준: 정식 서명·Apple 공증·배포 패키지를 만들고 새 Mac에서 설치/실행을
-    확인합니다. 자격 증명은 저장소에 넣지 않습니다.
-  - 현재 상태: CI에서 ad hoc 서명한 개발용 앱 ZIP 제공 완료. 정식 공증은 미실행.
+- [ ] **AD-008 · 일반 배포용 코드 서명·공증과 신뢰 — 외부 환경 필요**
+  - 필요한 환경: Apple Developer 계정과 Developer ID 서명·공증용 자격 증명, Windows 설치 파일용 Authenticode 서명 인증서.
+  - 완료 기준: macOS 앱/DMG를 서명·공증하고 Windows 설치 프로그램을 서명한 뒤 깨끗한 Mac·Windows 계정에서 설치와 첫 실행을 확인합니다. 자격 증명은 저장소에 넣지 않습니다.
+  - 현재 상태: CI에서 ad hoc 서명한 Mac 개발용 DMG와 서명되지 않은 Windows 설치 프로그램을 생성·가상 설치 시험합니다. 정식 서명·공증은 미실행입니다.
 
 - [x] **AD-021 · 컨테이너 빌드 인증서 검증 — 완료**
   - 발견: 가상환경에서 docker build -f deploy/Dockerfile . 실행 시 Go builder가
@@ -1489,16 +1488,22 @@ AD-001의 Mac 전용 동작과 AD-013의 외부 실측은 실제 기기·외부 
     세부 명령·결과는 `docs/validation.md`에 남깁니다.
   - PR #92 병합 기록: 최신 head `468ad96a29b9eddd5b2fccc6fa73440524a10ef8`의 [8차 독립 재리뷰](https://github.com/zxcv859500/Aerodesk/pull/92#issuecomment-7586944384)는 실행 가능한 발견 사항이 없다고 확인했습니다. PR run [#511 attempt 2](https://github.com/zxcv859500/Aerodesk/actions/runs/48551361537)의 Linux·Windows·macOS job이 모두 통과했고, squash merge commit `50ac36de666eba3ddac4e15c861a86e0f02780e1`로 병합된 뒤 `origin/main`에서 같은 SHA를 확인했습니다. 이 근거는 가상 검증 범위만 충족하므로 AD-037은 미완료로 유지합니다.
 
-- [ ] **AD-038 · macOS·Windows 설치 절차 단순화**
+- [ ] **AD-038 · macOS·Windows 설치 절차 단순화 — 가상 패키징 검증 중**
   - 선행: AD-034와 AD-035의 native client 패키징.
   - 범위: 개발 도구 설치와 터미널 빌드 없이 macOS·Windows 사용자가 앱을 설치하고 실행·제거할 수
     있는 배포 패키지와 함께, 다운로드부터 첫 실행까지 쉽게 따라갈 수 있는 짧은 단계별 설치 안내를
     제공합니다. 재설치/업데이트가 pairing·자격 증명 같은 사용자 데이터를
     의도치 않게 지우지 않도록 동작을 정하고, Windows WebView2와 macOS 권한 요청을 설치·첫 실행
     흐름에 안내합니다.
-  - 가상 완료 기준: CI에서 두 OS 패키지를 만들고, 깨끗한 가상 runner에서 설치·실행 파일/필수 자산
-    존재·제거 흐름을 자동 확인합니다. 설치 파일 서명·공증과 SmartScreen/Gatekeeper 신뢰는 AD-008의
-    외부 인증서 조건으로 남기며, 서명되지 않은 빌드를 일반 배포용 완료로 취급하지 않습니다.
+  - 가상 완료 기준: CI에서 두 OS 패키지를 만들고, 깨끗한 가상 runner에서 설치·필수 파일 확인·제거,
+    pairing 데이터와 OS 보안 저장소 보존을 자동 확인합니다. Windows에서는 설치된 앱 창 시작도
+    확인합니다. macOS hosted runner는 headless Intel 환경이어서 arm64 앱 UI 실행은 제외하고 DMG mount,
+    앱 복사·교체·제거와 번들 검사를 확인합니다. 설치 파일 서명·공증과 SmartScreen/Gatekeeper 신뢰는
+    AD-008의 외부 인증서 조건으로 남기며, 서명되지 않은 빌드를 일반 배포용 완료로 취급하지 않습니다.
+  - 패키지 설계: macOS는 앱 번들을 DMG에서 Applications로 복사하고 Windows는 사용자 범위 설치 프로그램을 사용합니다. 두 제거 흐름은 OS 보안 저장소와 페어링 목록을 보존합니다. [간편 설치 안내](docs/installation.md)를 추가했습니다.
+  - 초기 로컬 검증: Go 전체 race test·vet, Windows amd64 교차 빌드, viewer 21개, shell script 구문,
+    workflow YAML parse와 `git diff --check`가 통과했습니다. DMG 생성/설치 smoke와 Windows 설치 프로그램
+    compile/install/update/uninstall smoke는 해당 OS GitHub runner에서 확인해야 합니다.
 
 WindowServer 그리기 명령 전송, 별도 로그인 세션, FileVault 부팅 전 접속은
 **현재 설계 범위 밖**입니다. 커널 드라이버를 추가한다고 이 기능들이 자동으로

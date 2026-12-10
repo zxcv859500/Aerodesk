@@ -1261,3 +1261,23 @@ macOS host는 opt-in 시 ScreenCaptureKit `.audio` output을 48 kHz stereo PCM�
 이번 Cloud Linux 환경에서는 macOS SDK/ScreenCaptureKit/AVFoundation 빌드와 실행, 권한 승인, 실제 시스템
 출력 캡처·재생 지연을 확인하지 않았습니다. Windows WebView는 JavaScript fake DOM/data-channel 시험만
 실행했으며 실제 WebView2 audio output도 확인하지 않았습니다. 따라서 AD-037은 TODO에서 미완료로 둡니다.
+
+## AD-038 macOS·Windows 설치 패키지 가상 검증
+
+2026-12-10 Cloud Linux에서 Go 전체 race test와 `go vet`, Windows amd64 교차 빌드, viewer 단위 시험
+21개, macOS 패키징 셸 스크립트 구문, CI workflow YAML parse, `git diff --check`를 통과했습니다.
+이 환경에는 macOS, Windows, PowerShell, .NET SDK가 없어 OS별 패키지를 직접 만들거나 설치하지 않았습니다.
+
+macOS CI는 Apple Silicon 앱을 DMG로 묶고, 디스크 이미지를 read-only로 mount해 bundle identifier,
+ad-hoc code signature, arm64 executable/helper와 notices를 검사합니다. 임시 사용자 디렉터리에 앱을
+복사·교체·제거하고 pairing 파일 및 격리된 Keychain에 넣은 identity 값을 보존하는지 검사합니다.
+호스팅 macOS runner가 headless Intel이므로 arm64 SwiftUI 앱의 GUI 실행은 검사하지 않습니다.
+
+Windows CI는 self-contained win-x64 publish 산출물로 Inno Setup 설치 파일을 만들고, 임시 사용자 계정의
+AppData와 Windows Credential Manager identity 값을 준비합니다. 무인 설치 후 앱·helper·모든 WebView 자산과
+notices를 확인하고 앱 창이 뜨는지 검사합니다. 같은 설치 파일을 재실행해 update를 흉내 낸 뒤 pairing 파일과
+identity가 유지되는지 확인하고, 제거 후 실행 파일만 없어지는지 검사합니다.
+
+이 두 OS별 lifecycle 검증은 해당 AD-038 PR의 GitHub Actions에서 확인해야 합니다. manual workflow run은
+1일짜리 OS 설치 파일 artifact를 제공합니다. 현재 패키지는 서명되지 않은 미리보기용이므로
+SmartScreen/Gatekeeper 통과나 일반 배포 신뢰는 검사하지 않으며 AD-008에 남깁니다.

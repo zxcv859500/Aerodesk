@@ -142,6 +142,10 @@ jobs:
           PY
       - name: Build Apple Silicon app
         run: ./scripts/build-macos.sh
+      - name: Package macOS installer
+        run: ./scripts/package-macos-dmg.sh
+      - name: Verify macOS installer lifecycle
+        run: ./scripts/test-macos-dmg.sh dist/AeroDesk-macos-arm64.dmg
       - run: go build -o build/aerodesk-engine ./cmd/aerodesk-engine
       - run: go build -o build/aerodesk-client ./cmd/aerodesk-client
       - run: go build -o build/turn-fixture ./scripts/turn-fixture
@@ -151,14 +155,11 @@ jobs:
         run: npm run test:e2e
         env:
           E2E_TURN: '1'
-      - name: Archive local-development app
-        if: github.event_name == 'workflow_dispatch'
-        run: ditto -c -k --sequesterRsrc --keepParent dist/AeroDesk.app dist/AeroDesk-macos-arm64.zip
       - uses: actions/upload-artifact@v4
         if: github.event_name == 'workflow_dispatch'
         with:
-          name: AeroDesk-macos-arm64-development
-          path: dist/AeroDesk-macos-arm64.zip
+          name: AeroDesk-macos-arm64-installer
+          path: dist/AeroDesk-macos-arm64.dmg
           retention-days: 1
       - name: Capture native host UI when a desktop is available
         if: github.event_name == 'workflow_dispatch'
@@ -206,8 +207,14 @@ jobs:
       - run: go build -o build/aerodesk-engine.exe ./cmd/aerodesk-engine
       - run: go build -o build/aerodesk-client.exe ./cmd/aerodesk-client
       - run: go build -o build/turn-fixture.exe ./scripts/turn-fixture
+      - run: go build -o build/identity-probe.exe ./scripts/identity-probe
       - name: Build Windows client and UI checks
         run: dotnet build windows/AeroDesk.WindowsClient.UiChecks/AeroDesk.WindowsClient.UiChecks.csproj --configuration Release
+      - name: Download WebView2 Evergreen Bootstrapper
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path build -Force | Out-Null
+          Invoke-WebRequest 'https://go.microsoft.com/fwlink/p/?LinkId=2124703' -OutFile 'build/MicrosoftEdgeWebView2Setup.exe'
       - name: Ensure WebView2 Runtime is installed
         shell: pwsh
         run: |
@@ -228,8 +235,7 @@ jobs:
             }
           }
           if (-not $runtimeExecutable) {
-            $installer = Join-Path $env:RUNNER_TEMP 'MicrosoftEdgeWebView2Setup.exe'
-            Invoke-WebRequest 'https://go.microsoft.com/fwlink/p/?LinkId=2124703' -OutFile $installer
+            $installer = Join-Path $env:GITHUB_WORKSPACE 'build\MicrosoftEdgeWebView2Setup.exe'
             $result = Start-Process $installer -ArgumentList '/silent', '/install' -Wait -PassThru
             if ($result.ExitCode -notin @(0, 3010)) {
               throw "WebView2 Runtime installer failed with exit code $($result.ExitCode)."
@@ -245,7 +251,26 @@ jobs:
       - name: Check Windows UI accessibility, keyboard flow, and clipboard actions
         run: dotnet run --project windows/AeroDesk.WindowsClient.UiChecks/AeroDesk.WindowsClient.UiChecks.csproj --configuration Release --no-build
       - name: Publish Windows client package
-        run: dotnet publish windows/AeroDesk.WindowsClient/AeroDesk.WindowsClient.csproj --configuration Release --runtime win-x64 --self-contained false
+        run: dotnet publish windows/AeroDesk.WindowsClient/AeroDesk.WindowsClient.csproj --configuration Release --runtime win-x64 --self-contained true --output build/windows-publish
+      - name: Install Inno Setup
+        run: choco install innosetup -y --no-progress
+      - name: Build Windows installer
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path dist -Force | Out-Null
+          $compiler = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
+          if (-not (Test-Path $compiler)) { throw "Inno Setup compiler not found at $compiler" }
+          & $compiler windows/AeroDesk.WindowsClient.Setup.iss
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed with exit code $LASTEXITCODE." }
+      - name: Verify Windows installer lifecycle
+        shell: pwsh
+        run: ./scripts/test-windows-installer.ps1 -InstallerPath dist/AeroDesk-Setup-windows-x64.exe -IdentityProbePath build/identity-probe.exe
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'workflow_dispatch'
+        with:
+          name: AeroDesk-windows-x64-installer
+          path: dist/AeroDesk-Setup-windows-x64.exe
+          retention-days: 1
       - name: Synthetic H.264 and input through direct WebRTC
         run: npm run test:e2e
       - name: Synthetic H.264 and input through TURN
