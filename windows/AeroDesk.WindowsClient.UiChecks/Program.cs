@@ -139,11 +139,15 @@ internal static class Program
 
         window.Activate();
         picker.SetFocus();
-        await WaitUntilAsync(() => FocusedAutomationId() == "paired-host-picker",
-            "paired host picker receives keyboard focus", diagnostic: DescribeFocusedElement);
+        await WaitUntilAsync(() => FocusedAutomationId() == "paired-host-picker" && window.HostPicker.IsKeyboardFocusWithin,
+            "paired host picker receives UI Automation and WPF keyboard focus",
+            diagnostic: () => $"{DescribeFocusedElement()} WPF focus: {Keyboard.FocusedElement?.GetType().Name ?? "none"}; " +
+                $"picker contains WPF focus: {window.HostPicker.IsKeyboardFocusWithin}.");
+        await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
         Console.WriteLine($"Keyboard flow starting at PC picker: refresh enabled={window.RefreshButton.IsEnabled}, " +
             $"tabStop={window.RefreshButton.IsTabStop}, visible={window.RefreshButton.IsVisible}, " +
-            $"width={window.RefreshButton.ActualWidth}, focused={DescribeFocusedElement()}");
+            $"width={window.RefreshButton.ActualWidth}, focused={DescribeFocusedElement()}, " +
+            $"WPF focus={Keyboard.FocusedElement?.GetType().Name ?? "none"}");
         System.Windows.Forms.SendKeys.SendWait("{TAB}");
         await WaitUntilAsync(() => FocusedAutomationId() == "refresh-devices-button",
             "Tab moves from PC selection to refresh", diagnostic: DescribeFocusedElement);
