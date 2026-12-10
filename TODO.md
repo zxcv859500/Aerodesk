@@ -1456,6 +1456,14 @@ AD-001의 Mac 전용 동작과 AD-013의 외부 실측은 실제 기기·외부 
   - 미검증: macOS ScreenCaptureKit에서 여러 실제 디스플레이 캡처, 실제 Retina 배율·화면 분리/재연결,
     권한 변화 중 복구 및 OS 입력 효과는 확인하지 않았습니다. 실제 외장/Retina 화면은 AD-001에 남깁니다.
     이 때문에 전체 작업은 완료 표시하지 않습니다.
+  - PR [#91](https://github.com/zxcv859500/Aerodesk/pull/91)은 head
+    `29ed8e482cc7254b09249bc93b873f677365ffc1`에서 독립 리뷰 재검토를 마쳤고,
+    [리뷰 코멘트](https://github.com/zxcv859500/Aerodesk/pull/91#issuecomment-7582126421)는 남은 실행 가능한
+    발견 사항이 없다고 기록했습니다. Actions [run 500](https://github.com/zxcv859500/Aerodesk/actions/runs/48519198510)의
+    Linux·macOS·Windows job이 모두 통과한 뒤 merge commit
+    `fe4c12bd4a5282d21a4e50f1950d5d8a89ef2974`로 병합됐고, 같은 SHA를 `origin/main`에서 확인했습니다.
+    이 근거는 가상 검증 범위만 충족합니다. 실디스플레이·Retina·hotplug·권한·실제 OS 입력 검증은 하지 않아
+    작업을 미완료로 유지합니다. 세부 검증은 `docs/validation.md`에 기록했습니다.
 
 - [ ] **AD-037 · 호스트 시스템 오디오 재생**
   - 선행: AD-033~AD-035.

@@ -1204,7 +1204,17 @@ screen/frame ID에 연결되는지도 확인합니다. Go native viewer 시험�
 screen metadata packet을 검증하고, Windows viewer의 fake DOM/data-channel 시험은 화면 목록 변경,
 resize, 두 번째 화면 입력 전달을 확인합니다.
 
+PR [#91](https://github.com/zxcv859500/Aerodesk/pull/91)의 최신 head
+`29ed8e482cc7254b09249bc93b873f677365ffc1`에 대해 Actions
+[run 500](https://github.com/zxcv859500/Aerodesk/actions/runs/48519198510)의 Linux,
+macOS, Windows 세 job이 모두 통과했습니다. Linux는 엔진·웹 검사와 direct/TURN E2E를,
+Windows는 viewer UI/accessibility 검사, win-x64 publish와 direct/TURN E2E를,
+macOS는 Swift 앱 및 테스트 대상 빌드, identity/session 검사, Apple Silicon 앱 빌드와
+direct/TURN E2E를 확인했습니다. 독립 리뷰의 수정 후 재검토에서 실행 가능한 남은 발견 사항은
+[없음](https://github.com/zxcv859500/Aerodesk/pull/91#issuecomment-7582126421)이 확인됐습니다.
+PR은 squash merge됐으며 merge commit
+`fe4c12bd4a5282d21a4e50f1950d5d8a89ef2974`가 `origin/main`과 일치하는 것을 확인했습니다.
+
 제한: 여기서 사용한 화면은 합성 H.264이며 macOS의 ScreenCaptureKit이나 Windows WebView2 실제
-호스트·입력 장치가 아닙니다. macOS 앱 Swift 빌드와 Windows .NET 앱 빌드는 해당 PR의 macOS/Windows
-CI job에서 확인해야 합니다. 외장 모니터, 실제 Retina scaling, 화면 분리/재연결, OS 권한, 실제 입력
-효과는 검증하지 않았으므로 AD-036은 TODO에서 미완료 상태로 둡니다.
+호스트·입력 장치가 아닙니다. 외장 모니터, 실제 Retina scaling, 화면 분리/재연결, OS 권한,
+실제 입력 효과는 검증하지 않았으므로 AD-036은 TODO에서 미완료 상태로 둡니다.
