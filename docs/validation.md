@@ -243,6 +243,32 @@ GitHub Actions PR run [47816603168](https://github.com/zxcv859500/Aerodesk/actio
 통과했습니다. 세 플랫폼 검증은 Go·브라우저 테스트와 합성 영상의 직접/TURN 경로를 확인하며,
 실제 Mac 캡처 권한·하드웨어 인코딩·외부 네트워크 시험의 증거로 사용하지 않습니다.
 
+### AD-015 가상 TURN 자격 증명 갱신 (2026-12-10)
+
+일반 browser room viewer는 TURN username의 Unix 만료 시각을 사용해 갱신을 예약합니다. 실제
+transport의 `selectedCandidatePairId`가 가리키는 ICE 후보 쌍에 relay 후보가 있을 때만 만료 전
+bounded reconnect를 시작합니다. 기존 초당 stats 수집이 route 변경을 확인해 direct 경로로 바뀌면
+갱신 timer를 취소하고, relay 경로로 바뀌면 다시 예약합니다. timer callback도 실행 직전에 현재
+peer와 선택 후보 경로를 재확인합니다. 기본 12시간 TTL에서는 5분 전에 재접속하고, 짧은 TTL에서는
+남은 시간의 10%를 여유로 둡니다.
+재접속은 기존 signaling recovery 경로를 사용해 새 ICE 설정과 TURN 자격 증명을 받아 peer를
+재협상합니다. direct 후보와 STUN 전용 연결은 계획 재접속을 예약하지 않습니다.
+
+Cloud Linux에서 `npm --prefix web test` 26/26, `go test -race
+-gcflags='github.com/kazzmir/opus-go/...=-d=checkptr=0' -buildvcs=false ./...`,
+`go vet -buildvcs=false ./...`, engine 및 TURN fixture build, `node --check scripts/e2e.mjs`,
+`git diff --check`가 통과했습니다. Go race suite는 Cloud overlay 공간이 부족해 GOCACHE·GOTMPDIR을
+`/dev/shm`에 둔 Linux runner에서 실행했습니다. 리뷰 수정 뒤 합성 H.264 direct E2E는 `host/host`
+후보로 157프레임, forced local TURN E2E는 `relay/relay` 후보로 152프레임을 디코딩했습니다. forced
+TURN 시험에서 stale relay pair와 선택된 direct host pair를 함께 넣은 stats 응답을 만들어 예약된
+callback을 실행했을 때 재접속하지 않고 peer 수와 연결 상태가 유지되는 것을 확인했습니다. 원래 stats를
+복원한 뒤 갱신 callback을 가속 실행해 signaling 재접속, 새 TURN username fingerprint, 새 peer의 영상
+10프레임 디코딩도 확인했습니다. 실제 네트워크 route 변경이나 12시간 경과를 기다린 시험은 아닙니다.
+
+이 기능은 일반 browser room viewer에 한정됩니다. paired native session의 서명된 authorization
+만료 갱신은 다루지 않습니다. 합성 스트림·로컬 Pion TURN 검증은 운영 coturn, 외부 네트워크 전환,
+실제 만료 시각에서의 연결 복구를 확인하지 않으므로 AD-015는 미완료입니다.
+
 ### AD-006 Cloud signaling 중단 시 입력 해제 (2026-12-07)
 
 Cloud Linux의 `scripts/e2e.mjs`에서 연결을 수동 복구한 뒤 제어 모드를 켜고 `KeyB` keydown을
@@ -1248,9 +1274,11 @@ unified log 요약을 확인했고, 각 요약은 256개 표본을 포함했습�
 
 브라우저는 연결이 이미 성립한 뒤 끊기면 이전 PeerConnection을 재사용하지 않고,
 새 WebSocket 인증과 새 `ready` 메시지의 ICE/TURN 설정으로 최대 3회 재협상합니다.
-백오프는 1초·2초·4초이며 이후 사용자에게 실패를 표시합니다. 이는 무중단 세션
-유지나 TURN 자격 증명 갱신의 실측 증거가 아닙니다. AD-006에서 네트워크 전환,
-서버 재시작, 12시간 자격 증명 만료 전후를 실제 Mac·외부망에서 확인해야 합니다.
+백오프는 1초·2초·4초이며 이후 사용자에게 실패를 표시합니다. 일반 browser room viewer는
+relay candidate 사용 시 TURN 만료 전에 이 재접속 경로로 새 자격 증명을 받을 수 있습니다.
+이는 무중단 갱신이나 실제 12시간 만료 전후 검증의 증거가 아닙니다. paired native session은
+서명된 authorization 만료 갱신을 포함하지 않습니다. AD-006에서 실제 자격 증명 만료,
+외부 네트워크 전환과 장시간 동작은 여전히 미검증입니다.
 
 로컬에서 성공한 WebRTC는 인터넷 NAT 통과를 증명하지 않습니다. TURN 자격 증명
 발급 테스트만으로 coturn이 실제 패킷을 전달했다고 볼 수도 없습니다. 실제 배포에서
