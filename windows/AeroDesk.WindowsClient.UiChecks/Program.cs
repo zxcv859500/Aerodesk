@@ -14,6 +14,9 @@ internal static class Program
     private static readonly string PairId = new('a', 32);
     private static readonly string HostId = new('b', 64);
     private static readonly string SessionId = new('c', 32);
+    private const uint KeyboardInputType = 1;
+    private const uint KeyUpFlag = 0x0002;
+    private const ushort TabVirtualKey = 0x0009;
 
     [DllImport("user32.dll")]
     private static extern nint GetForegroundWindow();
@@ -27,6 +30,53 @@ internal static class Program
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool SetForegroundWindow(nint windowHandle);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern uint SendInput(uint inputCount, NativeInput[] inputs, int inputSize);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativeInput
+    {
+        public uint Type;
+        public InputUnion Data;
+    }
+
+    [StructLayout(LayoutKind.Explicit)]
+    private struct InputUnion
+    {
+        [FieldOffset(0)] public KeyboardInput Keyboard;
+        [FieldOffset(0)] public MouseInput Mouse;
+        [FieldOffset(0)] public HardwareInput Hardware;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct KeyboardInput
+    {
+        public ushort VirtualKey;
+        public ushort ScanCode;
+        public uint Flags;
+        public uint Time;
+        public nuint ExtraInfo;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MouseInput
+    {
+        public int X;
+        public int Y;
+        public uint Data;
+        public uint Flags;
+        public uint Time;
+        public nuint ExtraInfo;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct HardwareInput
+    {
+        public uint Message;
+        public ushort ParameterLow;
+        public ushort ParameterHigh;
+    }
 
     [STAThread]
     private static int Main()
@@ -181,10 +231,10 @@ internal static class Program
             $"WPF focus={Keyboard.FocusedElement?.GetType().Name ?? "none"}, " +
             $"native focus=0x{GetFocus().ToInt64():X}, " +
             $"native foreground=0x{GetForegroundWindow().ToInt64():X}/0x{windowHandle.ToInt64():X}");
-        System.Windows.Forms.SendKeys.SendWait("{TAB}");
+        SendTabKey();
         await WaitUntilAsync(() => FocusedAutomationId() == "refresh-devices-button",
             "Tab moves from PC selection to refresh", diagnostic: DescribeFocusedElement);
-        System.Windows.Forms.SendKeys.SendWait("{TAB}");
+        SendTabKey();
         await WaitUntilAsync(() => FocusedAutomationId() == "session-action-button",
             "Tab moves to the session action without a pointer", diagnostic: DescribeFocusedElement);
 
@@ -258,6 +308,26 @@ internal static class Program
         if (args.StagingItem.Input is System.Windows.Input.KeyEventArgs { Key: Key.Tab } key)
             Console.WriteLine($"UI check InputManager {phase} Tab: routedEvent={key.RoutedEvent?.Name ?? "none"}, " +
                 $"handled={key.Handled}, source={key.OriginalSource?.GetType().Name ?? "none"}");
+    }
+
+    private static void SendTabKey()
+    {
+        var inputs = new[]
+        {
+            new NativeInput
+            {
+                Type = KeyboardInputType,
+                Data = new InputUnion { Keyboard = new KeyboardInput { VirtualKey = TabVirtualKey } },
+            },
+            new NativeInput
+            {
+                Type = KeyboardInputType,
+                Data = new InputUnion { Keyboard = new KeyboardInput { VirtualKey = TabVirtualKey, Flags = KeyUpFlag } },
+            },
+        };
+        var sent = SendInput((uint)inputs.Length, inputs, Marshal.SizeOf<NativeInput>());
+        if (sent != inputs.Length)
+            throw new InvalidOperationException($"SendInput accepted {sent}/{inputs.Length} Tab events; Win32 error {Marshal.GetLastWin32Error()}.");
     }
 
     private static async Task WaitUntilAsync(Func<bool> predicate, string label, TimeSpan? timeout = null,
