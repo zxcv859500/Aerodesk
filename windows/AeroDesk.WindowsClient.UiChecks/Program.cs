@@ -129,12 +129,12 @@ internal static class Program
         Assert(Find(root, "remote-viewer").Current.BoundingRectangle.Height > 0, "remote view remains visible at large text size");
 
         window.Activate();
-        Console.WriteLine($"Keyboard flow preconditions: refresh enabled={window.RefreshButton.IsEnabled}, " +
-            $"tabStop={window.RefreshButton.IsTabStop}, visible={window.RefreshButton.IsVisible}, " +
-            $"width={window.RefreshButton.ActualWidth}, focused={DescribeFocusedElement()}");
         picker.SetFocus();
         await WaitUntilAsync(() => FocusedAutomationId() == "paired-host-picker",
             "paired host picker receives keyboard focus", diagnostic: DescribeFocusedElement);
+        Console.WriteLine($"Keyboard flow starting at PC picker: refresh enabled={window.RefreshButton.IsEnabled}, " +
+            $"tabStop={window.RefreshButton.IsTabStop}, visible={window.RefreshButton.IsVisible}, " +
+            $"width={window.RefreshButton.ActualWidth}, focused={DescribeFocusedElement()}");
         System.Windows.Forms.SendKeys.SendWait("{TAB}");
         await WaitUntilAsync(() => FocusedAutomationId() == "refresh-devices-button",
             "Tab moves from PC selection to refresh", diagnostic: DescribeFocusedElement);
