@@ -1349,10 +1349,12 @@ UI는 Microsoft Remote Desktop처럼 PC 목록과 원격 세션을 분리하는 
     사용해 AppKit 창 없이 승인/거절 접근성 이름·힌트·식별자, host busy 안내, 승인·거절 동작 연결을 검사합니다.
     macOS CI에서 이 target을 실행하도록 했습니다. 최초 Actions run [#48595064927](https://github.com/zxcv859500/Aerodesk/actions/runs/48595064927)은
     Swift 테스트 전에 Package.swift의 `products`·`dependencies` 선언 순서가 잘못되어 실패했습니다. 이를
-    바로잡았습니다. 독립 리뷰는 busy 버튼 시험이 비동기 요청을 충분히 기다리지 않는 P2도 찾았고, inverted
-    expectation으로 1초 동안 요청이 발생하지 않는지 기다리도록 수정했습니다. 같은 리뷰어 재검토와 수정 head의
-    CI가 대기 중입니다. OS 접근성 트리 출력, 실제 키 입력 전달, 큰 글자 레이아웃은 이 검사로 확인하지 않습니다.
-    headless CI 결과와 PR 리뷰를 기록하기 전까지 AD-033은 미완료로 유지합니다. 실기기 UI 확인은 계획하지 않습니다.
+    바로잡았습니다. 독립 리뷰는 busy 버튼 시험이 비동기 요청을 충분히 기다리지 않는 P2를 찾아 inverted
+    expectation으로 1초 동안 요청이 발생하지 않는지 기다리도록 수정했습니다. 같은 리뷰어 재리뷰에서는 거절 시험도
+    요청 완료 전에 끝날 수 있다는 P2가 나와 거절 상태 반영·요청 제거를 기다리고 host 시작 콜백의 inverted
+    expectation을 확인하도록 수정했습니다. 수정 head의 재리뷰와 CI는 대기 중입니다. OS 접근성 트리 출력, 실제
+    키 입력 전달, 큰 글자 레이아웃은 이 검사로 확인하지 않습니다. headless CI 결과와 PR 리뷰를 기록하기 전까지
+    AD-033은 미완료로 유지합니다. 실기기 UI 확인은 계획하지 않습니다.
 
 - [ ] **AD-034 · macOS native paired-session client — 가상 구현 병합, UI/OS 동작 미검증**
   - 선행: AD-033.

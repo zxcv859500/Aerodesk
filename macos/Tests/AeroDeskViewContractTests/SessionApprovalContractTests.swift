@@ -115,6 +115,8 @@ final class SessionApprovalContractTests: XCTestCase {
     func testAccessibleDenialDispatchesSelectedChallengeWithoutStartingHost() async throws {
         let challenge = fixtureChallenge()
         let decisionRequested = expectation(description: "selected session request is denied")
+        let hostStarted = expectation(description: "a denied session never starts the host")
+        hostStarted.isInverted = true
         let model = PairingManager(initialSessionApprovals: [challenge]) { received, approve in
             XCTAssertEqual(received.sessionID, challenge.sessionID)
             XCTAssertFalse(approve)
@@ -132,13 +134,26 @@ final class SessionApprovalContractTests: XCTestCase {
             relayAddress: "https://relay.example",
             isHostBusy: false,
             keyboardShortcutNumber: 1,
-            onSessionApproved: { _, _ in XCTFail("A denied session must not start the host") }
+            onSessionApproved: { _, _ in hostStarted.fulfill() }
         )
 
         try actions.inspect().find(button: "거절 ⌘⌃1").tap()
 
         await fulfillment(of: [decisionRequested], timeout: 2)
+        let denialCompleted = await waitForApprovalStatus(model, "세션 연결 요청을 거절했습니다.")
+        XCTAssertTrue(denialCompleted)
+        XCTAssertTrue(model.pendingSessionApprovals.isEmpty)
+        await fulfillment(of: [hostStarted], timeout: 0.1)
     }
+}
+
+@MainActor
+private func waitForApprovalStatus(_ model: PairingManager, _ expected: String) async -> Bool {
+    for _ in 0..<200 {
+        if model.sessionApprovalStatus == expected { return true }
+        try? await Task.sleep(nanoseconds: 10_000_000)
+    }
+    return model.sessionApprovalStatus == expected
 }
 
 private func fixtureChallenge() -> DirectorySessionApprovalChallenge {

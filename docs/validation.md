@@ -707,7 +707,10 @@ The first run [#48595064927](https://github.com/zxcv859500/Aerodesk/actions/runs
 SwiftPM requires `products` to precede `dependencies` in the package manifest. Independent review of head
 `d47aea1b984ef478581bc04e329404b8df83157c` also found a race in the busy-state test: its synchronous assertion could run
 before the button's `Task` reached the decision handler. The manifest declarations were reordered, and the test now waits
-on an inverted expectation for one second. Same-reviewer re-review and corrected-head CI are pending. These contract tests
+on an inverted expectation for one second. Re-review of head `0fb763689fdd79b85d7d6f379a55fe168ae86f22` found a second
+race in the denial test: waiting only for handler entry did not prove the decision completed or that the host-start callback
+stayed unused. The current change waits for the denied status, verifies that the pending request was removed, and waits on
+an inverted host-start expectation. Same-reviewer re-review and CI for this latest change are pending. These contract tests
 do not exercise macOS's accessibility tree, actual keyboard event delivery, large-text layout, or VoiceOver. The existing
 AppKit UI tests remain unexecuted on the headless runner. AD-033 stays incomplete until the corrected CI and PR review are
 recorded.
