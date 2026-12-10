@@ -1347,7 +1347,7 @@ AD-001의 Mac 전용 동작과 AD-013의 외부 실측은 실제 기기·외부 
     `swift test --package-path macos --filter AeroDeskUITests.SessionApprovalAccessibilityTests`로 남아 있고,
     실제 Mac 권한·입력, 장치 간 pairing과 외부망 검증도 미완료이므로 AD-033은 완료 처리하지 않습니다.
 
-- [ ] **AD-034 · macOS native paired-session client — 진행 중**
+- [ ] **AD-034 · macOS native paired-session client — 가상 구현 병합, UI/OS 동작 미검증**
   - 선행: AD-033.
   - 범위: Keychain identity로 paired host를 선택해 세션을 요청하고 승인 대기/취소/종료 상태를
     표시하며, 합의된 native transport에서 영상을 표시하고 입력·텍스트 클립보드를 연결합니다.
@@ -1388,6 +1388,11 @@ AD-001의 Mac 전용 동작과 AD-013의 외부 실측은 실제 기기·외부 
     실행되지 않았습니다. 이 runner는 interactive WindowServer를 제공하지 않으므로 workflow는 UI test
     target을 빌드해 컴파일만 확인하고 Core 계약 테스트만 실행하도록 변경했습니다. 최신 head의
     결과는 PR #89 Actions check로 추적합니다. UI 접근성·키보드 흐름을 통과한 것으로 간주하지 않습니다.
+    최종 head `487d0b291e714c6e1c109c7cf75007a0456e3e12`의 run
+    [48454090507](https://github.com/zxcv859500/Aerodesk/actions/runs/48454090507)은 Linux·Windows·macOS
+    세 job 모두 성공했습니다. macOS test target 빌드, Core 20개, Apple Silicon 앱 빌드와 합성 direct/TURN
+    검사도 통과했습니다. PR [#89](https://github.com/zxcv859500/Aerodesk/pull/89)은 squash merge
+    commit `4d8835d9fca6017c266474fd851af805ccbdf06d`로 병합됐고, 해당 SHA를 `origin/main`에서 확인했습니다.
   - 실제 화면 표시·키보드/포인터 주입, OS pasteboard 권한, VoiceOver 사용감과 장치 간 pairing/외부망은
     검증되지 않은 상태입니다. 해당 동작을 확인하기 전에는 AD-034를 완료 처리하지 않습니다.
 

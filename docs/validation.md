@@ -33,7 +33,12 @@ The actual app archive step was skipped after the failure.
 The hosted macOS runner has no interactive AppKit accessibility tree, matching earlier AD-033
 attempts. CI now runs `swift build --package-path macos --build-tests`, runs the Core contract suite,
 and leaves the accessibility UI suites compiled but unexecuted. Their runtime checks are not counted
-as passing. The revised workflow's current-head result is tracked in [PR #89](https://github.com/zxcv859500/Aerodesk/pull/89).
+as passing. The final PR head `487d0b291e714c6e1c109c7cf75007a0456e3e12` passed all three jobs in
+Actions run [48454090507](https://github.com/zxcv859500/Aerodesk/actions/runs/48454090507). macOS also
+passed the 20 Core tests, Swift app/test-target compilation, Apple Silicon app build, and synthetic
+direct/TURN checks. PR [#89](https://github.com/zxcv859500/Aerodesk/pull/89) was squash-merged as
+`4d8835d9fca6017c266474fd851af805ccbdf06d`, verified in `origin/main`. The UI XCTest runtime and
+device-specific checks remain unverified.
 
 초기 구현 작업에서 다음 항목을 실행해 통과했습니다.
 

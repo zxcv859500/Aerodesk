@@ -291,6 +291,10 @@ run [48452775110](https://github.com/zxcv859500/Aerodesk/actions/runs/4845277511
 code and passed all 20 Core tests, but its headless window server exposed no SwiftUI accessibility button;
 the viewer UI test then exited with signal 11, and the approval UI suite did not run. The workflow now
 builds all Swift test targets and executes the Core suite without treating runtime UI checks as passed.
+The final head [487d0b291e714c6e1c109c7cf75007a0456e3e12](https://github.com/zxcv859500/Aerodesk/commit/487d0b291e714c6e1c109c7cf75007a0456e3e12)
+passed all jobs in [Actions run 48454090507](https://github.com/zxcv859500/Aerodesk/actions/runs/48454090507),
+including the Apple Silicon app build and synthetic direct/TURN checks. PR [#89](https://github.com/zxcv859500/Aerodesk/pull/89)
+was squash-merged as `4d8835d9fca6017c266474fd851af805ccbdf06d` and verified in `origin/main`.
 Actual screen presentation, OS input/pasteboard permission behavior, accessible UI interaction, and
 VoiceOver remain unverified.
 The native client enables input only after the control DataChannel's open event, not the earlier
