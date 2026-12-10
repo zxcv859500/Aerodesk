@@ -23,7 +23,7 @@ RDP의 동작은 Windows 버전, 호스트 정책, 클라이언트, RD Gateway�
 | 보안·인증 | 계정·정책·NLA·인증서·MFA 등 배포별 인증 | 브라우저 bearer session link 경로를 유지하고, native paired session은 서버 서명·audience별 권한, 매 세션 host 승인, revoke/end/expiry relay 종료를 추가; AD-034 Mac viewer는 signed viewer grant를 검증해 연결 | API·direct/TURN·loopback native viewer 합성 경로를 가상 검증하고 Mac UI/외부망은 별도 확인. RDP 계정/NLA/MFA 동등성은 주장하지 않음 | AD-011, AD-027, AD-033, AD-034, AD-035 |
 | 세션·복구 | 세션 유지, 재연결, 세션 호스트 관리 | 새 WebRTC 협상 기반 제한적 재접속 | 네트워크 전환·서버 재시작·TURN 만료·12시간 장기 시험 | AD-006, AD-015 |
 | 관리·감사 | 사용자/세션 정책, 이벤트·감사, 중앙 관리 | v1은 중앙 계정·역할·정책·감사 없이 단일 호스트 공유와 운영 로그만 제공 | 대상 조직·배포 방식·관리자 역할·로그 보존/개인정보 요구가 생기면 별도 범위 결정; 운영 로그를 감사 기능으로 판정하지 않음 | AD-017 |
-| 접근성 | Windows 접근성·단축키·입력 보조와 클라이언트 통합 | AD-033 host 승인과 AD-034 Mac viewer의 이름/역할·상태·Return 실행·큰 글자 UI 시험을 추가 | macOS에서 자동 UI 시험을 실행하고 VoiceOver/Narrator 실제 사용감과 Windows client UI는 OS별로 확인 | AD-002, AD-033, AD-034, AD-035 |
+| 접근성 | Windows 접근성·단축키·입력 보조와 클라이언트 통합 | AD-033 host 승인과 AD-034 Mac viewer에 접근성 XCTest를 두고, hosted macOS CI에서 Swift test target을 컴파일 | headless CI에서는 SwiftUI 접근성 트리가 제공되지 않아 UI XCTest 실행을 확인하지 못함; VoiceOver/Narrator 실제 사용감과 Windows client UI도 미검증 | AD-002, AD-033, AD-034, AD-035 |
 | 배포·운영 | 서명, 정책 배포, Gateway/인증서 운영 | Docker/Compose, ad hoc macOS 앱, 선택적 TURN/TLS | 공인 서버·공증·인증서 갱신·복구 절차 실증 | AD-003, AD-008, AD-009 |
 
 ## 상태 판정 규칙

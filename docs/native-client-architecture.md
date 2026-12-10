@@ -286,9 +286,13 @@ it can create a session at an unexpected host.
 
 Linux/Docker verification passed `go test -count=1 ./...`, `go test -race -count=1 ./...`,
 `go vet ./...`, and a Windows/amd64 Go cross-build. The viewer sidecar also completed a loopback
-approved-session test that exchanged a synthetic H.264 IDR frame and viewer control text. Swift API,
-CoreMedia, UI accessibility, keyboard, and large-text tests still require the macOS test handoff; actual
-screen presentation, OS input/pasteboard permission behavior, and VoiceOver remain platform checks.
+approved-session test that exchanged a synthetic H.264 IDR frame and viewer control text. Hosted macOS
+run [48452775110](https://github.com/zxcv859500/Aerodesk/actions/runs/48452775110) compiled the Swift
+code and passed all 20 Core tests, but its headless window server exposed no SwiftUI accessibility button;
+the viewer UI test then exited with signal 11, and the approval UI suite did not run. The workflow now
+builds all Swift test targets and executes the Core suite without treating runtime UI checks as passed.
+Actual screen presentation, OS input/pasteboard permission behavior, accessible UI interaction, and
+VoiceOver remain unverified.
 The native client enables input only after the control DataChannel's open event, not the earlier
 PeerConnection connected event, which can arrive before that channel is ready. The sidecar preserves
 relay and malformed-pipe errors for the app; explicit parent cancellation and input-pipe EOF are clean exits.

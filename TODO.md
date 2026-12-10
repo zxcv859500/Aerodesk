@@ -1381,13 +1381,15 @@ AD-001의 Mac 전용 동작과 AD-013의 외부 실측은 실제 기기·외부 
     실패를 잘못 통과로 볼 수 있던 점도 고쳤습니다. 이제 loopback WebSocket relay가 `ready`를
     응답한 뒤 잘못된 입력을 보내고 정확한 `invalid control event` 오류를 확인합니다. 두 수정 뒤
     Docker Go 전체·race 테스트, vet, Windows amd64 교차 빌드와 `git diff --check`가 통과했습니다.
-  - Mac 검증 대기: Linux runner에는 Swift/macOS SDK가 없어 Swift API/CoreMedia/UI 시험과 앱 빌드를
-    실행하지 않았습니다. 이 브랜치가 push되면 이 채팅의 Mac에서 아래 순서로 빌드·시험하고 결과를
-    회신해야 합니다: `./scripts/build-macos.sh`; `swift test --package-path macos --filter AeroDeskCoreTests`;
-    `swift test --package-path macos --filter AeroDeskUITests.ViewerSessionAccessibilityTests`;
-    `swift test --package-path macos --filter AeroDeskUITests.SessionApprovalAccessibilityTests`.
+  - Hosted macOS 가상 검증: Actions run [48452775110](https://github.com/zxcv859500/Aerodesk/actions/runs/48452775110)
+    (head `ece24cd4142f92a56e2bae6d4b3be7057ee286a4`)에서 macOS SDK·앱 코드가 컴파일되고
+    Core 계약 테스트 20개가 통과했습니다. `ViewerSessionAccessibilityTests`는 hosted runner의
+    접근성 트리에서 버튼을 찾지 못해 실패 후 signal 11로 끝났고, `SessionApprovalAccessibilityTests`는
+    실행되지 않았습니다. 이 runner는 interactive WindowServer를 제공하지 않으므로 workflow는 UI test
+    target을 빌드해 컴파일만 확인하고 Core 계약 테스트만 실행하도록 변경했습니다. 최신 head의
+    결과는 PR #89 Actions check로 추적합니다. UI 접근성·키보드 흐름을 통과한 것으로 간주하지 않습니다.
   - 실제 화면 표시·키보드/포인터 주입, OS pasteboard 권한, VoiceOver 사용감과 장치 간 pairing/외부망은
-    별도 검증으로 남깁니다. 이 항목은 구현과 Linux 검증만으로 완료 처리하지 않습니다.
+    검증되지 않은 상태입니다. 해당 동작을 확인하기 전에는 AD-034를 완료 처리하지 않습니다.
 
 - [ ] **AD-035 · Windows native paired-session client**
   - 선행: AD-033.
