@@ -385,11 +385,12 @@ try {
       packet.writeBigUInt64BE(200_000n, 26);
       sample.copy(packet, 34);
       if (!host.stdin.write(packet)) {
-        writePending = true;
-        host.stdin.once("drain", () => {
-          writePending = false;
-        });
-        break;
+        if (!writePending) {
+          writePending = true;
+          host.stdin.once("drain", () => {
+            writePending = false;
+          });
+        }
       }
     }
   }, 1000 / 30);
