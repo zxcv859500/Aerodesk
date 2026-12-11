@@ -301,6 +301,30 @@ viewer가 연결된 상태에서 signaling relay 프로세스를 종료하고 �
 실제 네트워크 변경·패킷 손실, 장시간 자원 누적, 12시간 TURN 만료, macOS native 입력·잠자기
 동작은 검증하지 않습니다.
 
+### AD-006 Linux relay lifecycle soak (2026-12-11)
+
+Linux 전용 `internal/relay/relay_soak_linux_test.go`에서 200개의 독립 host/viewer 세션을 순차 생성하고
+각 세션마다 합성 offer/answer signaling 메시지를 전달한 뒤 연결을 닫습니다. 유효 SDP 협상은 시험하지
+않습니다. 0부터 시작하는 cycle index가 짝수일 때는 viewer를 먼저 닫고 host를 종료하며, 홀수일 때는
+host를 먼저 닫아 viewer도 함께 종료되는 경로를 반복합니다. 매 회차 고유 session ID와 종료 뒤 빈
+peer/room/pending 상태를 확인합니다. viewer-first 회차에서는 같은 session ID의 `peer-left`를, host-first
+회차에서는 viewer가 닫히는 것을 확인하고 마지막에 rate-limit source IP 상태도 검사합니다. 테스트는
+loopback IPv4 주소 8개로 출발지를 나눠 각 주소의 요청을 기본 60회 burst 한도 아래로 유지하며 production
+limiter 설정은 바꾸지 않습니다.
+
+Go 1.27.4에서 다음 명령을 race detector와 함께 통과했습니다.
+
+```sh
+go test -buildvcs=false -race ./internal/relay -run '^TestRelayHostViewerLifecycleSoak$' -count=1
+go test -buildvcs=false -race -gcflags='github.com/kazzmir/opus-go/...=-d=checkptr=0' ./...
+go vet -buildvcs=false ./...
+```
+
+빌드 임시 파일과 race cache는 가득 찬 workspace overlay에 쓰지 않도록 `/dev/shm`에 두었습니다. 이는
+가속된 signaling/room 상태 churn이며 실제 미디어, 프로세스 재시작, RSS·파일 디스크립터 장기 누적,
+12시간 TURN 만료, 외부망 전환이나 macOS 잠자기 동작을 검증하지 않습니다. AD-006의 실기기·운영 환경
+완료 기준은 미충족입니다.
+
 ### AD-009 로컬 TURN/TLS 구성 (2026-12-07)
 
 `./scripts/test-turn-tls.sh`와 `AERODESK_TEST_TURN_TLS_PORT=443 ./scripts/test-turn-tls.sh`가
