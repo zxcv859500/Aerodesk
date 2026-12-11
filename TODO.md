@@ -603,6 +603,15 @@ UI는 Microsoft Remote Desktop처럼 PC 목록과 원격 세션을 분리하는 
     병합됐고 GitHub merged 상태와 `origin/main`에서 같은 SHA 및 ancestry를 확인했습니다.
     운영 relay, 실제 외부망 전환/패킷 손실, 실기기 입력, 장시간 자원 누적, 12시간 TURN 만료와
     Mac 잠자기는 미검증이므로 AD-006은 계속 진행 중입니다.
+  - PR [#101](https://github.com/zxcv859500/Aerodesk/pull/101) 병합 기록 (2026-12-11): 최종 head
+    `2e78a4e879976e0f92b0fa3c467b21ebaf8fe56e`의 독립 리뷰는 실행 가능한 발견 사항이 없음을 확인했습니다
+    ([리뷰 기록](https://github.com/zxcv859500/Aerodesk/pull/101#issuecomment-7610103118)). GitHub Actions
+    [run 48715238592](https://github.com/zxcv859500/Aerodesk/actions/runs/48715238592)의 Linux·Windows·macOS
+    job이 모두 성공했습니다. Docker Go 1.27.4 로컬 검증에서도 반복 targeted race soak, 전체 Go race suite,
+    `go vet ./...`가 통과했습니다. PR은 squash merge commit
+    `58c638073fe38f96040ccad1494c91e64760acc8`로 병합됐고 같은 SHA를 `origin/main`에서 확인했습니다.
+    이 가상 Linux 자원 soak은 12시간 RSS, media/input, relay 재시작, 외부 네트워크, TURN 만료나 macOS
+    sleep/lock/display 동작을 검증하지 않으므로 AD-006은 계속 미완료입니다.
 
 - [ ] **AD-008 · 일반 배포용 코드 서명·공증과 신뢰 — 외부 환경 필요**
   - 필요한 환경: Apple Developer 계정과 Developer ID 서명·공증용 자격 증명, Windows 설치 파일용 Authenticode 서명 인증서.
