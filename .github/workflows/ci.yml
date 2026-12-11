@@ -39,6 +39,8 @@ jobs:
       - run: go build -o build/aerodesk-engine ./cmd/aerodesk-engine
       - run: go build -o build/aerodesk-client ./cmd/aerodesk-client
       - run: go build -o build/turn-fixture ./scripts/turn-fixture
+      - name: Local Compose deployment HTTPS/WSS and TURN smoke test
+        run: ./scripts/test-deployment-e2e.sh
       - name: Synthetic H.264 and input through direct WebRTC
         run: npm run test:e2e
       - name: Synthetic H.264 and input through TURN

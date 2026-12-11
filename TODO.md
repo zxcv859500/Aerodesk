@@ -324,6 +324,11 @@ UI는 Microsoft Remote Desktop처럼 PC 목록과 원격 세션을 분리하는 
   - 완료 기준: HTTPS/WSS 중개 서버와 coturn을 실제 서버에 배포하고 인증서,
     호스트 등록, TURN 자격 증명 발급을 확인합니다. 운영 주소와 재시작 절차를 기록합니다.
   - 결과: 배포 구성·컨테이너 시험 완료, 실제 서버 배포는 미실행.
+  - Cloud 가상 전체 배포 smoke test 추가: `scripts/test-deployment-e2e.sh`가 임시 localhost/Caddy 내부 CA와
+    loopback listener로 HTTPS/WSS, host 등록, TURN REST credential 검증 및 coturn allocation을 확인하고
+    Linux CI에서 실행하도록 했습니다. `docker compose config --quiet`, Node/Bash/sh 구문 검사는 통과했습니다.
+    로컬 runtime 실행은 Docker overlay 저장 공간 부족으로 Go builder stage에서 `no space left on device`가 나
+    멈췄습니다. Compose 전체 실행 성공 근거가 생기기 전까지 AD-003은 미완료입니다.
   - 절차: [인터넷 배포 안내](docs/deployment.md).
 
 - [ ] **AD-004 · 서로 다른 네트워크에서 연결 — 가상 경로 추가, 실제 네트워크 미검증**
