@@ -18,6 +18,8 @@ const processes = [];
 const forceTURN = process.env.E2E_TURN === "1";
 const turnCredentialTTL = process.env.E2E_TURN_CREDENTIAL_TTL || "";
 const shortTurnCredentialTTL = turnCredentialTTL !== "";
+const renewalCycleInput = process.env.E2E_TURN_RENEWAL_CYCLES;
+const shortTurnRenewalCycles = renewalCycleInput === undefined ? 1 : Number(renewalCycleInput);
 const externalTurnURL = process.env.E2E_TURN_URL || "";
 const externalTurnMatch = externalTurnURL.match(/^(turns?):((?:\d{1,3}\.){3}\d{1,3}):(\d+)\?transport=(udp|tcp)$/);
 const externalTurnTLS = externalTurnMatch?.[1] === "turns";
@@ -30,6 +32,10 @@ if (shortTurnCredentialTTL && !forceTURN)
   throw new Error("E2E_TURN_CREDENTIAL_TTL requires E2E_TURN=1");
 if (shortTurnCredentialTTL && turnCredentialTTL !== "1m")
   throw new Error("E2E_TURN_CREDENTIAL_TTL currently supports only 1m");
+if (!Number.isInteger(shortTurnRenewalCycles) || shortTurnRenewalCycles < 1 || shortTurnRenewalCycles > 12)
+  throw new Error("E2E_TURN_RENEWAL_CYCLES must be an integer between 1 and 12");
+if (renewalCycleInput !== undefined && (!forceTURN || !shortTurnCredentialTTL))
+  throw new Error("E2E_TURN_RENEWAL_CYCLES requires E2E_TURN=1 and E2E_TURN_CREDENTIAL_TTL=1m");
 if (externalTurnURL) {
   const address = externalTurnMatch?.[2]?.split(".").map(Number) || [];
   const port = Number(externalTurnMatch?.[3]);
@@ -55,6 +61,7 @@ const hostEvents = [];
 const signalEvents = [];
 const turnCredentialFingerprints = [];
 let turnCredentialRenewalFrames = null;
+const turnCredentialRenewalResults = [];
 const binarySuffix = process.platform === "win32" ? ".exe" : "";
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -209,10 +216,12 @@ async function waitForVideo(page) {
     { timeout: 25000 },
   );
 }
-async function waitForDecodedFrames(page, minimum = 5) {
+async function waitForDecodedFrames(page, minimum = 5, peerIndex = null) {
   await page.waitForFunction(
-    async (requiredFrames) => {
-      const pc = window.__testPeers.at(-1);
+    async ({ requiredFrames, peerIndex: targetPeerIndex }) => {
+      const pc = targetPeerIndex === null
+        ? window.__testPeers.at(-1)
+        : window.__testPeers[targetPeerIndex];
       if (!pc) return false;
       const stats = await pc.getStats();
       return Array.from(stats.values()).some(
@@ -222,11 +231,13 @@ async function waitForDecodedFrames(page, minimum = 5) {
           stat.framesDecoded >= requiredFrames,
       );
     },
-    minimum,
+    { requiredFrames: minimum, peerIndex },
     { timeout: 25000 },
   );
-  return page.evaluate(async () => {
-    const pc = window.__testPeers.at(-1);
+  return page.evaluate(async (targetPeerIndex) => {
+    const pc = targetPeerIndex === null
+      ? window.__testPeers.at(-1)
+      : window.__testPeers[targetPeerIndex];
     const stats = await pc.getStats();
     return Array.from(stats.values())
       .filter(
@@ -235,7 +246,7 @@ async function waitForDecodedFrames(page, minimum = 5) {
           (stat.kind === "video" || stat.mediaType === "video"),
       )
       .reduce((total, stat) => total + (stat.framesDecoded ?? 0), 0);
-  });
+  }, peerIndex);
 }
 async function writeHostCommand(hostProcess, command) {
   const payload = Buffer.from(JSON.stringify(command));
@@ -546,18 +557,38 @@ try {
     viewport: { width: 1920, height: 1080 },
   });
   await context.addInitScript(
-    ({ forceTURN, renewalCaptureThresholdMs }) => {
+    ({ forceTURN, renewalCaptureThresholdMs, renewalCaptureMaxDelayMs }) => {
       const OriginalWebSocket = window.WebSocket;
       window.__testSockets = [];
+      window.__testTurnCredentialExpirySeconds = null;
       window.WebSocket = new Proxy(OriginalWebSocket, {
         construct(target, args, newTarget) {
           const socket = Reflect.construct(target, args, newTarget);
           window.__testSockets.push(socket);
+          socket.addEventListener("message", (event) => {
+            if (typeof event.data !== "string") return;
+            try {
+              const message = JSON.parse(event.data);
+              if (message.type !== "ready" || !Array.isArray(message.iceServers)) return;
+              const expiries = message.iceServers.flatMap((server) => {
+                const urls = Array.isArray(server?.urls) ? server.urls : [server?.urls];
+                if (!urls.some((url) => typeof url === "string" && /^turns?:/i.test(url)))
+                  return [];
+                const match = typeof server.username === "string"
+                  ? /^(\d{1,12}):[a-f0-9]{32}$/i.exec(server.username)
+                  : null;
+                return match ? [Number(match[1])] : [];
+              });
+              if (expiries.length > 0)
+                window.__testTurnCredentialExpirySeconds = Math.min(...expiries);
+            } catch {}
+          });
           return socket;
         },
       });
       const Original = window.RTCPeerConnection;
       window.__testPeers = [];
+      window.__testTurnRenewalPeerEvents = [];
       window.__testChannels = [];
       window.__testTracks = [];
       window.__testStates = [];
@@ -569,6 +600,8 @@ try {
       window.__testCaptureTurnRenewal = forceTURN;
       window.__testTurnRenewal = null;
       window.__testTurnRenewalFired = false;
+      window.__testTurnRenewalSequence = 0;
+      window.__testTurnRenewalFiredToken = null;
       window.__testRunTurnRenewal = () => {
         const renewal = window.__testTurnRenewal;
         if (!renewal) throw new Error("scheduled TURN credential renewal was not found");
@@ -586,6 +619,11 @@ try {
           renewal.callback();
         }, delay);
       };
+      window.clearTimeout = (id) => {
+        if (window.__testTurnRenewal?.id === id)
+          window.__testTurnRenewal = null;
+        return originalClearTimeout(id);
+      };
       window.setTimeout = (callback, delay, ...args) => {
         if (window.__testHoldNextRecoveryTimer && delay === 1000) {
           window.__testHoldNextRecoveryTimer = false;
@@ -596,18 +634,42 @@ try {
           };
           return id;
         }
+        const expirySeconds = window.__testTurnCredentialExpirySeconds;
+        let expectedRenewalDelay = null;
+        if (Number.isSafeInteger(expirySeconds)) {
+          const remaining = expirySeconds * 1000 - Date.now();
+          if (remaining > 0) {
+            const lead = Math.min(5 * 60 * 1000, Math.max(1000, remaining * 0.1));
+            expectedRenewalDelay = Math.min(
+              2_147_483_647,
+              Math.max(0, Math.floor(remaining - lead)),
+            );
+          }
+        }
+        const isRenewalTimer =
+          window.__testCaptureTurnRenewal &&
+          delay > renewalCaptureThresholdMs &&
+          (renewalCaptureMaxDelayMs === null || delay < renewalCaptureMaxDelayMs) &&
+          expectedRenewalDelay !== null &&
+          Math.abs(delay - expectedRenewalDelay) <= 25;
+        const renewalToken = isRenewalTimer ? ++window.__testTurnRenewalSequence : null;
         let id;
         id = originalSetTimeout(() => {
-          if (window.__testTurnRenewal?.id === id) {
+          if (renewalToken !== null && window.__testTurnRenewal?.token === renewalToken) {
             window.__testTurnRenewal = null;
             window.__testTurnRenewalFired = true;
+            window.__testTurnRenewalFiredToken = renewalToken;
           }
           callback(...args);
         }, delay);
-        if (window.__testCaptureTurnRenewal && delay > renewalCaptureThresholdMs) {
+        if (isRenewalTimer) {
           window.__testTurnRenewal = {
             id,
+            token: renewalToken,
             delay,
+            expectedRenewalDelay,
+            credentialExpirySeconds: expirySeconds,
+            peerIndex: window.__testPeers.length - 1,
             callback: () => callback(...args),
           };
         }
@@ -625,7 +687,14 @@ try {
           const config = { ...args[0] };
           if (forceTURN) config.iceTransportPolicy = "relay";
           const pc = new target(config);
+          const peerIndex = window.__testPeers.length;
           window.__testPeers.push(pc);
+          if (Number.isSafeInteger(window.__testTurnRenewalFiredToken)) {
+            window.__testTurnRenewalPeerEvents.push({
+              token: window.__testTurnRenewalFiredToken,
+              peerIndex,
+            });
+          }
           pc.addEventListener("track", (event) => window.__testTracks.push({
             id: event.track.id,
             kind: event.track.kind,
@@ -666,7 +735,8 @@ try {
     },
     {
       forceTURN,
-      renewalCaptureThresholdMs: shortTurnCredentialTTL ? 30_000 : 60 * 60 * 1000,
+      renewalCaptureThresholdMs: shortTurnCredentialTTL ? 50_000 : 60 * 60 * 1000,
+      renewalCaptureMaxDelayMs: shortTurnCredentialTTL ? 60_000 : null,
     },
   );
   await context.addInitScript(() => {
@@ -875,53 +945,103 @@ try {
   }), "host audio resumes after unmute");
 
   if (forceTURN && shortTurnCredentialTTL) {
-    await page.waitForFunction(
-      () => (window.__testTurnRenewal?.delay ?? 0) > 0,
-      null,
-      { timeout: 10000 },
-    );
-    const peersBeforeRenewal = await page.evaluate(() => window.__testPeers.length);
-    const hostConnectionsBeforeRenewal = events.filter(
-      (event) => event.type === "status" && event.state === "connected",
-    ).length;
-    const credentialsBeforeRenewal = turnCredentialFingerprints.length;
-    const previousCredential = turnCredentialFingerprints.at(-1);
-    const scheduledDelay = await page.evaluate(() => window.__testTurnRenewal.delay);
-    assert.ok(
-      scheduledDelay > 0 && scheduledDelay < 60_000,
-      "short-lived TURN credentials schedule renewal before the one-minute expiry",
-    );
-    await page.waitForFunction(
-      () => window.__testTurnRenewalFired,
-      null,
-      { timeout: 90_000 },
-    );
-    await page.waitForFunction(
-      (previousPeers) =>
-        document.body.dataset.state === "connected" &&
-        window.__testPeers.length > previousPeers,
-      peersBeforeRenewal,
-      { timeout: 30000 },
-    );
-    await waitForVideo(page);
-    await waitForAudio(page);
-    turnCredentialRenewalFrames = await waitForDecodedFrames(page, 10);
-    await until(
-      () =>
-        events.filter((event) => event.type === "status" && event.state === "connected")
-          .length > hostConnectionsBeforeRenewal,
-      "host renegotiates after automatic short-TTL TURN renewal",
-    );
-    await until(
-      () => turnCredentialFingerprints.length > credentialsBeforeRenewal,
-      "viewer receives fresh credentials after short-TTL renewal",
-    );
-    assert.notEqual(
-      turnCredentialFingerprints.at(-1),
-      previousCredential,
-      "automatic short-TTL renewal replaces the TURN credentials",
-    );
-    assert.deepEqual(await selectedCandidate(page), { local: "relay", remote: "relay" });
+    for (let cycle = 0; cycle < shortTurnRenewalCycles; cycle += 1) {
+      await page.waitForFunction(
+        () => Number.isSafeInteger(window.__testTurnRenewal?.token),
+        null,
+        { timeout: 10000 },
+      );
+      const renewalTimer = await page.evaluate(() => ({
+        token: window.__testTurnRenewal.token,
+        delay: window.__testTurnRenewal.delay,
+        expectedRenewalDelay: window.__testTurnRenewal.expectedRenewalDelay,
+        credentialExpirySeconds: window.__testTurnRenewal.credentialExpirySeconds,
+        peerIndex: window.__testTurnRenewal.peerIndex,
+        peerCount: window.__testPeers.length,
+      }));
+      const peersBeforeRenewal = renewalTimer.peerCount;
+      const hostConnectionsBeforeRenewal = events.filter(
+        (event) => event.type === "status" && event.state === "connected",
+      ).length;
+      const credentialsBeforeRenewal = turnCredentialFingerprints.length;
+      const previousCredential = turnCredentialFingerprints.at(-1);
+      const scheduledDelay = renewalTimer.delay;
+      assert.ok(
+        scheduledDelay > 0 && scheduledDelay < 60_000,
+        "short-lived TURN credentials schedule renewal before the one-minute expiry",
+      );
+      assert.ok(
+        Math.abs(scheduledDelay - renewalTimer.expectedRenewalDelay) <= 25,
+        "captured timer matches the delay computed from TURN credential expiry",
+      );
+      assert.equal(
+        renewalTimer.peerIndex,
+        peersBeforeRenewal - 1,
+        "captured TURN expiry timer belongs to the current peer",
+      );
+      assert.ok(
+        renewalTimer.credentialExpirySeconds * 1000 > Date.now(),
+        "captured TURN expiry timer belongs to a current credential",
+      );
+      const timerWaitStarted = Date.now();
+      await page.waitForFunction(
+        (token) => window.__testTurnRenewalFiredToken === token,
+        renewalTimer.token,
+        { timeout: 90_000 },
+      );
+      const timerWaitElapsed = Date.now() - timerWaitStarted;
+      assert.ok(
+        timerWaitElapsed >= scheduledDelay - 2000,
+        "natural browser renewal timer is not accelerated by the E2E harness",
+      );
+      await page.waitForFunction(
+        ({ token, replacementPeerIndex }) =>
+          document.body.dataset.state === "connected" &&
+          window.__testTurnRenewalPeerEvents.some(
+            (event) => event.token === token && event.peerIndex === replacementPeerIndex,
+          ) &&
+          window.__testPeers[replacementPeerIndex]?.connectionState === "connected",
+        { token: renewalTimer.token, replacementPeerIndex: peersBeforeRenewal },
+        { timeout: 30000 },
+      );
+      await page.waitForFunction(
+        (previousPeerIndex) =>
+          window.__testPeers[previousPeerIndex]?.connectionState === "closed",
+        peersBeforeRenewal - 1,
+        { timeout: 5000 },
+      );
+      await waitForVideo(page);
+      await waitForAudio(page);
+      turnCredentialRenewalFrames = await waitForDecodedFrames(
+        page,
+        10,
+        peersBeforeRenewal,
+      );
+      await until(
+        () =>
+          events.filter((event) => event.type === "status" && event.state === "connected")
+            .length > hostConnectionsBeforeRenewal,
+        `host renegotiates after automatic short-TTL TURN renewal ${cycle + 1}`,
+      );
+      await until(
+        () => turnCredentialFingerprints.length > credentialsBeforeRenewal,
+        `viewer receives fresh credentials after short-TTL renewal ${cycle + 1}`,
+      );
+      const renewedCredential = turnCredentialFingerprints.at(-1);
+      assert.notEqual(
+        renewedCredential,
+        previousCredential,
+        `automatic short-TTL renewal ${cycle + 1} replaces the TURN credentials`,
+      );
+      assert.deepEqual(await selectedCandidate(page), { local: "relay", remote: "relay" });
+      turnCredentialRenewalResults.push({
+        cycle: cycle + 1,
+        timerToken: renewalTimer.token,
+        scheduledDelayMs: scheduledDelay,
+        timerWaitElapsedMs: timerWaitElapsed,
+        decodedFrames: turnCredentialRenewalFrames,
+      });
+    }
   }
 
   const secondaryVideo = page.locator('.remote-screen-tile[data-screen="1"] video');
@@ -1748,6 +1868,7 @@ try {
         viewerReleaseDelivered,
         turnCredentialsRefreshed,
         turnCredentialRenewalFrames,
+        turnCredentialRenewalResults,
         suspendedHostRecoveryFrames,
         suspendedHostRecoveryAudio,
         recoveryFrames,
@@ -1802,7 +1923,7 @@ try {
                   ? []
                   : ["stale relay candidate stats do not trigger renewal after selected direct-pair stats"]),
                 shortTurnCredentialTTL
-                  ? "one-minute TURN credential timer fires automatically and recovers video with fresh credentials"
+                  ? `${turnCredentialRenewalResults.length} natural one-minute TURN credential renewals recover video with fresh credentials`
                   : "accelerated browser renewal timer fires and recovers video with fresh TURN credentials",
               ]
             : []),

@@ -416,6 +416,44 @@ go vet -buildvcs=false ./...
 macOS 잠자기/잠금/화면 분리 또는 배포된 relay는 확인하지 않습니다. 이 항목들은 가상 시험 범위 밖에
 남아 있으므로 AD-006은 계속 열어 둡니다.
 
+### AD-006 짧은 TTL 반복 TURN 갱신 soak (2026-12-11)
+
+Cloud Linux `scripts/e2e.mjs`에 `E2E_TURN_RENEWAL_CYCLES`를 추가했습니다. 1–12의 값만 허용하며,
+`E2E_TURN_CREDENTIAL_TTL=1m` forced-TURN 시험에만 적용됩니다. 각 cycle에서 E2E는 예약된 timer를
+압축하거나 호출하지 않고 실제 browser timeout event를 기다리고, 관측 대기 시간이 예약값보다 2초 이상
+짧아지지 않았는지 확인합니다. 이어 새 signaling 인증·TURN username fingerprint·relay peer, 새 peer의
+영상 10프레임 이상, 이전 peer의 `connectionState=closed`를 확인합니다.
+
+첫 독립 리뷰에서 일반 연결의 45초 timeout이 renewal timer로 오인될 수 있다는 점을 찾아냈습니다.
+E2E는 이제 `ready` 응답에 있는 TURN username 만료 시각으로 production renewal delay를 다시 계산하고,
+그 값과 일치하는 50–60초 timer만 잡습니다. 취소된 timer capture는 지우며, 각 실행에 고유 token을 붙여
+현재 peer·유효한 자격 증명·해당 token의 callback 실행이 한 cycle에 속하는지 확인합니다. Token 발화 뒤
+생성된 replacement peer를 token과 peer index로 기록하고, 이전 peer가 닫힌 뒤 해당 새 peer가 연결됨을 확인합니다.
+
+Pion loopback TURN 시험 명령:
+
+```sh
+TMPDIR=/dev/shm/aerodesk-e2e-tmp \
+  E2E_TURN=1 \
+  E2E_TURN_CREDENTIAL_TTL=1m \
+  E2E_TURN_RENEWAL_CYCLES=12 \
+  node scripts/e2e.mjs
+```
+
+12 cycle 모두 통과했습니다. 각 credential의 browser timer 예약은 약 53–54초였고, 실제 대기는 약 52–54초로
+예약값보다 2초 이상 짧아지지 않았습니다. 각 token으로 생성된 replacement peer에서 영상 10프레임 이상을
+디코딩했습니다. 합성 H.264 전체 127프레임이 디코딩됐습니다.
+
+같은 E2E를 loopback-only Debian Coturn 4.6.1 UDP server에 연결해 반복했습니다. 임시 `coturn` package와
+runtime libraries를 `/dev/shm`에 풀어 실행했으며, server URL은 `turn:127.0.0.1:49300?transport=udp`였습니다.
+12 cycle 모두 `relay/relay`와 `relayProtocol=udp`에서 통과했고 각 새 credential로 TURN allocation·영상 10프레임 이상을
+확인했습니다. 전체 합성 영상은 129프레임을 디코딩했습니다. 저장소가 사용하는 Coturn 4.19.2 Docker harness는
+VFS 저장공간이 없어 실행되지 않았으므로, 이번 수동 검증이 해당 이미지의 동작을 대체하지 않습니다.
+
+이 약 11분짜리 반복 시험은 계획된 TURN 재인증과 peer 교체를 스트레스합니다. 실제 12시간 사용·RSS 누적,
+만료 시각까지의 장기 운영, coturn 4.19.2 container, 운영 외부망, macOS native sleep/lock/display는 검증하지
+않았으므로 AD-006은 계속 미완료입니다.
+
 ### AD-009 로컬 TURN/TLS 구성 (2026-12-07)
 
 `./scripts/test-turn-tls.sh`와 `AERODESK_TEST_TURN_TLS_PORT=443 ./scripts/test-turn-tls.sh`가
