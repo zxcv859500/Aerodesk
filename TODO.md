@@ -469,6 +469,17 @@ UI는 Microsoft Remote Desktop처럼 PC 목록과 원격 세션을 분리하는 
     저장공간 부족으로 컨테이너 생성 전에 중단됐습니다. 따라서 고정 이미지 coturn 4.19.2 시험과 실제 12h
     만료·운영 외부망은 미검증이며 AD-015는 미완료입니다. 상세 결과와 제한은
     [짧은 TTL 검증 기록](docs/validation.md#ad-015-짧은-ttl-자동-갱신-2026-12-11)에 있습니다.
+  - PR [#107](https://github.com/zxcv859500/Aerodesk/pull/107) 병합 기록 (2026-12-11): 최종 head
+    `747ec80e8598498f1e0a9d4e8e1af9c1010f8e4c`에서 독립 리뷰가 E2E의 2m 입력과 60초 assertion 충돌을 찾아
+    E2E TTL 입력을 1m로 제한했습니다. 같은 리뷰어의 재리뷰는 수정이 맞고 새 실행 가능 지적이 없다고
+    확인했습니다 ([1차 기록](https://github.com/zxcv859500/Aerodesk/pull/107#issuecomment-7615451803),
+    [재리뷰](https://github.com/zxcv859500/Aerodesk/pull/107#issuecomment-7615492135)). 수정 후 Pion 1m E2E,
+    Debian Coturn 4.6.1 loopback UDP E2E와 만료 HMAC username 거부, Go race/vet/build, 웹 26/26,
+    Compose 설정 파싱이 통과했습니다. `[skip ci]`로 Actions를 건너뛰었고 GitHub status는 없으며 로컬 결과를
+    status check로 취급하지 않습니다. 미해결 review thread는 없었습니다. PR은 squash merge commit
+    `288dfbe72169936a5711b6f1e95a73b798d5211b`로 병합됐고 GitHub의 Merged 상태 및 `origin/main` ancestry에서
+    확인했습니다. Coturn 4.19.2 Docker harness, 실제 12h 만료, 운영 외부망과 native session은 미검증이라
+    AD-015는 미완료입니다.
   - PR [#106](https://github.com/zxcv859500/Aerodesk/pull/106) 병합 기록 (2026-12-11): 최종 head
     `b2da1d72f3ec51be968fd897f21d4b01f9e67188`의 첫 독립 리뷰에서 영상 임계값 5/10 불일치를 찾아
     E2E에서 최소 10프레임을 강제하도록 수정했습니다. 같은 리뷰어의 재리뷰는 해결을 확인하고 추가
