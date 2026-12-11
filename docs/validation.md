@@ -215,6 +215,28 @@ Playwright Chromium과 Docker로 만든 두 바이너리를 사용한 E2E도 두
 않습니다. 따라서 AD-026 게이트만 완료 처리하고 AD-001·AD-002·AD-004·AD-013·AD-005의
 하드웨어·외부 검증 기준은 계속 미완료로 둡니다.
 
+### AD-004 coturn TURN/UDP·TURN/TCP 가상 미디어 경로 (2026-12-11)
+
+`npm run test:e2e:coturn`은 로컬 Docker의 `coturn/coturn:4.19.2-r0`를 host network로
+실행하되 listener와 relay를 `127.0.0.1`에만 바인딩합니다. UDP 시험은 TURN listener를 열고
+`transport=udp`를 사용하고 ICE relay-only 정책을 적용합니다. TCP 시험은 coturn의 UDP client listener를
+끄고 `transport=tcp`를 사용하며 Chromium의 `disable_non_proxied_udp` 정책으로 peer 간 직접 UDP를
+차단합니다. 양쪽 WebRTC peer는 두 경우 모두 TURN relay candidate만 사용합니다. Playwright ICE 통계에서 `relay/relay`,
+각 요청과 일치하는 `relayProtocol=udp` 또는 `tcp`, TURN URL transport를 확인했습니다. coturn의
+relay allocation 사이에서 전달되는 loopback UDP relay는 유지됩니다.
+
+Cloud Linux Docker의 UDP·TCP 두 경로 검증은 coturn 경유 합성 1280×720 H.264 158–160프레임 decode, 합성 Opus audio,
+keyboard/pointer/wheel/clipboard 입력, 두 video track, signaling 재접속 후 새 peer 영상 10프레임,
+relay 프로세스 재시작 후 새 peer 영상 10프레임, 재접속 자격 증명 갱신과 계획된 TURN refresh 뒤
+새 peer 영상 8프레임을 확인했습니다. 회귀 시나리오 전체가 통과했습니다. 최초 실행에서는
+rootless Docker의 UID mapping으로 임시 coturn 설정 파일이 읽히지 않았고, private temp directory
+안의 bind-mounted 설정을 coturn 프로세스가 읽도록 조정한 뒤 통과했습니다. E2E의 실패한 경로
+assertion도 external coturn 실행에서 local Pion fixture 재시작을 건너뛰도록 고쳤습니다.
+
+이는 같은 Linux host의 loopback TCP/UDP로 실행한 software-path 시험입니다. 실제 서로 다른
+인터넷·NAT 환경, OS firewall 정책, TURN/TCP의 공인망 왕복, Mac 캡처·입력은 확인하지 않았습니다.
+따라서 AD-004는 미완료입니다.
+
 ### AD-015 가상 signaling 복구·relay 재기동 (2026-12-07)
 
 AD-015에서 자동 재접속으로 검증할 수 있는 범위를 Cloud Linux에서 시험했습니다. `npm --prefix
