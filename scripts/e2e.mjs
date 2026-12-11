@@ -560,12 +560,23 @@ try {
       window.__testHeldRecoveryTimer = null;
       window.__testCaptureTurnRenewal = forceTURN;
       window.__testTurnRenewal = null;
+      window.__testTurnRenewalFired = false;
       window.__testRunTurnRenewal = () => {
         const renewal = window.__testTurnRenewal;
         if (!renewal) throw new Error("scheduled TURN credential renewal was not found");
         window.__testTurnRenewal = null;
         originalClearTimeout(renewal.id);
         renewal.callback();
+      };
+      window.__testAccelerateTurnRenewal = (delay = 10) => {
+        const renewal = window.__testTurnRenewal;
+        if (!renewal) throw new Error("scheduled TURN credential renewal was not found");
+        window.__testTurnRenewal = null;
+        originalClearTimeout(renewal.id);
+        originalSetTimeout(() => {
+          window.__testTurnRenewalFired = true;
+          renewal.callback();
+        }, delay);
       };
       window.setTimeout = (callback, delay, ...args) => {
         if (window.__testHoldNextRecoveryTimer && delay === 1000) {
@@ -1577,7 +1588,12 @@ try {
     ).length;
     const credentialsBeforeRenewal = turnCredentialFingerprints.length;
     const previousCredential = turnCredentialFingerprints.at(-1);
-    await page.evaluate(() => window.__testRunTurnRenewal());
+    await page.evaluate(() => window.__testAccelerateTurnRenewal());
+    await page.waitForFunction(
+      () => window.__testTurnRenewalFired,
+      null,
+      { timeout: 5000 },
+    );
     await page.waitForFunction(
       (previousPeers) =>
         document.body.dataset.state === "connected" &&
@@ -1587,7 +1603,7 @@ try {
     );
     await waitForVideo(page);
     await waitForAudio(page);
-    turnCredentialRenewalFrames = await waitForDecodedFrames(page);
+    turnCredentialRenewalFrames = await waitForDecodedFrames(page, 10);
     await until(
       () =>
         events.filter((event) => event.type === "status" && event.state === "connected")
@@ -1716,7 +1732,7 @@ try {
           ...(forceTURN
             ? [
                 "stale relay candidate stats do not trigger renewal after selected direct-pair stats",
-                "planned viewer TURN credential renewal and video recovery",
+                "accelerated browser renewal timer fires and recovers video with fresh TURN credentials",
               ]
             : []),
           "mobile layout",
