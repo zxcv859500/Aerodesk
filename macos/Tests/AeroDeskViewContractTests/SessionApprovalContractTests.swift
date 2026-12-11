@@ -35,6 +35,47 @@ final class SessionApprovalContractTests: XCTestCase {
         XCTAssertEqual(try deny.role(), .destructive)
     }
 
+    func testApprovalControlRemainsAccessibleAndOperableAtAccessibility5() async throws {
+        let challenge = fixtureChallenge()
+        let decisionRequested = expectation(description: "large-type approval reaches the injected decision handler")
+        let hostStarted = expectation(description: "large-type approval forwards the grant to the host")
+        let model = PairingManager(initialSessionApprovals: [challenge]) { received, approve in
+            XCTAssertEqual(received.sessionID, challenge.sessionID)
+            XCTAssertTrue(approve)
+            decisionRequested.fulfill()
+            return DirectorySessionDecision(
+                sessionID: challenge.sessionID,
+                state: "approved",
+                expiresAt: challenge.expiresAt + 3600,
+                authorization: "accessibility5-test-grant"
+            )
+        }
+        let actions = SessionApprovalActions(
+            model: model,
+            challenge: challenge,
+            relayAddress: "https://relay.example",
+            isHostBusy: false,
+            keyboardShortcutNumber: 2,
+            onSessionApproved: { received, authorization in
+                XCTAssertEqual(received.sessionID, challenge.sessionID)
+                XCTAssertEqual(authorization, "accessibility5-test-grant")
+                hostStarted.fulfill()
+            }
+        )
+        let view = try actions.dynamicTypeSize(.accessibility5).inspect()
+        let approve = try view.find(button: "승인 ⌘⌥2")
+        let deny = try view.find(button: "거절 ⌘⌃2")
+
+        XCTAssertEqual(try approve.accessibilityLabel().string(), "기기 \(challenge.clientID.prefix(12)) 세션 요청 승인")
+        XCTAssertEqual(try approve.accessibilityHint().string(), "키보드 단축키 ⌘⌥2")
+        XCTAssertEqual(try deny.accessibilityLabel().string(), "기기 \(challenge.clientID.prefix(12)) 세션 요청 거절")
+        XCTAssertEqual(try deny.accessibilityHint().string(), "키보드 단축키 ⌘⌃2")
+
+        try approve.tap()
+        await fulfillment(of: [decisionRequested, hostStarted], timeout: 2)
+        XCTAssertEqual(model.sessionApprovalStatus, "세션 연결 요청을 승인했습니다.")
+    }
+
     func testBusyHostExplainsWhyApprovalCannotRunAndKeepsControlAccessible() async throws {
         let challenge = fixtureChallenge()
         let decisionRequested = expectation(description: "busy approval never reaches the directory")
