@@ -522,6 +522,14 @@ UI는 Microsoft Remote Desktop처럼 PC 목록과 원격 세션을 분리하는 
     확인합니다. 이어 host 종료 뒤 peer/room map이 비는 것을 검사합니다. 연결 제한 60회보다
     낮은 횟수로 수행한 signaling 상태 정리 시험이며 heap/RSS, 12시간 경과, TURN 프로세스,
     영상·입력, 네트워크 전환 또는 Mac 잠자기 동작은 확인하지 않습니다.
+  - Linux relay lifecycle soak (2026-12-11): 전용 통합 시험에서 200개의 host/viewer 세션을 만들고
+    합성 offer/answer signaling 메시지를 전달한 뒤 연결을 닫았습니다. host-first와 viewer-first 종료를 번갈아 확인하며 매 회차
+    고유 session ID와 빈 peer/room/pending 상태를 검사하고, viewer-first 회차의 `peer-left` session ID와
+    host-first 회차의 viewer 종료를 확인했습니다. loopback IPv4
+    주소 8개를 사용해 각 주소의 접속 횟수를 기본 60회 burst 한도 이내로 유지했습니다. Go 1.27.4에서
+    새 race 시험, 전체 `go test -buildvcs=false -race -gcflags='github.com/kazzmir/opus-go/...=-d=checkptr=0' ./...`,
+    `go vet -buildvcs=false ./...`가 통과했습니다. 이 합성 signaling 시험은 장기 RSS/FD 누적, 실제 영상·입력, 운영 relay,
+    네트워크 전환, 12시간 만료 또는 macOS 잠자기를 검증하지 않으며 AD-006은 계속 미완료입니다.
   - Cloud signaling/input fault injection (2026-12-07): 합성 영상 E2E에서 KeyB keydown 뒤
     viewer signaling WebSocket을 닫았습니다. 시험용 telemetry ID로 viewer의 명시적 release 전송과
     host 수신을 peer teardown release와 구별했습니다. direct `host/host`와 forced TURN `relay/relay`
