@@ -23,10 +23,8 @@ image=${AERODESK_COTURN_IMAGE:-coturn/coturn:4.19.2-r0}
 tls_port=${AERODESK_TEST_TURN_TLS_PORT:-5349}
 
 test_dir=$(mktemp -d)
-chmod 755 "$test_dir"
 container_name="aerodesk-turn-tls-test-$$"
 network_name="aerodesk-turn-tls-test-$$"
-turn_secret=$(openssl rand -hex 32)
 cleanup() {
   docker_local stop "$container_name" >/dev/null 2>&1 || true
   docker_local rm "$container_name" >/dev/null 2>&1 || true
@@ -37,6 +35,8 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
+chmod 755 "$test_dir"
+turn_secret=$(openssl rand -hex 32)
 install -m 755 deploy/turn-entrypoint.sh "$test_dir/turn-entrypoint.sh"
 cat > "$test_dir/start-coturn.sh" <<'CONTAINER_SCRIPT'
 #!/bin/sh
@@ -100,7 +100,7 @@ turn_client() {
   docker_local run --rm --network "$network_name" --read-only \
     --tmpfs /tmp:size=8m,mode=1777 \
     --mount "type=bind,src=$test_dir/fullchain.pem,dst=/tmp/fullchain.pem,readonly" \
-    --entrypoint /usr/bin/turnutils_uclient "$image" "$@"
+    --entrypoint /usr/bin/timeout "$image" 15s /usr/bin/turnutils_uclient "$@"
 }
 
 verified=0
@@ -138,10 +138,15 @@ else
   exit 1
 fi
 
-allocation_output=$(turn_client -S -t -p "$tls_port" -Y alloc -n 1 \
-  -W "$turn_secret" -E /tmp/fullchain.pem turn-test 2>&1)
-if ! printf '%s\n' "$allocation_output" | grep -q 'total_allocations=1'; then
-  echo "TURN/TLS authenticated allocation failed." >&2
+if allocation_output=$(turn_client -S -t -p "$tls_port" -Y alloc -n 1 \
+  -W "$turn_secret" -E /tmp/fullchain.pem turn-test 2>&1); then
+  allocation_status=0
+else
+  allocation_status=$?
+fi
+if [[ "$allocation_status" -ne 0 ]] || \
+  ! printf '%s\n' "$allocation_output" | grep -q 'total_allocations=1'; then
+  echo "TURN/TLS authenticated allocation failed (client exit $allocation_status)." >&2
   printf '%s\n' "$allocation_output" >&2
   exit 1
 fi
