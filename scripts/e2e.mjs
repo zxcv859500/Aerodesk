@@ -59,6 +59,19 @@ async function until(predicate, label, timeout = 15000) {
   }
   throw new Error(`Timed out: ${label}`);
 }
+async function waitForStoppedProcess(child, label) {
+  assert.ok(child.pid, "host process has a PID");
+  await until(async () => {
+    if (child.exitCode !== null || child.signalCode !== null) return false;
+    try {
+      const status = await readFile(`/proc/${child.pid}/status`, "utf8");
+      return /^State:\s+T(?:\s|$)/m.test(status);
+    } catch (error) {
+      if (error.code === "ENOENT") return false;
+      throw error;
+    }
+  }, label, 5000);
+}
 async function unusedPort() {
   const socket = net.createServer();
   await new Promise((resolve) => socket.listen(0, "127.0.0.1", resolve));
@@ -247,6 +260,44 @@ async function waitForAudio(page, minimumPackets = 20) {
       stat.type === "inbound-rtp" && (stat.kind === "audio" || stat.mediaType === "audio") &&
       (stat.packetsReceived ?? 0) >= required && (stat.bytesReceived ?? 0) > 1000);
   }, minimumPackets, { timeout: 15000 });
+}
+async function waitForDecodedAudio(page, previousPeerCount) {
+  const result = await page.waitForFunction((minimumPeers) => {
+    const peers = window.__testPeers;
+    if (!peers || peers.length <= minimumPeers) return false;
+    const pc = peers.at(-1);
+    const track = pc
+      .getReceivers()
+      .find((receiver) => receiver.track?.kind === "audio")?.track;
+    const context = window.__audioProbe?.context;
+    if (!track || track.readyState !== "live" || context?.state !== "running")
+      return false;
+    window.__audioRecoveryProbes ??= new WeakMap();
+    let probe = window.__audioRecoveryProbes.get(track);
+    if (!probe) {
+      try {
+        const source = context.createMediaStreamSource(new MediaStream([track]));
+        const analyser = context.createAnalyser();
+        const silentMonitor = context.createGain();
+        analyser.fftSize = 2048;
+        silentMonitor.gain.value = 0;
+        source.connect(analyser);
+        analyser.connect(silentMonitor);
+        silentMonitor.connect(context.destination);
+        probe = { analyser };
+        window.__audioRecoveryProbes.set(track, probe);
+      } catch {
+        return false;
+      }
+    }
+    const samples = new Float32Array(probe.analyser.fftSize);
+    probe.analyser.getFloatTimeDomainData(samples);
+    const rms = Math.sqrt(
+      samples.reduce((sum, value) => sum + value * value, 0) / samples.length,
+    );
+    return rms > 0.002 ? { peerCount: peers.length, trackId: track.id, rms } : false;
+  }, previousPeerCount, { timeout: 15000 });
+  return result.jsonValue();
 }
 async function startTurnFixture(secret, port = 0) {
   let assignedPort = null;
@@ -1204,6 +1255,97 @@ try {
     false,
     "remote control remains disabled after signaling error recovery",
   );
+  let suspendedHostRecoveryFrames = null;
+  let suspendedHostRecoveryAudio = null;
+  if (process.platform === "linux") {
+    const peersBeforeSuspend = await page.evaluate(() => window.__testPeers.length);
+    const hostReadyBeforeSuspend = events.filter(
+      (event) => event.type === "status" && event.state === "ready",
+    ).length;
+    const hostConnectionsBeforeSuspend = events.filter(
+      (event) => event.type === "status" && event.state === "connected",
+    ).length;
+    const signalEventsBeforeSuspend = signalEvents.length;
+    const hostCredentialCountBeforeSuspend = turnCredentialFingerprints.length;
+    const previousHostCredential = turnCredentialFingerprints.at(-1);
+    assert.ok(host.kill("SIGSTOP"), "host process enters virtual suspend");
+    try {
+      await waitForStoppedProcess(host, "host process reaches SIGSTOP state");
+      hostGateProxy.pause();
+      await page.waitForFunction(
+        () => document.body.dataset.state === "recovering",
+        null,
+        { timeout: 10000 },
+      );
+      await until(
+        () =>
+          signalEvents.slice(signalEventsBeforeSuspend).some(
+            (event) => event.direction === "framesent" && event.type === "hello",
+          ),
+        "viewer retries signaling while host process is suspended",
+      );
+      await until(
+        () =>
+          signalEvents.slice(signalEventsBeforeSuspend).some(
+            (event) => event.viewerMissingHost,
+          ),
+        "relay confirms viewer retried before host re-authentication",
+      );
+      await waitForStoppedProcess(host, "host remains stopped through viewer retry");
+      assert.equal(host.exitCode, null, "host process remains suspended, not exited");
+    } finally {
+      hostGateProxy.resume();
+      if (host.exitCode === null && host.signalCode === null) host.kill("SIGCONT");
+    }
+    await page.waitForFunction(
+      (previousPeers) =>
+        document.body.dataset.state === "connected" &&
+        window.__testPeers.length > previousPeers,
+      peersBeforeSuspend,
+      { timeout: 25000 },
+    );
+    await waitForVideo(page);
+    await waitForAudio(page);
+    suspendedHostRecoveryAudio = await waitForDecodedAudio(page, peersBeforeSuspend);
+    suspendedHostRecoveryFrames = await waitForDecodedFrames(page);
+    await until(
+      () => events.filter(
+        (event) => event.type === "status" && event.state === "ready",
+      ).length > hostReadyBeforeSuspend,
+      "host re-authenticates after virtual suspend and signaling network loss",
+    );
+    await until(
+      () => events.filter(
+        (event) => event.type === "status" && event.state === "connected",
+      ).length > hostConnectionsBeforeSuspend,
+      "host renegotiates after virtual suspend and signaling network loss",
+    );
+    if (forceTURN) {
+      await until(
+        () => turnCredentialFingerprints.length > hostCredentialCountBeforeSuspend,
+        "TURN credentials are reissued after virtual suspend recovery",
+      );
+      assert.notEqual(
+        turnCredentialFingerprints.at(-1),
+        previousHostCredential,
+        "virtual suspend recovery uses fresh TURN credentials",
+      );
+      assert.deepEqual(await selectedCandidate(page), { local: "relay", remote: "relay" });
+    } else {
+      const directCandidate = await selectedCandidate(page);
+      assert.ok(
+        directCandidate &&
+          directCandidate.local !== "relay" &&
+          directCandidate.remote !== "relay",
+        "direct recovery does not select a relayed ICE candidate",
+      );
+    }
+    assert.equal(
+      await controlToggle.isChecked(),
+      false,
+      "remote control remains disabled after virtual suspend recovery",
+    );
+  }
   const peersBeforeRelayRestart = await page.evaluate(
     () => window.__testPeers.length,
   );
@@ -1523,6 +1665,8 @@ try {
         viewerReleaseDelivered,
         turnCredentialsRefreshed,
         turnCredentialRenewalFrames,
+        suspendedHostRecoveryFrames,
+        suspendedHostRecoveryAudio,
         recoveryFrames,
         webSocketErrorRecoveryFrames,
         relayRestartFrames,
@@ -1553,6 +1697,14 @@ try {
           "disconnect/reconnect",
           "automatic recovery after viewer signaling socket closes",
           "automatic recovery after an established signaling WebSocket error",
+          ...(suspendedHostRecoveryFrames !== null
+            ? [
+                "Linux process suspend and loopback signaling loss followed by host/viewer/video recovery",
+              ]
+            : []),
+          ...(suspendedHostRecoveryAudio !== null
+            ? ["AudioContext confirms decoded samples from the recovered Linux suspend peer"]
+            : []),
           "host teardown releases held input; viewer message delivery tracked separately",
           "viewer retries before host re-authentication after active relay restart",
           "host re-registration gated until viewer retry is observed",
