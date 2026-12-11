@@ -356,6 +356,31 @@ timestamp가 한 시간 지난 credential은 allocation이 거부됐습니다. �
 고정 이미지 Coturn 4.19.2 전체 harness, 운영 12h 만료, 외부망 전환 및 paired native session은 확인하지
 않았으므로 AD-015는 미완료입니다.
 
+### AD-015 paired native session authorization 만료 (2026-12-11)
+
+Go 1.27.4 Linux runner의 directory 통합 시험은 승인된 pairing으로 session challenge를 만들고 host가
+서명해 승인한 뒤, host/viewer audience별 grant가 같은 1시간 만료 시각을 갖는지 확인합니다. 가짜 시계를
+만료 시각으로 옮기면 두 grant의 서명 검증이 모두 실패하고 directory가 저장된 challenge·nonce·grant를
+지우며, relay gate가 session을 비활성화하고 host가 busy 상태에서 풀리는지 검사합니다. 만료 session의
+status 조회는 404이며 authorization을 돌려주지 않습니다. 새 challenge는 새 session ID를 발급하고, 그 ID로
+보낸 새 session request가 host의 pending 목록에 나타납니다. 새 요청은 자동 승인되지 않고 host 승인을 기다립니다.
+
+Relay 통합 시험은 5초짜리 동일 session grant로 host와 viewer를 모두 연결하고 만료 timer가 두 WebSocket을
+닫은 뒤 native room을 제거하는지 확인합니다. 기존 Cloud Docker Go 1.27.4 runner에서 아래 검증을 통과했습니다.
+Docker VFS 저장공간이 가득 차 새 컨테이너를 만들 수 없어 변경된 두 test file을 Go overlay로 전달하고
+`TMPDIR=/dev`를 사용했습니다. runner의 `internal/directory`·`internal/relay` production sources는 작업 기준
+commit과 동일합니다. 이는 로컬 검증이며 GitHub status check가 아닙니다.
+
+```sh
+go test -race -buildvcs=false -gcflags='github.com/kazzmir/opus-go/...=-d=checkptr=0' ./internal/directory ./internal/relay
+go test -race -buildvcs=false -gcflags='github.com/kazzmir/opus-go/...=-d=checkptr=0' -run '^TestNativeSessionAuthorizationExpiryClosesPairedRelayPeers$' -count=3 ./internal/relay
+go vet -buildvcs=false -gcflags='github.com/kazzmir/opus-go/...=-d=checkptr=0' ./internal/directory ./internal/relay
+```
+
+이들은 서명·directory·relay lifecycle을 가상 시계와 짧은 만료 timer로 검사합니다. 실제 1시간 경과,
+Windows/macOS native UI의 만료 표시와 새 host 승인 흐름, 외부 network 또는 배포 relay는 확인하지 않습니다.
+자동 grant 갱신이나 host 재승인 정책 변경을 뜻하지 않으므로 AD-015는 계속 미완료입니다.
+
 ### AD-006 Cloud signaling 중단 시 입력 해제 (2026-12-07)
 
 Cloud Linux의 `scripts/e2e.mjs`에서 연결을 수동 복구한 뒤 제어 모드를 켜고 `KeyB` keydown을

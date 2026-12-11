@@ -100,7 +100,12 @@ func (h *harness) viewer(t *testing.T) *websocket.Conn {
 
 func closed(t *testing.T, c *websocket.Conn) {
 	t.Helper()
-	_ = c.SetReadDeadline(time.Now().Add(2 * time.Second))
+	closedBy(t, c, time.Now().Add(2*time.Second))
+}
+
+func closedBy(t *testing.T, c *websocket.Conn, deadline time.Time) {
+	t.Helper()
+	_ = c.SetReadDeadline(deadline)
 	if _, _, err := c.ReadMessage(); err == nil {
 		t.Fatal("expected closed WebSocket")
 	} else if e, ok := err.(interface{ Timeout() bool }); ok && e.Timeout() {
@@ -622,18 +627,24 @@ func TestNativeSessionOriginAllowsOnlyReservedEmbeddedViewerOrigin(t *testing.T)
 	}
 }
 
-func TestNativeSessionAuthorizationExpiryClosesIdleRelayPeer(t *testing.T) {
+func TestNativeSessionAuthorizationExpiryClosesPairedRelayPeers(t *testing.T) {
 	serverPublic, serverPrivate, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}
-	claims := sessionauth.Claims{
+	hostClaims := sessionauth.Claims{
 		Version: 1, Audience: "host", SessionID: strings.Repeat("a", 32),
 		ClientID: strings.Repeat("b", 64), HostID: strings.Repeat("c", 64), PairID: strings.Repeat("d", 32),
 		ClientNonce: strings.Repeat("e", 64), ServerNonce: strings.Repeat("f", 64), HostNonce: strings.Repeat("1", 64),
-		Approval: "approved", IssuedAt: time.Now().Unix(), ExpiresAt: time.Now().Add(3 * time.Second).Unix(),
+		Approval: "approved", IssuedAt: time.Now().Unix(), ExpiresAt: time.Now().Add(5 * time.Second).Unix(),
 	}
-	token, err := sessionauth.Sign(serverPrivate, claims)
+	hostToken, err := sessionauth.Sign(serverPrivate, hostClaims)
+	if err != nil {
+		t.Fatal(err)
+	}
+	viewerClaims := hostClaims
+	viewerClaims.Audience = "viewer"
+	viewerToken, err := sessionauth.Sign(serverPrivate, viewerClaims)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -642,20 +653,22 @@ func TestNativeSessionAuthorizationExpiryClosesIdleRelayPeer(t *testing.T) {
 		c.SessionActive = func(string) bool { return true }
 	})
 	host := h.dial(t, false)
-	send(t, host, message{Type: "session", Role: "host", Room: claims.SessionID, Authorization: token})
+	send(t, host, message{Type: "session", Role: "host", Room: hostClaims.SessionID, Authorization: hostToken})
 	read(t, host, "ready")
+	viewer := h.dial(t, true)
+	send(t, viewer, message{Type: "session", Role: "viewer", Room: hostClaims.SessionID, Authorization: viewerToken})
+	read(t, viewer, "ready")
+	read(t, host, "peer-joined")
+	read(t, viewer, "peer-joined")
 
-	_ = host.SetReadDeadline(time.Unix(claims.ExpiresAt, 0).Add(2 * time.Second))
-	if _, _, err := host.ReadMessage(); err == nil {
-		t.Fatal("relay peer remained connected after its session authorization expired")
-	} else if timeout, ok := err.(interface{ Timeout() bool }); ok && timeout.Timeout() {
-		t.Fatal("relay did not close the peer at session authorization expiry")
-	}
+	closeDeadline := time.Unix(hostClaims.ExpiresAt, 0).Add(2 * time.Second)
+	closedBy(t, host, closeDeadline)
+	closedBy(t, viewer, closeDeadline)
 	h.server.mu.Lock()
-	_, roomStillActive := h.server.rooms["session:"+claims.SessionID]
+	_, roomStillActive := h.server.rooms["session:"+hostClaims.SessionID]
 	h.server.mu.Unlock()
 	if roomStillActive {
-		t.Fatal("expired native session remained in the relay room map")
+		t.Fatal("expired paired native session remained in the relay room map")
 	}
 }
 
