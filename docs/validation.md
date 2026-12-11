@@ -1444,3 +1444,18 @@ secret 사용 경계를 검사했습니다. Linux/macOS `run` 블록에 `bash -n
 이번 Cloud executor에는 macOS `codesign`/`notarytool`과 Windows PowerShell/Authenticode 인증서가 없어 signed
 workflow를 실행하지 않았습니다. 서명된 산출물·notarization ticket·Gatekeeper/SmartScreen 신뢰 또는 clean
 Windows 설치 시험 결과는 아직 없으며 AD-008은 미완료입니다.
+
+
+## AD-033 Accessibility 5 headless approval contract (2026-12-11)
+
+`SessionApprovalContractTests.testApprovalControlRemainsAccessibleAndOperableAtAccessibility5` applies SwiftUI's
+`.dynamicTypeSize(.accessibility5)` value and inspects the approval controls with ViewInspector. It checks their
+accessible names and hints, taps the approval action, and waits for the injected decision handler to return an
+approval and for the approved grant to reach the host callback. macOS 15 hosted CI run [#48702577299](https://github.com/zxcv859500/Aerodesk/actions/runs/48702577299)
+passed the existing Swift tests, this new headless contract test, Apple Silicon app packaging, and DMG lifecycle. Linux,
+Windows, and release-asset checksum jobs also passed. The run tested code head
+`839048a5a313b768f53e60f67f8e272db6efd14b`.
+
+This is a SwiftUI value/action contract test. ViewInspector does not render the accessibility-sized layout or exercise
+AppKit's accessibility tree, actual keyboard events, VoiceOver, permissions, or a physical Mac. Those behaviors remain
+unverified; AD-033 stays open.

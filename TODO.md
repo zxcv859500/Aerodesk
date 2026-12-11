@@ -1447,6 +1447,14 @@ UI는 Microsoft Remote Desktop처럼 PC 목록과 원격 세션을 분리하는 
     확인했습니다. 이 PR은 headless SwiftUI 값 계약을 검증합니다. OS 접근성 트리, 실제 키 이벤트 전달,
     큰 글자 레이아웃과 VoiceOver는 확인하지 않았습니다. AD-033은 미완료로 유지하고 가능한 가상 검증을 계속합니다.
     실기기 UI 확인은 계획하지 않습니다.
+    2026-12-11 가상 후속 시험: `SessionApprovalContractTests`에서 화면 값을 `.accessibility5`로 설정한 뒤
+    승인·거절 버튼의 접근성 이름·힌트를 확인하고 승인 버튼 탭 시 주입한 결정 핸들러가 승인 결과를 반환해
+    host에 grant가 전달되는지 검사하도록 추가했습니다. workflow_dispatch run
+    [#48702577299](https://github.com/zxcv859500/Aerodesk/actions/runs/48702577299)의 Linux·Windows·macOS 및
+    checksum 검증 job이 모두 성공했고, macOS에서 기존 Swift 계약 테스트와 새 Accessibility 5 계약 테스트,
+    Apple Silicon 앱/DMG lifecycle이 통과했습니다. 이 시험은 ViewInspector 값 계약만 확인하며 실제 큰 글자
+    레이아웃, OS 접근성 트리, 키 이벤트·VoiceOver는 검증하지 않습니다. 정확한 코드 head는
+    `839048a5a313b768f53e60f67f8e272db6efd14b`입니다. PR 리뷰·병합은 아직 남아 AD-033은 미완료입니다.
 
 - [ ] **AD-034 · macOS native paired-session client — 가상 구현 병합, UI/OS 동작 미검증**
   - 선행: AD-033.
