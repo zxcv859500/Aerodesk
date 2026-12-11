@@ -550,6 +550,11 @@ UI는 Microsoft Remote Desktop처럼 PC 목록과 원격 세션을 분리하는 
   - 완료 기준: 12시간 TURN 자격 증명 만료 전후, 서버 재시작, 네트워크 끊김/전환,
     잠자기·잠금·화면 분리와 공유 종료를 시험합니다. 자원 누적, 오래된 영상,
     남은 입력·세션 여부를 확인하고 발견한 결함을 수정 후 재검증합니다.
+  - 가상 suspend/reconnect E2E 추가 중 (2026-12-11): Linux에서 host process를 `SIGSTOP`으로
+    잠시 중단하고 loopback signaling 경로를 끊은 뒤 복구해 host 재인증, viewer peer 재협상,
+    합성 영상·오디오와 ICE 경로를 검사합니다. 이는 프로세스 중단 fault injection이며 실제 macOS
+    system sleep, ScreenCaptureKit 캡처 복구, 외부 네트워크 전환 검증은 아닙니다. Node 구문 검사,
+    웹 단위 26/26과 `git diff --check`는 통과했고 hosted Linux E2E 결과는 아직 없습니다.
   - Cloud 가상 churn 검증 (2026-12-07): relay integration test에서 viewer를 50회
     순차 재접속·종료하고 매 회차 새 세션 ID, `peer-left`, viewer peer 제거와 room 유지 여부를
     확인합니다. 이어 host 종료 뒤 peer/room map이 비는 것을 검사합니다. 연결 제한 60회보다

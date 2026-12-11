@@ -1204,6 +1204,73 @@ try {
     false,
     "remote control remains disabled after signaling error recovery",
   );
+  let suspendedHostRecoveryFrames = null;
+  if (process.platform === "linux") {
+    const peersBeforeSuspend = await page.evaluate(() => window.__testPeers.length);
+    const hostReadyBeforeSuspend = events.filter(
+      (event) => event.type === "status" && event.state === "ready",
+    ).length;
+    const hostConnectionsBeforeSuspend = events.filter(
+      (event) => event.type === "status" && event.state === "connected",
+    ).length;
+    const hostCredentialCountBeforeSuspend = turnCredentialFingerprints.length;
+    const previousHostCredential = turnCredentialFingerprints.at(-1);
+    assert.ok(host.kill("SIGSTOP"), "host process enters virtual suspend");
+    try {
+      hostGateProxy.pause();
+      await page.waitForFunction(
+        () => document.body.dataset.state === "recovering",
+        null,
+        { timeout: 10000 },
+      );
+      await sleep(1500);
+      assert.equal(host.exitCode, null, "host process remains suspended, not exited");
+    } finally {
+      hostGateProxy.resume();
+      if (host.exitCode === null && host.signalCode === null) host.kill("SIGCONT");
+    }
+    await page.waitForFunction(
+      (previousPeers) =>
+        document.body.dataset.state === "connected" &&
+        window.__testPeers.length > previousPeers,
+      peersBeforeSuspend,
+      { timeout: 25000 },
+    );
+    await waitForVideo(page);
+    await waitForAudio(page);
+    suspendedHostRecoveryFrames = await waitForDecodedFrames(page);
+    await until(
+      () => events.filter(
+        (event) => event.type === "status" && event.state === "ready",
+      ).length > hostReadyBeforeSuspend,
+      "host re-authenticates after virtual suspend and signaling network loss",
+    );
+    await until(
+      () => events.filter(
+        (event) => event.type === "status" && event.state === "connected",
+      ).length > hostConnectionsBeforeSuspend,
+      "host renegotiates after virtual suspend and signaling network loss",
+    );
+    if (forceTURN) {
+      await until(
+        () => turnCredentialFingerprints.length > hostCredentialCountBeforeSuspend,
+        "TURN credentials are reissued after virtual suspend recovery",
+      );
+      assert.notEqual(
+        turnCredentialFingerprints.at(-1),
+        previousHostCredential,
+        "virtual suspend recovery uses fresh TURN credentials",
+      );
+      assert.deepEqual(await selectedCandidate(page), { local: "relay", remote: "relay" });
+    } else {
+      assert.deepEqual(await selectedCandidate(page), { local: "host", remote: "host" });
+    }
+    assert.equal(
+      await controlToggle.isChecked(),
+      false,
+      "remote control remains disabled after virtual suspend recovery",
+    );
+  }
   const peersBeforeRelayRestart = await page.evaluate(
     () => window.__testPeers.length,
   );
@@ -1523,6 +1590,7 @@ try {
         viewerReleaseDelivered,
         turnCredentialsRefreshed,
         turnCredentialRenewalFrames,
+        suspendedHostRecoveryFrames,
         recoveryFrames,
         webSocketErrorRecoveryFrames,
         relayRestartFrames,
@@ -1553,6 +1621,11 @@ try {
           "disconnect/reconnect",
           "automatic recovery after viewer signaling socket closes",
           "automatic recovery after an established signaling WebSocket error",
+          ...(suspendedHostRecoveryFrames !== null
+            ? [
+                "Linux process suspend and loopback signaling loss followed by host/viewer/video recovery",
+              ]
+            : []),
           "host teardown releases held input; viewer message delivery tracked separately",
           "viewer retries before host re-authentication after active relay restart",
           "host re-registration gated until viewer retry is observed",
