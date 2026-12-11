@@ -46,6 +46,7 @@ openssl rand -hex 32
 | `AERODESK_DOMAIN` | `desk.example.com`처럼 실제 DNS 이름 |
 | `AERODESK_PUBLIC_IP` | VPS 공인 IPv4 |
 | `AERODESK_TURN_RELAY_IP` | VPS 인터페이스에 실제 할당된 IPv4. 1:1 NAT 환경이면 사설 IP |
+| `AERODESK_TURN_LISTEN_IP` | coturn client listener bind IPv4. 운영 기본값은 `0.0.0.0`, 로컬 가상 검증은 `127.0.0.1` |
 | `AERODESK_HOST_KEY` | 첫 번째 64자리 hex 난수. Mac 앱에도 입력 |
 | `AERODESK_TURN_SECRET` | 두 번째 64자리 hex 난수. 서버끼리만 공유 |
 | `AERODESK_TURN_TLS_PORT` | 선택적 TURN/TLS 수신 포트. 기본 5349 |
@@ -115,6 +116,11 @@ Cloud/Linux 로컬 검증은 `./scripts/test-turn-tls.sh`로 실행합니다. �
 예약된 TEST-NET-1 IPv4 peer permission을 기본 5349와 선택적 443 포트에서 확인합니다.
 이 가상 시험은 공인 인증서·외부 TCP 443 도달성·L4 분기·실제 제한망 정책·인증서 갱신을
 검증하지 않습니다. 운영 인증서 배포·갱신과 실제 제한망 시험은 별도로 남습니다.
+
+전체 Compose 구성을 loopback 전용으로 시험하려면 `./scripts/test-deployment-e2e.sh`를 실행합니다.
+이 검사는 임시 `localhost` 도메인과 Caddy 내부 CA로 HTTPS/WSS, host-key 인증, relay가 발급한
+TURN REST 자격 증명, coturn 할당을 확인하고 임시 Compose 볼륨을 정리합니다. VPS 공인 DNS·인증서,
+외부 reachability, 실제 방화벽/NAT와 공인 인터페이스는 검증하지 않습니다.
 
 ## 운영과 중단
 

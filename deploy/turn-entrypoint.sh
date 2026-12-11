@@ -5,12 +5,14 @@ set -eu
 : "${AERODESK_DOMAIN:?Missing domain}"
 : "${AERODESK_PUBLIC_IP:?Missing public IPv4}"
 : "${AERODESK_TURN_RELAY_IP:?Missing interface IPv4}"
+: "${AERODESK_TURN_LISTEN_IP:=0.0.0.0}"
 : "${AERODESK_TURN_TLS_PORT:=5349}"
 case "$AERODESK_TURN_SECRET" in *[!a-fA-F0-9]*) echo 'TURN secret must be hex' >&2; exit 1;; esac
 [ "${#AERODESK_TURN_SECRET}" -eq 64 ] || { echo 'TURN secret must contain 64 hex characters' >&2; exit 1; }
 case "$AERODESK_DOMAIN" in *[!a-zA-Z0-9.-]*|'') echo 'Invalid domain' >&2; exit 1;; esac
 case "$AERODESK_PUBLIC_IP" in *[!0-9.]*|'') echo 'Invalid public IPv4' >&2; exit 1;; esac
 case "$AERODESK_TURN_RELAY_IP" in *[!0-9.]*|'') echo 'Invalid interface IPv4' >&2; exit 1;; esac
+case "$AERODESK_TURN_LISTEN_IP" in *[!0-9.]*|'') echo 'Invalid TURN listener IPv4' >&2; exit 1;; esac
 case "$AERODESK_TURN_TLS_PORT" in *[!0-9]*|'') echo 'Invalid TURN TLS port' >&2; exit 1;; esac
 [ "$AERODESK_TURN_TLS_PORT" -ge 1 ] && [ "$AERODESK_TURN_TLS_PORT" -le 65535 ] || { echo 'TURN TLS port out of range' >&2; exit 1; }
 if [ "${AERODESK_TURN_TLS_CERT-}" != "" ] || [ "${AERODESK_TURN_TLS_KEY-}" != "" ]; then
@@ -23,7 +25,7 @@ fi
 umask 077
 cat > /tmp/aerodesk-turn.conf <<EOF
 listening-port=3478
-listening-ip=0.0.0.0
+listening-ip=$AERODESK_TURN_LISTEN_IP
 relay-ip=$AERODESK_TURN_RELAY_IP
 external-ip=$AERODESK_PUBLIC_IP/$AERODESK_TURN_RELAY_IP
 realm=$AERODESK_DOMAIN

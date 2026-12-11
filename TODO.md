@@ -324,6 +324,22 @@ UI는 Microsoft Remote Desktop처럼 PC 목록과 원격 세션을 분리하는 
   - 완료 기준: HTTPS/WSS 중개 서버와 coturn을 실제 서버에 배포하고 인증서,
     호스트 등록, TURN 자격 증명 발급을 확인합니다. 운영 주소와 재시작 절차를 기록합니다.
   - 결과: 배포 구성·컨테이너 시험 완료, 실제 서버 배포는 미실행.
+  - Cloud 가상 전체 배포 smoke test 추가: `scripts/test-deployment-e2e.sh`가 임시 localhost/Caddy 내부 CA와
+    loopback listener로 HTTPS/WSS, host 등록, TURN REST credential 검증 및 coturn allocation을 확인하고
+    Linux CI에서 실행하도록 했습니다. `docker compose config --quiet`, Node/Bash/sh 구문 검사는 통과했습니다.
+    로컬 runtime 실행은 Docker overlay 저장 공간 부족으로 Go builder stage에서 `no space left on device`가 나
+    멈췄습니다. GitHub Actions run `48728960797`은 다른 Go·웹 검증까지 통과했지만, Linux job의 unprivileged
+    사용자에게 TCP 443 bind preflight가 `Permission denied`를 반환해 Compose를 시작하지 못했습니다. 다음 run
+    `48730182718`에서는 이 preflight를 고친 뒤 Compose와 HTTPS 인증서·health·viewer 응답까지 통과했으나,
+    host ICE 응답의 단일 `urls` 배열을 TURN URL별 서버 객체로 잘못 세는 smoke assertion에서 실패했습니다.
+    run `48730722108`에서는 URL 집합 검사를 통과했고 HMAC 입력을 64자리 secret 문자열이 아닌 hex-decoded
+    bytes로 계산한 검사 오류를 발견했습니다. 두 번째 검사 오류도 수정해 CI 재검증 중이며, Compose 전체
+    smoke 통과 전까지 AD-003은 미완료입니다.
+    run `48731222925`는 head `f47fb6c9e83e2f40954747c80d628470d242884a`에서 Linux·macOS·Windows가 모두
+    통과했습니다. 같은 head의 1차 독립 리뷰는 상속 `AERODESK_*` 환경 변수가 loopback 격리를 우회할 수 있는 점과
+    실패 assertion이 HMAC 값을 로그에 노출하는 점을 지적했습니다 ([리뷰](https://github.com/zxcv859500/Aerodesk/pull/104#issuecomment-7612697359)).
+    가상 시험에서 해당 변수를 제거하고 자격 증명 불일치 오류에 비밀값이 포함되지 않도록 바꿨습니다. 최신 수정의 구문·환경
+    오염 검사는 통과했으며, CI 재실행과 같은 리뷰어의 재리뷰를 진행합니다.
   - 절차: [인터넷 배포 안내](docs/deployment.md).
 
 - [ ] **AD-004 · 서로 다른 네트워크에서 연결 — 가상 경로 추가, 실제 네트워크 미검증**
