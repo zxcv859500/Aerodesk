@@ -394,6 +394,23 @@ TEST-NET-1 IPv4 peer permission을 기본 5349/TCP와 443/TCP에서 모두 확�
 방화벽, L4 라우팅, 공인 인증서 자동 갱신, 외부 peer 왕복은 검증하지 않습니다. 따라서 AD-009는
 미완료로 둡니다.
 
+### AD-009 TURN/TLS 합성 미디어 경로 (2026-12-11)
+
+`npm run test:e2e:coturn-tls`는 coturn 4.19.2를 loopback 전용으로 실행하고 TCP 443 TLS listener와
+UDP relay 포트를 `127.0.0.1`에 바인딩합니다. 스크립트는 임시 self-signed 인증서를 만들고 IP SAN과
+인증서 체인을 OpenSSL로 검사합니다. Go 피어가 사용하는 임시 신뢰 bundle과 Chromium에 전달하는
+SPKI allowlist는 이 시험 안에서만 유효합니다. `.github/workflows/ci.yml`의 Linux job에서도 같은
+명령을 실행하도록 추가했습니다.
+
+Playwright Chromium에서 direct UDP를 차단하고 `turns:127.0.0.1:443?transport=tcp`를 사용했습니다.
+선택된 ICE 후보가 `relay/relay`, `relayProtocol=tls`인지 확인하고, 합성 1280×720 H.264 159프레임과
+Opus audio, keyboard/pointer/wheel/clipboard, signaling 복구, relay 재시작 뒤 영상 복구,
+TURN credential 재발급·갱신을 검사했습니다. 실행 결과는 모두 통과했습니다.
+
+이 시험은 loopback과 자체 서명 인증서만 사용합니다. 공인 인증서·도메인, 실제 외부망에서 TCP 443
+도달성, NAT·방화벽·L4 분기, 외부 peer 및 Mac 화면 캡처/OS 입력은 검증하지 않았으므로 AD-009는
+미완료입니다.
+
 ### AD-010 브라우저 PC 목록 저장 경계 (2026-12-07)
 
 `scripts/e2e.mjs`가 로컬 viewer에서 수동 room/token, session-link 입력, URL hash 세 경로로

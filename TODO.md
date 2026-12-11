@@ -1234,6 +1234,13 @@ UI는 Microsoft Remote Desktop처럼 PC 목록과 원격 세션을 분리하는 
     `48692823685`, `48693214349`는 쿼터 절약을 위해 취소했으며 검증으로 세지 않았습니다. PR은 squash
     merge commit `32cdfa32a70a1f218a75616cd02c2ab5448b9707`로 병합됐고 GitHub Merged 상태와 `origin/main`에서
     같은 SHA를 확인했습니다.
+  - Cloud 가상 TURN/TLS 미디어 검증 (2026-12-11): `npm run test:e2e:coturn-tls`가 coturn 4.19.2를
+    host loopback에만 바인딩해 TCP 443 TLS와 UDP relay를 실행했습니다. 임시 self-signed 인증서의
+    IP SAN·체인을 검증하고, Go 피어에는 임시 CA bundle을, Chromium에는 해당 인증서의 SPKI만
+    허용했습니다. direct UDP 차단 뒤 `turns:127.0.0.1:443?transport=tcp`의 `relay/relay`,
+    `relayProtocol=tls`를 확인했고, 합성 1280×720 영상 159프레임과 audio/input, signaling 복구,
+    relay 재시작, TURN credential 갱신 회귀가 통과했습니다. Linux CI에도 추가했습니다. 상세 결과는
+    [TURN/TLS 합성 미디어 검증](docs/validation.md#ad-009-turntls-합성-미디어-경로-2026-12-11)에 있습니다.
   - 미완료: 가상 시험은 공인 인증서, 외부 TCP 443 접근성, L4 분기, 실제 제한망 방화벽,
     인증서 자동 갱신을 검증하지 않았습니다. 별도 공인 서버/IP 또는 L4 분기와 실제 제한망이 필요합니다.
 - [x] **AD-011 · 인증 기능 확장 범위 결정 — 완료 (설계 결정만)**

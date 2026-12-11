@@ -47,6 +47,8 @@ jobs:
           E2E_TURN: '1'
       - name: Synthetic H.264 and input through coturn TURN/UDP and TURN/TCP
         run: npm run test:e2e:coturn
+      - name: Synthetic H.264 and input through coturn TURN/TLS on TCP 443
+        run: npm run test:e2e:coturn-tls
       - name: Coturn TURN/TLS configuration and authentication
         run: ./scripts/test-turn-tls.sh
       - name: Coturn TURN/TLS on TCP 443
