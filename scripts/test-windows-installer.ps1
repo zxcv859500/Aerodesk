@@ -3,6 +3,8 @@ param(
     [string]$InstallerPath,
     [Parameter(Mandatory = $true)]
     [string]$IdentityProbePath,
+    [Parameter(Mandatory = $false)]
+    [string]$UiChecksAssemblyPath,
     [switch]$SimulateMissingWebView2Runtime
 )
 
@@ -54,6 +56,9 @@ if (-not (Test-Path -LiteralPath $InstallerPath)) {
 }
 if (-not (Test-Path -LiteralPath $IdentityProbePath)) {
     throw "Identity probe not found: $IdentityProbePath"
+}
+if ($UiChecksAssemblyPath -and -not (Test-Path -LiteralPath $UiChecksAssemblyPath)) {
+    throw "UI checks assembly not found: $UiChecksAssemblyPath"
 }
 
 New-Item -ItemType Directory -Path $pairedDirectory -Force | Out-Null
@@ -133,8 +138,12 @@ if (-not $windowVisible) {
     throw 'Installed AeroDesk did not create its main window.'
 }
 
-& dotnet run --project windows/AeroDesk.WindowsClient.UiChecks/AeroDesk.WindowsClient.UiChecks.csproj `
-    --configuration Release --no-build -- --verify-installed-app $appProcess.Id
+if ($UiChecksAssemblyPath) {
+    & dotnet $UiChecksAssemblyPath --verify-installed-app $appProcess.Id
+} else {
+    & dotnet run --project windows/AeroDesk.WindowsClient.UiChecks/AeroDesk.WindowsClient.UiChecks.csproj `
+        --configuration Release --no-build -- --verify-installed-app $appProcess.Id
+}
 if ($LASTEXITCODE -ne 0) {
     throw "Installed AeroDesk WebView2 readiness check failed with exit code $LASTEXITCODE."
 }
