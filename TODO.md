@@ -489,6 +489,15 @@ UI는 Microsoft Remote Desktop처럼 PC 목록과 원격 세션을 분리하는 
     이어 두 패키지 `go vet`도 통과했습니다. 이는 기존 Docker runner의 로컬 결과이며 GitHub status check로 기록하지 않았습니다.
     실제 1시간 경과와 Windows/macOS native UI의 만료·재승인 흐름은 확인하지 않아 AD-015는 미완료입니다.
     상세 범위는 [paired native 만료 검증](docs/validation.md#ad-015-paired-native-session-authorization-만료-2026-12-11)에 있습니다.
+  - PR [#109](https://github.com/zxcv859500/Aerodesk/pull/109) 병합 기록 (2026-12-11): 최종 리뷰 head
+    `af690a8e680878630fc5dbceddc5bd80e6e0811f`에서 1차 P2 지적을 반영해 새 요청이 host pending 목록에
+    나타나는 검증을 추가했습니다 ([1차 리뷰/수정 기록](https://github.com/zxcv859500/Aerodesk/pull/109#issuecomment-7619048865)).
+    같은 독립 리뷰어의 2차 검토는 수정 해결과 추가 실행 가능 발견 사항 없음을 확인했습니다
+    ([재리뷰](https://github.com/zxcv859500/Aerodesk/pull/109#issuecomment-7619049188)). Go race 테스트, relay 만료
+    3회 반복, 두 패키지 `go vet`, `git diff --check`가 로컬 runner에서 통과했습니다. Actions run/status는 없고
+    미해결 review thread도 없었습니다. PR은 squash merge commit
+    `48736b4aba5a4a5b296430b7777117d456840589`로 병합됐으며 GitHub Merged 상태와 `origin/main` ancestry에서
+    같은 SHA를 확인했습니다. 실제 1시간 경과와 native UI·외부망 검증은 남아 AD-015는 미완료입니다.
   - PR [#106](https://github.com/zxcv859500/Aerodesk/pull/106) 병합 기록 (2026-12-11): 최종 head
     `b2da1d72f3ec51be968fd897f21d4b01f9e67188`의 첫 독립 리뷰에서 영상 임계값 5/10 불일치를 찾아
     E2E에서 최소 10프레임을 강제하도록 수정했습니다. 같은 리뷰어의 재리뷰는 해결을 확인하고 추가
