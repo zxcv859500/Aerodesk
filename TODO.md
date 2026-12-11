@@ -530,6 +530,16 @@ UI는 Microsoft Remote Desktop처럼 PC 목록과 원격 세션을 분리하는 
     새 race 시험, 전체 `go test -buildvcs=false -race -gcflags='github.com/kazzmir/opus-go/...=-d=checkptr=0' ./...`,
     `go vet -buildvcs=false ./...`가 통과했습니다. 이 합성 signaling 시험은 장기 RSS/FD 누적, 실제 영상·입력, 운영 relay,
     네트워크 전환, 12시간 만료 또는 macOS 잠자기를 검증하지 않으며 AD-006은 계속 미완료입니다.
+  - PR [#99](https://github.com/zxcv859500/Aerodesk/pull/99) 병합 기록 (2026-12-11): 최종 head
+    `c823255c5f534790df117fa8a9a874b0e3c374ac`의 1차 리뷰는 viewer-first `peer-left` 검사와 host-first viewer 종료의
+    문서 표현을 맞추도록 지적했습니다. 재리뷰에서 회차 순서, 합성 signaling payload와 SDP의 구분, 중복 단어를
+    바로잡았고 3차 리뷰는 추가 지적 없음을 확인했습니다 ([1차](https://github.com/zxcv859500/Aerodesk/pull/99#issuecomment-7607992535),
+    [2차](https://github.com/zxcv859500/Aerodesk/pull/99#issuecomment-7608047986),
+    [재리뷰](https://github.com/zxcv859500/Aerodesk/pull/99#issuecomment-7608085824)). Go 1.27.4의 targeted race 시험 3회,
+    전체 Go race suite, `go vet`이 통과했습니다. Actions runs `48700457105`, `48700922229`, `48701325273`,
+    `48701520496`은 quota 절약을 위해 취소했고 검증으로 세지 않았습니다. PR은 squash merge commit
+    `9b05279ecec0eb6c924d88054f515411a7f04771`로 병합됐고 GitHub Merged 상태와 `origin/main` ancestry에서 확인했습니다.
+    장시간 자원·12시간 TURN·실제 네트워크·Mac 절전 기준은 남아 AD-006은 미완료입니다.
   - Cloud signaling/input fault injection (2026-12-07): 합성 영상 E2E에서 KeyB keydown 뒤
     viewer signaling WebSocket을 닫았습니다. 시험용 telemetry ID로 viewer의 명시적 release 전송과
     host 수신을 peer teardown release와 구별했습니다. direct `host/host`와 forced TURN `relay/relay`
