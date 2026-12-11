@@ -326,20 +326,20 @@ UI는 Microsoft Remote Desktop처럼 PC 목록과 원격 세션을 분리하는 
   - 결과: 배포 구성·컨테이너 시험 완료, 실제 서버 배포는 미실행.
   - Cloud 가상 전체 배포 smoke test 추가: `scripts/test-deployment-e2e.sh`가 임시 localhost/Caddy 내부 CA와
     loopback listener로 HTTPS/WSS, host 등록, TURN REST credential 검증 및 coturn allocation을 확인하고
-    Linux CI에서 실행하도록 했습니다. `docker compose config --quiet`, Node/Bash/sh 구문 검사는 통과했습니다.
-    로컬 runtime 실행은 Docker overlay 저장 공간 부족으로 Go builder stage에서 `no space left on device`가 나
-    멈췄습니다. GitHub Actions run `48728960797`은 다른 Go·웹 검증까지 통과했지만, Linux job의 unprivileged
-    사용자에게 TCP 443 bind preflight가 `Permission denied`를 반환해 Compose를 시작하지 못했습니다. 다음 run
-    `48730182718`에서는 이 preflight를 고친 뒤 Compose와 HTTPS 인증서·health·viewer 응답까지 통과했으나,
-    host ICE 응답의 단일 `urls` 배열을 TURN URL별 서버 객체로 잘못 세는 smoke assertion에서 실패했습니다.
-    run `48730722108`에서는 URL 집합 검사를 통과했고 HMAC 입력을 64자리 secret 문자열이 아닌 hex-decoded
-    bytes로 계산한 검사 오류를 발견했습니다. 두 번째 검사 오류도 수정해 CI 재검증 중이며, Compose 전체
-    smoke 통과 전까지 AD-003은 미완료입니다.
-    run `48731222925`는 head `f47fb6c9e83e2f40954747c80d628470d242884a`에서 Linux·macOS·Windows가 모두
-    통과했습니다. 같은 head의 1차 독립 리뷰는 상속 `AERODESK_*` 환경 변수가 loopback 격리를 우회할 수 있는 점과
-    실패 assertion이 HMAC 값을 로그에 노출하는 점을 지적했습니다 ([리뷰](https://github.com/zxcv859500/Aerodesk/pull/104#issuecomment-7612697359)).
-    가상 시험에서 해당 변수를 제거하고 자격 증명 불일치 오류에 비밀값이 포함되지 않도록 바꿨습니다. 최신 수정의 구문·환경
-    오염 검사는 통과했으며, CI 재실행과 같은 리뷰어의 재리뷰를 진행합니다.
+    Linux CI에서 실행하도록 했습니다. Node/Bash/sh 구문 검사와 `npm --prefix web test` 26/26이 통과했습니다.
+    로컬 Compose 실행은 Docker VFS의 Go builder 저장 공간 부족(`no space left on device`)으로 완료되지 않았습니다.
+    첫 hosted run `48728960797`의 443 권한 preflight, `48730182718`의 TURN URL 개수 가정, `48730722108`의
+    HMAC 입력 계산 오류를 차례로 수정했습니다.
+  - PR [#104](https://github.com/zxcv859500/Aerodesk/pull/104) 병합 기록 (2026-12-11): 최종 head
+    `b635b86c36e5afb15691c905c50fdb365f03aac0`의 Actions run
+    [`48732443357`](https://github.com/zxcv859500/Aerodesk/actions/runs/48732443357)에서 Linux·macOS·Windows
+    job이 모두 성공했습니다. 전체 Compose smoke에서 HTTPS/WSS, host/viewer 등록, 양 TURN URL과 HMAC,
+    coturn allocation을 확인했습니다. 1차 독립 리뷰는 상속 `AERODESK_*` 설정으로 loopback 격리가 우회될 수 있는 점과
+    HMAC 값이 실패 로그에 노출되는 점을 지적해 수정했고, 같은 리뷰어의 2차 검토는 추가 발견 사항 없음을 확인했습니다
+    ([1차](https://github.com/zxcv859500/Aerodesk/pull/104#issuecomment-7612697359),
+    [재리뷰](https://github.com/zxcv859500/Aerodesk/pull/104#issuecomment-7612809632)). PR은 squash merge commit
+    `bc7d45b49c743376c5e30983c34571242343ab2e`로 병합됐고 같은 SHA를 `origin/main`에서 확인했습니다.
+    이 가상 검증은 공인 VPS, DNS·공개 인증서, 외부 도달성, 운영 방화벽과 재시작을 확인하지 않았으므로 AD-003은 미완료입니다.
   - 절차: [인터넷 배포 안내](docs/deployment.md).
 
 - [ ] **AD-004 · 서로 다른 네트워크에서 연결 — 가상 경로 추가, 실제 네트워크 미검증**
