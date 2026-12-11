@@ -335,6 +335,11 @@ UI는 Microsoft Remote Desktop처럼 PC 목록과 원격 세션을 분리하는 
     run `48730722108`에서는 URL 집합 검사를 통과했고 HMAC 입력을 64자리 secret 문자열이 아닌 hex-decoded
     bytes로 계산한 검사 오류를 발견했습니다. 두 번째 검사 오류도 수정해 CI 재검증 중이며, Compose 전체
     smoke 통과 전까지 AD-003은 미완료입니다.
+    run `48731222925`는 head `f47fb6c9e83e2f40954747c80d628470d242884a`에서 Linux·macOS·Windows가 모두
+    통과했습니다. 같은 head의 1차 독립 리뷰는 상속 `AERODESK_*` 환경 변수가 loopback 격리를 우회할 수 있는 점과
+    실패 assertion이 HMAC 값을 로그에 노출하는 점을 지적했습니다 ([리뷰](https://github.com/zxcv859500/Aerodesk/pull/104#issuecomment-7612697359)).
+    가상 시험에서 해당 변수를 제거하고 자격 증명 불일치 오류에 비밀값이 포함되지 않도록 바꿨습니다. 최신 수정의 구문·환경
+    오염 검사는 통과했으며, CI 재실행과 같은 리뷰어의 재리뷰를 진행합니다.
   - 절차: [인터넷 배포 안내](docs/deployment.md).
 
 - [ ] **AD-004 · 서로 다른 네트워크에서 연결 — 가상 경로 추가, 실제 네트워크 미검증**

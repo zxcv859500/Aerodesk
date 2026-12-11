@@ -37,11 +37,10 @@ function verifyTURNServers(servers, label) {
     assert.equal(extra, undefined, `${label} TURN username has an invalid format`);
     assert.ok(Number.isSafeInteger(expiry) && expiry > now + 10 * 60, `${label} TURN credential is expired`);
     assert.match(suffix, /^[a-f0-9]{32}$/i, `${label} TURN username has an invalid nonce`);
-    assert.equal(
-      server.credential,
-      createHmac("sha1", turnSecret).update(server.username).digest("base64"),
-      `${label} TURN credential does not match the configured coturn REST secret`,
-    );
+    const expectedCredential = createHmac("sha1", turnSecret).update(server.username).digest("base64");
+    if (server.credential !== expectedCredential) {
+      throw new Error(`${label} TURN credential does not match the configured coturn REST secret`);
+    }
   }
   return turnServers;
 }

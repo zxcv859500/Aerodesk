@@ -13,6 +13,13 @@ for tool in docker openssl curl python3 node; do
   }
 done
 
+# Do not let the caller's deployment settings override this isolated loopback fixture.
+while IFS= read -r variable; do
+  case "$variable" in
+    AERODESK_*) unset "$variable" ;;
+  esac
+done < <(compgen -e)
+
 docker_local() {
   env -u DOCKER_HOST -u DOCKER_CONTEXT -u DOCKER_TLS \
     -u DOCKER_TLS_VERIFY -u DOCKER_CERT_PATH \
