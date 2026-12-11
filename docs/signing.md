@@ -5,6 +5,10 @@
 빌드 job은 서명 비밀 값에 접근하지 않습니다. macOS와 Windows 서명 job만
 `distribution-signing` Environment의 비밀 값을 사용합니다.
 
+`validate-source`는 선택한 tag를 commit SHA로 해석하고 그 commit이 `main`에 포함되는지 확인합니다. macOS·Windows
+build job과 sign job은 모두 해당 SHA를 checkout하므로, signing artifact를 만드는 빌드와 설치 lifecycle 검증 스크립트가
+같은 tagged source를 사용합니다. GitHub Actions workflow 정의 자체는 `main`에서 실행됩니다.
+
 ## GitHub 설정
 
 저장소 **Settings → Environments**에서 `distribution-signing` Environment를 만들고 다음 비밀 값을

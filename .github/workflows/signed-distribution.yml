@@ -149,7 +149,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ needs.validate-source.outputs.commit }}
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
@@ -246,7 +246,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ needs.validate-source.outputs.commit }}
           persist-credentials: false
       - uses: actions/setup-dotnet@v4
         with:
