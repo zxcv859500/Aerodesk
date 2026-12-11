@@ -1154,7 +1154,12 @@ UI는 Microsoft Remote Desktop처럼 PC 목록과 원격 세션을 분리하는 
     Linux·Windows·macOS job이 모두 성공했습니다. PR은 squash merge commit
     `d95f1e898d3a2d27ac5134edfa9b42138929e4bc`로 병합됐고 같은 SHA를 `origin/main`에서 확인했습니다.
   - PR #74 병합 근거 (2026-12-07): 최신 head `ca091a5724654db7c294081cb4b3c89d49ffa291`의 [독립 리뷰](https://github.com/zxcv859500/Aerodesk/pull/74#issuecomment-7496091033)는 Linux CI 443 포트 호출과 격리 경계, TODO 근거에 실행 가능한 지적 없음으로 확인했습니다. PR Actions run [47918254832, attempt 2](https://github.com/zxcv859500/Aerodesk/actions/runs/47918254832)의 Linux·macOS·Windows job이 모두 성공했고, Linux에서 5349·443 TLS 시험을, macOS에서 앱 빌드와 direct/TURN E2E를 통과했습니다. 초기 시도의 Linux·macOS job은 취소됐고, macOS arm64 runner 용량 안내가 기록됐습니다. 두 job을 개별 재실행해 통과시켰습니다. 중복 push run [47918210470](https://github.com/zxcv859500/Aerodesk/actions/runs/47918210470)은 quota 절약을 위해 취소했고 검증으로 사용하지 않았습니다. PR #74는 squash merge commit `4c0b316071804bd9d18b08c854970c1730c88d61`로 병합됐으며 GitHub의 Merged 상태와 `origin/main`의 commit ancestry에서 확인했습니다.
-  - 미완료: 5349·443 loopback 시험은 공인 인증서, 외부 TCP 443 접근성, L4 분기, 제한망 클라이언트,
+  - Cloud 격리 클라이언트 가상 검증 (2026-12-11): coturn 서버와 클라이언트를 서로 다른
+    Docker 컨테이너로 나누고 외부 경로를 차단한 내부 bridge에서 접속했습니다. 기본 5349/TCP와
+    443/TCP 모두에서 TLS 체인·호스트 이름 검증, TURN REST HMAC allocation, 만료 자격 증명 거부,
+    TEST-NET-1 IPv4 peer permission이 통과했습니다. `bash -n scripts/test-turn-tls.sh`도 통과했습니다.
+    근거와 경계는 [검증 기록](docs/validation.md#ad-009-격리된-docker-클라이언트-검증-2026-12-11)에 있습니다.
+  - 미완료: 가상 시험은 공인 인증서, 외부 TCP 443 접근성, L4 분기, 실제 제한망 방화벽,
     인증서 자동 갱신을 검증하지 않았습니다. 별도 공인 서버/IP 또는 L4 분기와 실제 제한망이 필요합니다.
 - [x] **AD-011 · 인증 기능 확장 범위 결정 — 완료 (설계 결정만)**
   - 결정: 브라우저의 공유 링크는 임시 세션 접속 수단으로 유지하고 영구 저장하지 않습니다.

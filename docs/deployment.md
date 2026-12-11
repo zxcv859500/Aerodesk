@@ -110,10 +110,11 @@ coturn의 `no-tcp-relay`는 RFC 6062 TCP 릴레이 할당을 끄는 옵션이며
 사용하지 마세요.
 
 Cloud/Linux 로컬 검증은 `./scripts/test-turn-tls.sh`로 실행합니다. 임시 자체 서명 인증서를
-사용해 외부 네트워크가 없는 Docker 컨테이너 안에서 coturn TLS 인증서 검증, TURN REST HMAC
-할당, 예약된 TEST-NET-1 IPv4 peer permission까지 확인합니다. 공인 인증서·외부 TCP 443·
-인증서 갱신이나 실제 제한망 연결은 검증하지 않습니다. 운영 인증서 배포·갱신과 제한망 시험은
-별도로 남습니다.
+사용해 외부 경로가 차단된 Docker 내부 네트워크에서 별도 클라이언트 컨테이너가 coturn에
+접속합니다. TLS 인증서와 호스트 이름, TURN REST HMAC 할당, 만료 자격 증명 거부,
+예약된 TEST-NET-1 IPv4 peer permission을 기본 5349와 선택적 443 포트에서 확인합니다.
+이 가상 시험은 공인 인증서·외부 TCP 443 도달성·L4 분기·실제 제한망 정책·인증서 갱신을
+검증하지 않습니다. 운영 인증서 배포·갱신과 실제 제한망 시험은 별도로 남습니다.
 
 ## 운영과 중단
 

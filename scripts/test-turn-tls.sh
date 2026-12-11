@@ -25,10 +25,12 @@ tls_port=${AERODESK_TEST_TURN_TLS_PORT:-5349}
 test_dir=$(mktemp -d)
 chmod 755 "$test_dir"
 container_name="aerodesk-turn-tls-test-$$"
+network_name="aerodesk-turn-tls-test-$$"
 turn_secret=$(openssl rand -hex 32)
 cleanup() {
   docker_local stop "$container_name" >/dev/null 2>&1 || true
   docker_local rm "$container_name" >/dev/null 2>&1 || true
+  docker_local network rm "$network_name" >/dev/null 2>&1 || true
   python3 -c 'import shutil,sys; shutil.rmtree(sys.argv[1], ignore_errors=True)' "$test_dir"
 }
 trap cleanup EXIT
@@ -45,18 +47,25 @@ openssl req -x509 -newkey rsa:2048 -nodes -days 1 \
   -keyout /tmp/aerodesk-turn-tls-test/privkey.pem \
   -out /tmp/aerodesk-turn-tls-test/fullchain.pem \
   -subj '/CN=localhost' \
-  -addext 'subjectAltName=DNS:localhost,IP:127.0.0.1' >/dev/null 2>&1
+  -addext 'subjectAltName=DNS:localhost,DNS:turn-test,IP:127.0.0.1' >/dev/null 2>&1
 exec /etc/coturn/turn-entrypoint.sh
 CONTAINER_SCRIPT
 chmod 755 "$test_dir/start-coturn.sh"
 
-docker_local run --detach --name "$container_name" --network none \
+# Keep the separate test client off the public network while allowing it to reach coturn.
+docker_local network create --internal "$network_name" >/dev/null
+if [[ "$(docker_local network inspect --format '{{.Internal}}' "$network_name")" != true ]]; then
+  echo "TURN test network is not isolated from external routing." >&2
+  exit 1
+fi
+docker_local run --detach --name "$container_name" --network "$network_name" \
+  --network-alias turn-test \
   --read-only --tmpfs /tmp:size=8m,mode=1777 \
   --cap-drop ALL --cap-add NET_BIND_SERVICE \
   --security-opt no-new-privileges:true \
   --mount "type=bind,src=$test_dir/turn-entrypoint.sh,dst=/etc/coturn/turn-entrypoint.sh,readonly" \
   --mount "type=bind,src=$test_dir/start-coturn.sh,dst=/etc/coturn/start-coturn.sh,readonly" \
-  -e AERODESK_DOMAIN=localhost \
+  -e AERODESK_DOMAIN=turn-test \
   -e AERODESK_PUBLIC_IP=127.0.0.1 \
   -e AERODESK_TURN_RELAY_IP=127.0.0.1 \
   -e "AERODESK_TURN_SECRET=$turn_secret" \
@@ -65,6 +74,7 @@ docker_local run --detach --name "$container_name" --network none \
   -e AERODESK_TURN_TLS_KEY=/tmp/aerodesk-turn-tls-test/privkey.pem \
   --entrypoint /bin/sh "$image" /etc/coturn/start-coturn.sh >/dev/null
 
+cert_ready=0
 for attempt in {1..30}; do
   running=$(docker_local inspect --format '{{.State.Running}}' "$container_name" 2>/dev/null || true)
   if [[ "$running" != true ]]; then
@@ -72,10 +82,27 @@ for attempt in {1..30}; do
     exit 1
   fi
   if docker_local exec "$container_name" test -s /tmp/aerodesk-turn-tls-test/fullchain.pem; then
+    cert_ready=1
     break
   fi
   sleep 0.25
 done
+if [[ "$cert_ready" != 1 ]]; then
+  echo "coturn did not create its temporary TLS certificate." >&2
+  docker_local logs "$container_name" >&2
+  exit 1
+fi
+
+docker_local exec "$container_name" cat /tmp/aerodesk-turn-tls-test/fullchain.pem \
+  > "$test_dir/fullchain.pem"
+chmod 644 "$test_dir/fullchain.pem"
+turn_client() {
+  docker_local run --rm --network "$network_name" --read-only \
+    --tmpfs /tmp:size=8m,mode=1777 \
+    --mount "type=bind,src=$test_dir/fullchain.pem,dst=/tmp/fullchain.pem,readonly" \
+    --entrypoint /usr/bin/turnutils_uclient "$image" "$@"
+}
+
 verified=0
 for attempt in {1..30}; do
   if tls_output=$(docker_local exec "$container_name" timeout 3s openssl s_client \
@@ -97,9 +124,22 @@ if [[ "$verified" != 1 ]]; then
 fi
 echo "TLS listener and certificate verification passed."
 
-allocation_output=$(docker_local exec "$container_name" \
-  /usr/bin/turnutils_uclient -S -t -p "$tls_port" -Y alloc -n 1 \
-  -W "$turn_secret" -E /tmp/aerodesk-turn-tls-test/fullchain.pem 127.0.0.1 2>&1)
+if client_tls_output=$(docker_local run --rm --network "$network_name" --read-only \
+  --tmpfs /tmp:size=8m,mode=1777 \
+  --mount "type=bind,src=$test_dir/fullchain.pem,dst=/tmp/fullchain.pem,readonly" \
+  --entrypoint /usr/bin/timeout "$image" 5s /usr/bin/openssl s_client \
+  -connect "turn-test:$tls_port" -servername turn-test -verify_hostname turn-test \
+  -CAfile /tmp/fullchain.pem -verify_return_error -brief </dev/null 2>&1) && \
+  printf '%s\n' "$client_tls_output" | grep -q '^Verification: OK$'; then
+  echo "Isolated client TLS and hostname verification passed."
+else
+  echo "Isolated client TLS certificate verification failed." >&2
+  printf '%s\n' "${client_tls_output:-no TLS response}" >&2
+  exit 1
+fi
+
+allocation_output=$(turn_client -S -t -p "$tls_port" -Y alloc -n 1 \
+  -W "$turn_secret" -E /tmp/fullchain.pem turn-test 2>&1)
 if ! printf '%s\n' "$allocation_output" | grep -q 'total_allocations=1'; then
   echo "TURN/TLS authenticated allocation failed." >&2
   printf '%s\n' "$allocation_output" >&2
@@ -122,10 +162,12 @@ print(username, password)
 PY
 )
 read -r expired_username expired_password <<< "$expired_credentials"
-if expired_output=$(docker_local exec "$container_name" timeout 5s \
-  /usr/bin/turnutils_uclient -S -t -p "$tls_port" -Y alloc -n 1 \
-  -u "$expired_username" -w "$expired_password" \
-  -E /tmp/aerodesk-turn-tls-test/fullchain.pem 127.0.0.1 2>&1); then
+if expired_output=$(docker_local run --rm --network "$network_name" --read-only \
+  --tmpfs /tmp:size=8m,mode=1777 \
+  --mount "type=bind,src=$test_dir/fullchain.pem,dst=/tmp/fullchain.pem,readonly" \
+  --entrypoint /usr/bin/timeout "$image" 5s /usr/bin/turnutils_uclient \
+  -S -t -p "$tls_port" -Y alloc -n 1 -u "$expired_username" -w "$expired_password" \
+  -E /tmp/fullchain.pem turn-test 2>&1); then
   expired_status=0
 else
   expired_status=$?
@@ -143,10 +185,9 @@ if [[ "$expired_status" -eq 124 ]] || \
 fi
 echo "TURN/TLS expired REST credential rejection passed."
 
-peer_output=$(docker_local exec "$container_name" \
-  /usr/bin/turnutils_uclient -S -t -p "$tls_port" -n 1 \
-  -W "$turn_secret" -E /tmp/aerodesk-turn-tls-test/fullchain.pem \
-  -e 192.0.2.1 -r 3480 127.0.0.1 2>&1) || {
+peer_output=$(turn_client -S -t -p "$tls_port" -n 1 \
+  -W "$turn_secret" -E /tmp/fullchain.pem \
+  -e 192.0.2.1 -r 3480 turn-test 2>&1) || {
   echo "TURN/TLS permission setup for an IPv4 peer failed." >&2
   printf '%s\n' "$peer_output" >&2
   exit 1
