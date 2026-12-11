@@ -764,6 +764,11 @@ UI는 Microsoft Remote Desktop처럼 PC 목록과 원격 세션을 분리하는 
     quota 절약을 위해 취소했고 검증 성공으로 세지 않았습니다. PR은 squash merge commit
     `1cd59ccd52c12e8f82c6f204e571a3151cced76d`로 병합됐고 GitHub Merged 상태와 `origin/main`에서 같은 SHA를
     확인했습니다. workflow 추가는 서명 수행 결과가 아니므로 실제 서명·공증·OS 신뢰 확인 전까지 AD-008은 미완료입니다.
+  - tag source 일관성 후속 (2026-12-11): macOS·Windows sign job이 dispatch 때의 `github.sha` 대신
+    `validate-source`가 선택한 tag에서 해석한 commit SHA를 checkout하도록 고쳤습니다. 이제 네 build/sign job이
+    artifact source와 같은 commit의 build/lifecycle scripts를 사용합니다. PyYAML workflow 구조 검사에서 네 checkout ref,
+    job dependency, signing Environment·secret 경계를 확인했고 Bash 구문 검사와 `git diff --check`도 통과했습니다.
+    서명 자격 증명이 없어 workflow 실행·서명·공증·OS trust는 확인하지 않았으며 AD-008은 미완료입니다.
 
 - [x] **AD-021 · 컨테이너 빌드 인증서 검증 — 완료**
   - 발견: 가상환경에서 docker build -f deploy/Dockerfile . 실행 시 Go builder가

@@ -1610,8 +1610,14 @@ headless Intel macOS runner에서 arm64 SwiftUI 앱 GUI launch는 제외했습�
 `vMAJOR.MINOR.PATCH` tag만 허용하고, source build job에는 signing secret을 전달하지 않습니다. 서명 job은
 `distribution-signing` Environment에서만 인증서와 notarization API key를 읽도록 했습니다.
 
+2026-12-11 후속 점검에서 macOS·Windows sign job이 dispatch 때의 `github.sha`가 아닌
+`needs.validate-source.outputs.commit`을 checkout하도록 수정했습니다. YAML 구조 검사에서 두 build job과 두 sign job의
+checkout ref가 모두 검증된 source commit을 사용하는지 확인했습니다. 이렇게 해야 이전 version tag의 artifact를 서명할 때
+검증 스크립트와 lifecycle harness도 같은 tag의 source를 사용합니다. workflow 실행 정의는 여전히 `main`에서 로드됩니다.
+
 PyYAML 6.0.3으로 workflow 구조를 파싱하고 manual trigger, 다섯 job의 의존 관계, signing Environment와
-secret 사용 경계를 검사했습니다. Linux/macOS `run` 블록에 `bash -n`을 적용했고 `git diff --check`도 통과했습니다.
+secret 사용 경계, 네 checkout ref의 source commit pin을 검사했습니다. Linux/macOS `run` 블록에 `bash -n`을 적용했고
+`git diff --check`도 통과했습니다.
 이번 Cloud executor에는 macOS `codesign`/`notarytool`과 Windows PowerShell/Authenticode 인증서가 없어 signed
 workflow를 실행하지 않았습니다. 서명된 산출물·notarization ticket·Gatekeeper/SmartScreen 신뢰 또는 clean
 Windows 설치 시험 결과는 아직 없으며 AD-008은 미완료입니다.
