@@ -17,14 +17,27 @@ const artifacts = join(root, "artifacts");
 const processes = [];
 const forceTURN = process.env.E2E_TURN === "1";
 const externalTurnURL = process.env.E2E_TURN_URL || "";
-const externalTurnTransport = externalTurnURL.match(/\?transport=(udp|tcp)$/)?.[1] || "";
+const externalTurnMatch = externalTurnURL.match(/^(turns?):((?:\d{1,3}\.){3}\d{1,3}):(\d+)\?transport=(udp|tcp)$/);
+const externalTurnTLS = externalTurnMatch?.[1] === "turns";
+const externalTurnTransport = externalTurnTLS ? "tls" : externalTurnMatch?.[4] || "";
 const blockDirectUDP = process.env.E2E_BLOCK_DIRECT_UDP === "1";
+const turnTLSSPKI = process.env.E2E_TURN_TLS_SPKI || "";
 if (externalTurnURL && !forceTURN)
   throw new Error("E2E_TURN_URL requires E2E_TURN=1");
-if (externalTurnURL && !/^turn:127\.0\.0\.1:\d+\?transport=(udp|tcp)$/.test(externalTurnURL))
-  throw new Error("E2E_TURN_URL must be a loopback TURN/UDP or TURN/TCP URL");
-if (blockDirectUDP && externalTurnTransport !== "tcp")
-  throw new Error("E2E_BLOCK_DIRECT_UDP requires a loopback TURN/TCP URL");
+if (externalTurnURL) {
+  const address = externalTurnMatch?.[2]?.split(".").map(Number) || [];
+  const port = Number(externalTurnMatch?.[3]);
+  if (!externalTurnMatch || !net.isIPv4(externalTurnMatch[2]) || address[0] !== 127 || port < 1 || port > 65535)
+    throw new Error("E2E_TURN_URL must use a loopback IPv4 address");
+  if (externalTurnTLS && externalTurnMatch[4] !== "tcp")
+    throw new Error("TURN/TLS test URLs must use TCP transport");
+}
+if (blockDirectUDP && !(externalTurnTLS || externalTurnTransport === "tcp"))
+  throw new Error("E2E_BLOCK_DIRECT_UDP requires a TURN/TCP or TURN/TLS URL");
+if (externalTurnTLS && !/^[a-zA-Z0-9+/]{43}=$/.test(turnTLSSPKI))
+  throw new Error("TURN/TLS requires an SPKI pin for the temporary test certificate");
+if (!externalTurnTLS && turnTLSSPKI)
+  throw new Error("E2E_TURN_TLS_SPKI is only valid with a turns: URL");
 const temp = await mkdtemp(join(tmpdir(), "aerodesk-e2e-"));
 let browser;
 let frameTimer;
@@ -467,6 +480,7 @@ try {
       "--no-sandbox",
       "--autoplay-policy=no-user-gesture-required",
       ...(blockDirectUDP ? ["--force-webrtc-ip-handling-policy=disable_non_proxied_udp"] : []),
+      ...(turnTLSSPKI ? [`--ignore-certificate-errors-spki-list=${turnTLSSPKI}`] : []),
     ],
   });
   const context = await browser.newContext({
