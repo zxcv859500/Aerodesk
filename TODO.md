@@ -1454,7 +1454,17 @@ UI는 Microsoft Remote Desktop처럼 PC 목록과 원격 세션을 분리하는 
     checksum 검증 job이 모두 성공했고, macOS에서 기존 Swift 계약 테스트와 새 Accessibility 5 계약 테스트,
     Apple Silicon 앱/DMG lifecycle이 통과했습니다. 이 시험은 ViewInspector 값 계약만 확인하며 실제 큰 글자
     레이아웃, OS 접근성 트리, 키 이벤트·VoiceOver는 검증하지 않습니다. 정확한 코드 head는
-    `839048a5a313b768f53e60f67f8e272db6efd14b`입니다. PR 리뷰·병합은 아직 남아 AD-033은 미완료입니다.
+    `839048a5a313b768f53e60f67f8e272db6efd14b`입니다. PR [#100](https://github.com/zxcv859500/Aerodesk/pull/100)의
+    독립 1차 리뷰는 실제 DirectoryClient 호출로 오해될 수 있는 문구(P3)를 찾아 injected decision handler로
+    정확히 고쳤고 ([기록](https://github.com/zxcv859500/Aerodesk/pull/100#issuecomment-7608548240)), 2차 리뷰는
+    test name이 승인·거절 모두를 조작한다고 오해될 수 있다고 지적해 승인 동작만 실행하는 이름으로 바꿨습니다
+    ([기록](https://github.com/zxcv859500/Aerodesk/pull/100#issuecomment-7608661205)). 3차 리뷰는 남은 실행 가능
+    발견 사항이 없음을 확인했습니다 ([기록](https://github.com/zxcv859500/Aerodesk/pull/100#issuecomment-7608709254)).
+    최종 head `ae1a605dd758c1cdc6e46dabf367c9225fab94a4`의 Actions PR run
+    [#48705491406](https://github.com/zxcv859500/Aerodesk/actions/runs/48705491406)에서 Linux·Windows·macOS가
+    모두 통과했습니다. PR은 squash merge commit `0cf4a337e03d1804327944a1298ad507b8532dcd`로 병합됐고,
+    GitHub merged 상태와 `origin/main`의 같은 SHA를 확인했으며 feature branch를 삭제했습니다. AD-033은 실제
+    OS 접근성 트리·키 입력·VoiceOver·권한 동작 검증이 남아 있어 미완료로 유지합니다.
 
 - [ ] **AD-034 · macOS native paired-session client — 가상 구현 병합, UI/OS 동작 미검증**
   - 선행: AD-033.

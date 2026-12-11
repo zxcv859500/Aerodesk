@@ -1459,3 +1459,13 @@ Windows, and release-asset checksum jobs also passed. The run tested code head
 This is a SwiftUI value/action contract test. ViewInspector does not render the accessibility-sized layout or exercise
 AppKit's accessibility tree, actual keyboard events, VoiceOver, permissions, or a physical Mac. Those behaviors remain
 unverified; AD-033 stays open.
+
+The final PR head `ae1a605dd758c1cdc6e46dabf367c9225fab94a4` passed all Linux, Windows, and macOS checks in PR run
+[#48705491406](https://github.com/zxcv859500/Aerodesk/actions/runs/48705491406). Three independent review rounds corrected
+the injected-handler wording and narrowed the test name to the approval action; the third review found no actionable
+issues ([round 1](https://github.com/zxcv859500/Aerodesk/pull/100#issuecomment-7608548240),
+[round 2](https://github.com/zxcv859500/Aerodesk/pull/100#issuecomment-7608661205),
+[round 3](https://github.com/zxcv859500/Aerodesk/pull/100#issuecomment-7608709254)). PR [#100](https://github.com/zxcv859500/Aerodesk/pull/100)
+was squash-merged as `0cf4a337e03d1804327944a1298ad507b8532dcd`; GitHub reports it merged and `origin/main` contains the same
+SHA. The feature branch was deleted. AD-033 stays open because actual macOS accessibility, keyboard, VoiceOver,
+permissions, and physical-device behavior remain unverified.
