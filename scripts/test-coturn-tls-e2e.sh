@@ -64,6 +64,7 @@ tls-listening-port=443
 cert=/tmp/fullchain.pem
 pkey=/tmp/privkey.pem
 no-udp
+no-tcp
 no-tcp-relay
 allow-loopback-peers
 no-multicast-peers
