@@ -42,6 +42,20 @@ func splitEnv(name string) []string {
 	return values
 }
 
+func parseTURNCredentialTTL(value string) (time.Duration, error) {
+	if value == "" {
+		return 0, nil
+	}
+	ttl, err := time.ParseDuration(value)
+	if err != nil {
+		return 0, fmt.Errorf("AERODESK_TURN_CREDENTIAL_TTL must be a duration between 1m and 24h: %w", err)
+	}
+	if ttl < time.Minute || ttl > 24*time.Hour {
+		return 0, errors.New("AERODESK_TURN_CREDENTIAL_TTL must be between 1m and 24h")
+	}
+	return ttl, nil
+}
+
 func run(ctx context.Context, args []string) error {
 	if len(args) == 0 {
 		return errors.New("usage: aerodesk-engine relay [--listen 127.0.0.1:3000] | host | viewer")
@@ -83,8 +97,11 @@ func run(ctx context.Context, args []string) error {
 		if flags.NArg() != 0 {
 			return errors.New("unexpected relay argument")
 		}
+		credentialTTL, err := parseTURNCredentialTTL(os.Getenv("AERODESK_TURN_CREDENTIAL_TTL"))
+		if err != nil {
+			return err
+		}
 		var directoryService *directory.Service
-		var err error
 		if path := os.Getenv("AERODESK_DIRECTORY_PATH"); path != "" {
 			directoryService, err = directory.Open(path, os.Getenv("AERODESK_HOST_KEY"))
 			if err != nil {
@@ -94,6 +111,7 @@ func run(ctx context.Context, args []string) error {
 		relayConfig := relay.Config{
 			HostKey: os.Getenv("AERODESK_HOST_KEY"), TURNSecret: os.Getenv("AERODESK_TURN_SECRET"),
 			TURNURLs: splitEnv("AERODESK_TURN_URLS"), STUNURLs: splitEnv("AERODESK_STUN_URLS"),
+			CredentialTTL: credentialTTL,
 		}
 		if directoryService != nil {
 			relayConfig.SessionPublicKey = directoryService.SessionPublicKey()

@@ -454,6 +454,21 @@ UI는 Microsoft Remote Desktop처럼 PC 목록과 원격 세션을 분리하는 
     `npm --prefix web test` 26/26, engine·TURN fixture Go 1.27.4 build, `node --check scripts/e2e.mjs`가
     통과했습니다. 이는 브라우저 timer callback의 가속 시험이며 실제 TURN 12시간 만료 전후를 확인하지 않아
     AD-015는 미완료입니다. 근거: [가상 검증 기록](docs/validation.md#ad-015-가속-turn-갱신-timer-2026-12-11).
+  - 2026-12-11 짧은 TTL 자동 갱신 후속: relay에 `AERODESK_TURN_CREDENTIAL_TTL`을 추가해 기본 12h,
+    1m부터 최대 24h까지 자격 증명 만료를 설정할 수 있게 했습니다. browser E2E는 timing assertion과
+    timeout 상한을 일치시키기 위해 `E2E_TURN_CREDENTIAL_TTL=1m`만 받으며, 2m 입력은 실행 전에 거부합니다.
+    `E2E_TURN=1 E2E_TURN_CREDENTIAL_TTL=1m` 시험은 기다림을 압축하거나 callback을 직접 실행하지 않고
+    browser timer의 자연 만료를 기다렸습니다. Pion loopback TURN 반복 시험에서 새 username fingerprint,
+    갱신 후 영상 10프레임, `relay/relay` 후보와 전체 합성 영상 128프레임을 확인했습니다. Debian Coturn 4.6.1을
+    임시 경로에 풀고 loopback-only UDP 서버로 별도 실행한 시험도 통과했습니다. 실제 TURN REST credential로
+    `relay/relay`, `relayProtocol=udp`, credential 재발급과 갱신 후 영상 10프레임, 전체 합성 영상 127프레임을
+    확인했습니다. 만료 시각이 1시간 지난 HMAC username을 Coturn이 거부해 client allocation이 실패한 것도
+    확인했습니다. Linux suspend 복구 peer는 Pion 시험에서 영상 14프레임(AudioContext RMS `0.1677`), Coturn
+    시험에서 10프레임(RMS `0.1195`)을 확인했습니다. Go 설정/race 테스트, `go vet`, engine·TURN fixture 빌드,
+    Compose 설정 파싱, `node --check scripts/e2e.mjs`, 웹 단위 26/26이 통과했습니다. coturn Docker E2E는 VFS
+    저장공간 부족으로 컨테이너 생성 전에 중단됐습니다. 따라서 고정 이미지 coturn 4.19.2 시험과 실제 12h
+    만료·운영 외부망은 미검증이며 AD-015는 미완료입니다. 상세 결과와 제한은
+    [짧은 TTL 검증 기록](docs/validation.md#ad-015-짧은-ttl-자동-갱신-2026-12-11)에 있습니다.
   - PR [#106](https://github.com/zxcv859500/Aerodesk/pull/106) 병합 기록 (2026-12-11): 최종 head
     `b2da1d72f3ec51be968fd897f21d4b01f9e67188`의 첫 독립 리뷰에서 영상 임계값 5/10 불일치를 찾아
     E2E에서 최소 10프레임을 강제하도록 수정했습니다. 같은 리뷰어의 재리뷰는 해결을 확인하고 추가

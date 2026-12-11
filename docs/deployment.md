@@ -49,6 +49,7 @@ openssl rand -hex 32
 | `AERODESK_TURN_LISTEN_IP` | coturn client listener bind IPv4. 운영 기본값은 `0.0.0.0`, 로컬 가상 검증은 `127.0.0.1` |
 | `AERODESK_HOST_KEY` | 첫 번째 64자리 hex 난수. Mac 앱에도 입력 |
 | `AERODESK_TURN_SECRET` | 두 번째 64자리 hex 난수. 서버끼리만 공유 |
+| `AERODESK_TURN_CREDENTIAL_TTL` | TURN REST 자격 증명 수명. 기본 `12h`, `1m`–`24h` 범위 |
 | `AERODESK_TURN_TLS_PORT` | 선택적 TURN/TLS 수신 포트. 기본 5349 |
 | `AERODESK_TURN_TLS_CERT` / `AERODESK_TURN_TLS_KEY` | 컨테이너에 마운트한 인증서·개인키 경로. 둘 다 설정해야 활성화 |
 
