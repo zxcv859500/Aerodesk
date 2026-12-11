@@ -641,11 +641,20 @@ UI는 Microsoft Remote Desktop처럼 PC 목록과 원격 세션을 분리하는 
     Pion loopback과 Debian Coturn 4.6.1 loopback UDP에서 각각 12/12회가 통과했고,
     timer 예약은 약 53–54초, 실제 대기는 약 52–54초로 각 예약값보다 2초 이상 짧아지지 않았습니다.
     해당 회차 replacement peer에서 매번 영상 10프레임 이상을 확인했습니다. 합성 영상은 Pion에서 총 127프레임,
-    Coturn에서 129프레임을
-    디코딩했고 Coturn 경로는 `relayProtocol=udp`였습니다. 이는 약 11분의 연속 재인증·peer 교체 가속 시험이며,
+    Coturn에서 129프레임을 디코딩했고 Coturn 경로는 `relayProtocol=udp`였습니다. 이는 약 11분의 연속 재인증·peer 교체 가속 시험이며,
     실제 12시간 자원 누적·만료 기간, 4.19.2 Docker 이미지, macOS sleep/lock/display 또는 운영 외부망을 검증하지 않아
     AD-006은 계속 미완료입니다. 상세 결과는
     [AD-006 짧은 TTL 반복 TURN 갱신 soak](docs/validation.md#ad-006-짧은-ttl-반복-turn-갱신-soak-2026-12-11)에 있습니다.
+  - PR [#108](https://github.com/zxcv859500/Aerodesk/pull/108) 병합 기록 (2026-12-11): 최종 head
+    `2b0935c4dfaed7d2e524547c0e5a32ac70a2e28a`의 1차 리뷰에서 timer 오인식·회차 신호 귀속 문제를 찾아 수정했습니다
+    ([1차 리뷰](https://github.com/zxcv859500/Aerodesk/pull/108#issuecomment-7617868597)). 같은 독립 리뷰어의
+    재리뷰는 해당 수정이 문제를 해결했고 추가 실행 가능한 지적이 없다고 확인했습니다
+    ([재리뷰](https://github.com/zxcv859500/Aerodesk/pull/108#issuecomment-7617931862)). `node --check scripts/e2e.mjs`,
+    `git diff --check`, 웹 단위 26/26 및 Pion/Coturn 4.6.1 각 12/12회 로컬 검증이 통과했습니다. GitHub Actions는
+    quota 절약을 위해 건너뛰었고 status check로 표시하지 않았습니다. PR은 squash merge commit
+    `c7af482477566ebccd88e7920fb4afd6f8aee728`로 병합됐으며 GitHub의 Merged 상태와 `origin/main` ancestry에서
+    같은 SHA를 확인했습니다. Docker Coturn 4.19.2, 실제 12시간 만료, 운영 외부망, macOS sleep/lock/display는
+    확인하지 않아 AD-006은 계속 미완료입니다.
   - PR [#99](https://github.com/zxcv859500/Aerodesk/pull/99) 병합 기록 (2026-12-11): 최종 head
     `c823255c5f534790df117fa8a9a874b0e3c374ac`의 1차 리뷰는 viewer-first `peer-left` 검사와 host-first viewer 종료의
     문서 표현을 맞추도록 지적했습니다. 재리뷰에서 회차 순서, 합성 signaling payload와 SDP의 구분, 중복 단어를
