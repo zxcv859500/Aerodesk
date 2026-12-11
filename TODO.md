@@ -550,20 +550,22 @@ UI는 Microsoft Remote Desktop처럼 PC 목록과 원격 세션을 분리하는 
   - 완료 기준: 12시간 TURN 자격 증명 만료 전후, 서버 재시작, 네트워크 끊김/전환,
     잠자기·잠금·화면 분리와 공유 종료를 시험합니다. 자원 누적, 오래된 영상,
     남은 입력·세션 여부를 확인하고 발견한 결함을 수정 후 재검증합니다.
-  - 가상 suspend/reconnect E2E를 PR #105에서 구현·검증 중 (2026-12-11): Linux에서 host process를
-    `SIGSTOP`으로 중단하고 loopback signaling 경로를 끊은 뒤 복구합니다. stopped process 상태,
-    host가 계속 정지된 동안 viewer의 재시도와 relay의 missing-host 응답, host 재인증, 새 peer의
-    합성 영상·오디오 디코딩, ICE 경로와 fresh TURN 자격 증명을 검사합니다. 프로세스 중단 fault
-    injection이며 실제 macOS system sleep, ScreenCaptureKit 복구, 외부 네트워크 전환 검증은 아닙니다.
-    첫 hosted run `48735143327`은 재연결 후 유효한 direct 후보 `prflx/host`를 `host/host`로만
-    단정한 assertion 때문에 실패했습니다. 이를 non-relay 경로 검사로 고쳤습니다. hosted run
-    `48735867464`은 head `3d505d94c83a955c113b3c589cdf0fdbed767164`에서 Linux·macOS·Windows
-    작업이 모두 통과했습니다. 이후 독립 리뷰가 정지·재시도 순서 동기화와 복구 peer 오디오
-    디코딩 확인을 요청했습니다. 최신 diff에서 `node --check scripts/e2e.mjs`, 웹 단위 26/26,
-    `git diff --check`와 Linux direct full E2E가 통과했고, 복구 peer AudioContext RMS도 측정했습니다.
-    로컬 forced-TURN E2E는 suspend 복구·새 peer 오디오 검증을 통과했지만, 뒤이은 planned
-    TURN-renewal assertion에서 갱신 타이머를 관찰하지 못해 전체 실행은 실패했습니다. hosted run은
-    이전 head 결과이며 최신 수정 head의 별도 CI/리뷰가 남아 있으므로 AD-006을 완료 처리하지 않습니다.
+  - 가상 suspend/reconnect E2E 병합 (2026-12-11, [PR #105](https://github.com/zxcv859500/Aerodesk/pull/105)):
+    Linux에서 host process를 `SIGSTOP`으로 중단하고 loopback signaling 경로를 끊은 뒤 복구합니다.
+    stopped process 상태, host가 계속 정지된 동안 viewer의 재시도와 relay의 missing-host 응답,
+    host 재인증, 새 peer의 합성 영상·오디오 디코딩, ICE 경로와 fresh TURN 자격 증명을 검사합니다.
+    첫 hosted run `48735143327`은 유효한 direct 후보 `prflx/host`를 `host/host`로 단정한 assertion에서
+    실패해 non-relay 검사로 수정했습니다. [최종 Actions run `48738960176`](https://github.com/zxcv859500/Aerodesk/actions/runs/48738960176)은
+    head `30f22b29c53be02a92a6eb0b7c14a4fd11b8d539`에서 Linux·macOS·Windows 모두 통과했습니다.
+    [1차 리뷰](https://github.com/zxcv859500/Aerodesk/pull/105#issuecomment-7613332166)의 세 발견을
+    수정했고 [2차 리뷰](https://github.com/zxcv859500/Aerodesk/pull/105#issuecomment-7613845506)는
+    실행 가능한 발견 사항이 없다고 확인했습니다. `node --check scripts/e2e.mjs`, 웹 단위 26/26,
+    `git diff --check`, Linux direct full E2E가 로컬에서 통과했습니다. 로컬 forced-TURN 전체 실행은
+    suspend 복구와 복구 오디오 검증 뒤 planned TURN-renewal assertion에서 타이머를 관찰하지 못해
+    실패했지만, final-head hosted forced-TURN E2E는 통과했습니다. PR은 squash merge commit
+    `fa2839e7c3b3aeaec496b8a36c45272555d5e51e`로 병합됐습니다. 이 검증은 Linux process-level fault
+    injection과 synthetic media만 다루며 실제 macOS system sleep, ScreenCaptureKit/TCC 복구,
+    공용 NAT/방화벽 경로 또는 12시간 자격 증명 만료 soak은 확인하지 않습니다. AD-006은 계속 미완료입니다.
   - Cloud 가상 churn 검증 (2026-12-07): relay integration test에서 viewer를 50회
     순차 재접속·종료하고 매 회차 새 세션 ID, `peer-left`, viewer peer 제거와 room 유지 여부를
     확인합니다. 이어 host 종료 뒤 peer/room map이 비는 것을 검사합니다. 연결 제한 60회보다
