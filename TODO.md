@@ -555,6 +555,9 @@ UI는 Microsoft Remote Desktop처럼 PC 목록과 원격 세션을 분리하는 
     합성 영상·오디오와 ICE 경로를 검사합니다. 이는 프로세스 중단 fault injection이며 실제 macOS
     system sleep, ScreenCaptureKit 캡처 복구, 외부 네트워크 전환 검증은 아닙니다. Node 구문 검사,
     웹 단위 26/26과 `git diff --check`는 통과했고 hosted Linux E2E 결과는 아직 없습니다.
+    hosted run `48735143327`은 host 재인증·새 peer의 합성 오디오/영상 복구까지 통과했지만,
+    direct 경로에서 정상 후보 `prflx/host`를 `host/host`로만 단정한 assertion이 실패했습니다.
+    direct 경로가 relay 후보를 쓰지 않는지 검사하도록 고쳐 hosted E2E를 다시 실행합니다.
   - Cloud 가상 churn 검증 (2026-12-07): relay integration test에서 viewer를 50회
     순차 재접속·종료하고 매 회차 새 세션 ID, `peer-left`, viewer peer 제거와 room 유지 여부를
     확인합니다. 이어 host 종료 뒤 peer/room map이 비는 것을 검사합니다. 연결 제한 60회보다

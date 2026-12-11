@@ -1263,7 +1263,13 @@ try {
       );
       assert.deepEqual(await selectedCandidate(page), { local: "relay", remote: "relay" });
     } else {
-      assert.deepEqual(await selectedCandidate(page), { local: "host", remote: "host" });
+      const directCandidate = await selectedCandidate(page);
+      assert.ok(
+        directCandidate &&
+          directCandidate.local !== "relay" &&
+          directCandidate.remote !== "relay",
+        "direct recovery does not select a relayed ICE candidate",
+      );
     }
     assert.equal(
       await controlToggle.isChecked(),
