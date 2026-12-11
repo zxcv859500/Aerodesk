@@ -581,6 +581,10 @@ UI는 Microsoft Remote Desktop처럼 PC 목록과 원격 세션을 분리하는 
   - 필요한 환경: Apple Developer 계정과 Developer ID 서명·공증용 자격 증명, Windows 설치 파일용 Authenticode 서명 인증서.
   - 완료 기준: macOS 앱/DMG를 서명·공증하고 Windows 설치 프로그램을 서명한 뒤 깨끗한 Mac·Windows 계정에서 설치와 첫 실행을 확인합니다. 자격 증명은 저장소에 넣지 않습니다.
   - 현재 상태: CI에서 ad hoc 서명한 Mac 개발용 DMG와 서명되지 않은 Windows 설치 프로그램을 생성·가상 설치 시험합니다. 정식 서명·공증은 미실행입니다.
+  - 수동 서명 workflow: [signed-distribution.yml](.github/workflows/signed-distribution.yml)은 main에 포함된 tag를 골라 빌드하고,
+    `distribution-signing` Environment secrets로 macOS 서명·공증과 Windows Authenticode 서명을 수행하도록 추가했습니다.
+    설정 방법은 [정식 배포 서명 안내](docs/signing.md)입니다. 이 Cloud 실행에서는 서명 자격 증명을 사용할 수 없어
+    signed workflow를 실행하지 않았으며, 실제 서명·공증과 신뢰 확인은 미완료입니다.
 
 - [x] **AD-021 · 컨테이너 빌드 인증서 검증 — 완료**
   - 발견: 가상환경에서 docker build -f deploy/Dockerfile . 실행 시 Go builder가

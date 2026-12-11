@@ -1,0 +1,314 @@
+name: Sign distribution packages
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_tag:
+        description: Existing vMAJOR.MINOR.PATCH tag on main
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: signed-distribution-${{ inputs.source_tag }}
+  cancel-in-progress: false
+
+jobs:
+  validate-source:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.validate.outputs.version }}
+      commit: ${{ steps.validate.outputs.commit }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Validate dispatch ref and source tag
+        id: validate
+        shell: bash
+        env:
+          SOURCE_TAG: ${{ inputs.source_tag }}
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_REF" != refs/heads/main ]]; then
+            echo "Run this workflow from the main branch." >&2
+            exit 1
+          fi
+          if [[ ! "$SOURCE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Source tag must use vMAJOR.MINOR.PATCH." >&2
+            exit 1
+          fi
+          git fetch --force origin \
+            "refs/heads/main:refs/remotes/origin/main" \
+            "refs/tags/$SOURCE_TAG:refs/tags/$SOURCE_TAG"
+          source_commit="$(git rev-parse "${SOURCE_TAG}^{commit}")"
+          if ! git merge-base --is-ancestor "$source_commit" origin/main; then
+            echo "Source tag must point to a commit contained in main." >&2
+            exit 1
+          fi
+          echo "version=${SOURCE_TAG#v}" >> "$GITHUB_OUTPUT"
+          echo "commit=$source_commit" >> "$GITHUB_OUTPUT"
+
+  build-macos:
+    needs: validate-source
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.validate-source.outputs.commit }}
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.x'
+          cache: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci
+      - name: Build unsigned macOS app
+        env:
+          AERODESK_VERSION: ${{ needs.validate-source.outputs.version }}
+        run: ./scripts/build-macos.sh
+      - name: Archive app bundle for the signing job
+        run: |
+          mkdir -p dist/signing-input
+          ditto -c -k --keepParent dist/AeroDesk.app dist/signing-input/AeroDesk-macos-arm64.app.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-macos-${{ needs.validate-source.outputs.version }}
+          path: dist/signing-input/AeroDesk-macos-arm64.app.zip
+          retention-days: 1
+
+  build-windows:
+    needs: validate-source
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.validate-source.outputs.commit }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.x'
+          cache: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci
+      - name: Build Windows binaries
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Path build -Force | Out-Null
+          go build -o build/aerodesk-engine.exe ./cmd/aerodesk-engine
+          if ($LASTEXITCODE -ne 0) { throw "Building aerodesk-engine.exe failed with exit code $LASTEXITCODE." }
+          go build -o build/aerodesk-client.exe ./cmd/aerodesk-client
+          if ($LASTEXITCODE -ne 0) { throw "Building aerodesk-client.exe failed with exit code $LASTEXITCODE." }
+          go build -o build/identity-probe.exe ./scripts/identity-probe
+          if ($LASTEXITCODE -ne 0) { throw "Building identity-probe.exe failed with exit code $LASTEXITCODE." }
+      - name: Build Windows install verification harness
+        run: dotnet build windows/AeroDesk.WindowsClient.UiChecks/AeroDesk.WindowsClient.UiChecks.csproj --configuration Release
+      - name: Download WebView2 Evergreen Bootstrapper
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path build -Force | Out-Null
+          Invoke-WebRequest 'https://go.microsoft.com/fwlink/p/?LinkId=2124703' -OutFile 'build/MicrosoftEdgeWebView2Setup.exe'
+      - name: Publish Windows client
+        run: dotnet publish windows/AeroDesk.WindowsClient/AeroDesk.WindowsClient.csproj --configuration Release --runtime win-x64 --self-contained true --output build/windows-publish
+      - name: Install Inno Setup
+        run: choco install innosetup -y --no-progress
+      - name: Build unsigned installer
+        shell: pwsh
+        env:
+          APP_VERSION: ${{ needs.validate-source.outputs.version }}
+        run: |
+          $compiler = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
+          if (-not (Test-Path $compiler)) { throw "Inno Setup compiler not found at $compiler" }
+          & $compiler "/DAppVersion=$env:APP_VERSION" windows/AeroDesk.WindowsClient.Setup.iss
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed with exit code $LASTEXITCODE." }
+          New-Item -ItemType Directory -Path dist/signing-input -Force | Out-Null
+          Copy-Item dist/AeroDesk-Setup-windows-x64.exe dist/signing-input/
+          Copy-Item build/identity-probe.exe dist/signing-input/
+          New-Item -ItemType Directory -Path dist/signing-input/ui-checks -Force | Out-Null
+          Copy-Item -Recurse windows/AeroDesk.WindowsClient.UiChecks/bin/Release/net10.0-windows/* dist/signing-input/ui-checks/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-windows-${{ needs.validate-source.outputs.version }}
+          path: dist/signing-input/*
+          retention-days: 1
+
+  sign-macos:
+    needs: [validate-source, build-macos]
+    runs-on: macos-15-intel
+    environment: distribution-signing
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: unsigned-macos-${{ needs.validate-source.outputs.version }}
+          path: ${{ runner.temp }}/unsigned-macos
+      - name: Sign, notarize, and staple macOS app and DMG
+        shell: bash
+        env:
+          MACOS_DEVELOPER_ID_P12_BASE64: ${{ secrets.MACOS_DEVELOPER_ID_P12_BASE64 }}
+          MACOS_DEVELOPER_ID_P12_PASSWORD: ${{ secrets.MACOS_DEVELOPER_ID_P12_PASSWORD }}
+          MACOS_NOTARY_API_KEY_P8_BASE64: ${{ secrets.MACOS_NOTARY_API_KEY_P8_BASE64 }}
+          MACOS_NOTARY_KEY_ID: ${{ secrets.MACOS_NOTARY_KEY_ID }}
+          MACOS_NOTARY_ISSUER_ID: ${{ secrets.MACOS_NOTARY_ISSUER_ID }}
+        run: |
+          set -euo pipefail
+          : "${MACOS_DEVELOPER_ID_P12_BASE64:?Missing Developer ID certificate secret}"
+          : "${MACOS_DEVELOPER_ID_P12_PASSWORD:?Missing Developer ID certificate password secret}"
+          : "${MACOS_NOTARY_API_KEY_P8_BASE64:?Missing App Store Connect API key secret}"
+          : "${MACOS_NOTARY_KEY_ID:?Missing App Store Connect key ID secret}"
+          : "${MACOS_NOTARY_ISSUER_ID:?Missing App Store Connect issuer ID secret}"
+
+          work_dir="$(mktemp -d)"
+          keychain="$RUNNER_TEMP/aerodesk-signing-$$.keychain-db"
+          cleanup() {
+            security delete-keychain "$keychain" >/dev/null 2>&1 || true
+            rm -rf "$work_dir"
+          }
+          trap cleanup EXIT
+          keychain_password="$(openssl rand -hex 32)"
+
+          p12_path="$work_dir/developer-id.p12"
+          api_key_path="$work_dir/notary-api-key.p8"
+          printf '%s' "$MACOS_DEVELOPER_ID_P12_BASE64" | base64 -D > "$p12_path"
+          printf '%s' "$MACOS_NOTARY_API_KEY_P8_BASE64" | base64 -D > "$api_key_path"
+          chmod 600 "$p12_path" "$api_key_path"
+          security create-keychain -p "$keychain_password" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$keychain_password" "$keychain"
+          security import "$p12_path" -k "$keychain" \
+            -P "$MACOS_DEVELOPER_ID_P12_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list \
+            -S apple-tool:,apple:,codesign: -s -k "$keychain_password" "$keychain"
+          identity="$(security find-identity -v -p codesigning "$keychain" \
+            | sed -nE 's/.* ([[:xdigit:]]{40}) "Developer ID Application:.*/\1/p' \
+            | head -n 1)"
+          if [[ -z "$identity" ]]; then
+            echo "The certificate does not contain a valid Developer ID Application identity." >&2
+            exit 1
+          fi
+
+          mkdir -p "$work_dir/unpacked"
+          ditto -x -k "$RUNNER_TEMP/unsigned-macos/AeroDesk-macos-arm64.app.zip" "$work_dir/unpacked"
+          app="$work_dir/unpacked/AeroDesk.app"
+          [[ -d "$app" ]]
+          codesign --force --options runtime --timestamp --sign "$identity" \
+            --keychain "$keychain" "$app/Contents/Helpers/aerodesk-engine"
+          codesign --force --options runtime --timestamp --sign "$identity" \
+            --keychain "$keychain" "$app"
+          codesign --verify --deep --strict "$app"
+
+          app_archive="$work_dir/AeroDesk.app.zip"
+          ditto -c -k --keepParent "$app" "$app_archive"
+          xcrun notarytool submit "$app_archive" \
+            --key "$api_key_path" --key-id "$MACOS_NOTARY_KEY_ID" \
+            --issuer "$MACOS_NOTARY_ISSUER_ID" --wait
+          xcrun stapler staple "$app"
+          xcrun stapler validate "$app"
+
+          mkdir -p "$work_dir/stage/AeroDesk" dist
+          ditto "$app" "$work_dir/stage/AeroDesk/AeroDesk.app"
+          ln -s /Applications "$work_dir/stage/AeroDesk/Applications"
+          dmg="$PWD/dist/AeroDesk-macos-arm64.dmg"
+          hdiutil create -quiet -volname AeroDesk -srcfolder "$work_dir/stage/AeroDesk" \
+            -format UDZO -ov "$dmg"
+          codesign --force --timestamp --sign "$identity" --keychain "$keychain" "$dmg"
+          codesign --verify --verbose=2 "$dmg"
+          xcrun notarytool submit "$dmg" --key "$api_key_path" \
+            --key-id "$MACOS_NOTARY_KEY_ID" --issuer "$MACOS_NOTARY_ISSUER_ID" --wait
+          xcrun stapler staple "$dmg"
+          xcrun stapler validate "$dmg"
+          spctl --assess --type execute --verbose=2 "$app"
+      - name: Verify signed DMG lifecycle
+        run: ./scripts/test-macos-dmg.sh dist/AeroDesk-macos-arm64.dmg
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AeroDesk-macos-arm64-signed-${{ needs.validate-source.outputs.version }}
+          path: dist/AeroDesk-macos-arm64.dmg
+          retention-days: 1
+
+  sign-windows:
+    needs: [validate-source, build-windows]
+    runs-on: windows-latest
+    environment: distribution-signing
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/download-artifact@v4
+        with:
+          name: unsigned-windows-${{ needs.validate-source.outputs.version }}
+          path: ${{ runner.temp }}/unsigned-windows
+      - name: Sign and verify Windows installer
+        shell: pwsh
+        env:
+          WINDOWS_AUTHENTICODE_PFX_BASE64: ${{ secrets.WINDOWS_AUTHENTICODE_PFX_BASE64 }}
+          WINDOWS_AUTHENTICODE_PFX_PASSWORD: ${{ secrets.WINDOWS_AUTHENTICODE_PFX_PASSWORD }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ([string]::IsNullOrWhiteSpace($env:WINDOWS_AUTHENTICODE_PFX_BASE64) -or
+              [string]::IsNullOrWhiteSpace($env:WINDOWS_AUTHENTICODE_PFX_PASSWORD)) {
+              throw 'Configure the Windows Authenticode certificate and password in the distribution-signing environment.'
+          }
+          $unsignedDirectory = Join-Path $env:RUNNER_TEMP 'unsigned-windows'
+          $installer = Join-Path $unsignedDirectory 'AeroDesk-Setup-windows-x64.exe'
+          $certificatePath = Join-Path $env:RUNNER_TEMP 'aerodesk-authenticode.pfx'
+          $sdkDirectory = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\bin'
+          $signTool = Get-ChildItem -Path $sdkDirectory -Filter signtool.exe -Recurse -File |
+              Where-Object { $_.FullName -match '\\x64\\signtool\.exe$' } |
+              Sort-Object FullName -Descending |
+              Select-Object -First 1
+          if (-not $signTool) { throw "Windows SDK signtool.exe not found under $sdkDirectory" }
+          try {
+              [System.IO.File]::WriteAllBytes($certificatePath, [Convert]::FromBase64String($env:WINDOWS_AUTHENTICODE_PFX_BASE64))
+              New-Item -ItemType Directory -Path dist -Force | Out-Null
+              Copy-Item $installer dist/AeroDesk-Setup-windows-x64.exe
+              & $signTool.FullName sign /fd SHA256 /f $certificatePath `
+                  /p $env:WINDOWS_AUTHENTICODE_PFX_PASSWORD `
+                  /tr http://timestamp.digicert.com /td SHA256 `
+                  dist/AeroDesk-Setup-windows-x64.exe
+              if ($LASTEXITCODE -ne 0) { throw "signtool sign failed with exit code $LASTEXITCODE." }
+              & $signTool.FullName verify /pa /all /v dist/AeroDesk-Setup-windows-x64.exe
+              if ($LASTEXITCODE -ne 0) { throw "signtool verify failed with exit code $LASTEXITCODE." }
+              $signature = Get-AuthenticodeSignature dist/AeroDesk-Setup-windows-x64.exe
+              if ($signature.Status -ne 'Valid') { throw "Installer signature status is $($signature.Status)." }
+          }
+          finally {
+              Remove-Item -LiteralPath $certificatePath -Force -ErrorAction SilentlyContinue
+          }
+      - name: Verify signed installer lifecycle and first launch
+        shell: pwsh
+        run: |
+          $harness = Join-Path $env:RUNNER_TEMP 'unsigned-windows'
+          Push-Location $harness
+          try {
+              & "$env:GITHUB_WORKSPACE\scripts\test-windows-installer.ps1" `
+                  -InstallerPath "$env:GITHUB_WORKSPACE\dist\AeroDesk-Setup-windows-x64.exe" `
+                  -IdentityProbePath "$harness\identity-probe.exe" `
+                  -UiChecksAssemblyPath "$harness\ui-checks\AeroDesk.WindowsClient.UiChecks.dll" `
+                  -SimulateMissingWebView2Runtime
+          }
+          finally {
+              Pop-Location
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AeroDesk-windows-x64-signed-${{ needs.validate-source.outputs.version }}
+          path: dist/AeroDesk-Setup-windows-x64.exe
+          retention-days: 1

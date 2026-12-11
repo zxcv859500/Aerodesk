@@ -1408,3 +1408,15 @@ headless Intel macOS runner에서 arm64 SwiftUI 앱 GUI launch는 제외했습�
 재시작 코드 `3010`은 Inno Setup 코드가 `NeedsRestart`로 전달하는 것을 확인했지만 CI smoke에서 이 응답을
 강제로 주입하지 않았습니다. 현재 패키지는 서명되지 않은 미리보기용이므로 SmartScreen/Gatekeeper 통과나
 일반 배포 신뢰는 검사하지 않으며 AD-008에 남깁니다.
+
+## AD-008 서명 workflow 정적 검증 (2026-12-11)
+
+`.github/workflows/signed-distribution.yml`에 수동 서명 경로를 추가했습니다. 실행은 `main`에 포함된
+`vMAJOR.MINOR.PATCH` tag만 허용하고, source build job에는 signing secret을 전달하지 않습니다. 서명 job은
+`distribution-signing` Environment에서만 인증서와 notarization API key를 읽도록 했습니다.
+
+PyYAML 6.0.3으로 workflow 구조를 파싱하고 manual trigger, 다섯 job의 의존 관계, signing Environment와
+secret 사용 경계를 검사했습니다. Linux/macOS `run` 블록에 `bash -n`을 적용했고 `git diff --check`도 통과했습니다.
+이번 Cloud executor에는 macOS `codesign`/`notarytool`과 Windows PowerShell/Authenticode 인증서가 없어 signed
+workflow를 실행하지 않았습니다. 서명된 산출물·notarization ticket·Gatekeeper/SmartScreen 신뢰 또는 clean
+Windows 설치 시험 결과는 아직 없으며 AD-008은 미완료입니다.
