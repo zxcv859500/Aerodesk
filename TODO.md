@@ -1241,6 +1241,14 @@ UI는 Microsoft Remote Desktop처럼 PC 목록과 원격 세션을 분리하는 
     `relayProtocol=tls`를 확인했고, 합성 1280×720 영상 159프레임과 audio/input, signaling 복구,
     relay 재시작, TURN credential 갱신 회귀가 통과했습니다. Linux CI에도 추가했습니다. 상세 결과는
     [TURN/TLS 합성 미디어 검증](docs/validation.md#ad-009-turntls-합성-미디어-경로-2026-12-11)에 있습니다.
+  - PR [#103](https://github.com/zxcv859500/Aerodesk/pull/103) 병합 기록 (2026-12-11): 최종 head
+    `89f6ca0dc43fb2166f41d4d65f836de156313e18`에서 1차 리뷰의 미사용 plaintext TCP listener 지적을
+    `no-tcp`로 수정하고, coturn TURN/TLS 443 E2E를 다시 통과했습니다. 같은 리뷰어가 재검토해 추가
+    실행 가능 발견 사항이 없음을 확인했습니다 ([1차 리뷰](https://github.com/zxcv859500/Aerodesk/pull/103#issuecomment-7611557918),
+    [재리뷰](https://github.com/zxcv859500/Aerodesk/pull/103#issuecomment-7611661335)). GitHub Actions
+    run [48724784284](https://github.com/zxcv859500/Aerodesk/actions/runs/48724784284)의 Linux·Windows·macOS
+    job이 모두 성공했습니다. PR은 squash merge commit `f965de9b523c419326dfe76005e50f63b5320b46`로
+    병합됐고 GitHub의 Merged 상태와 `origin/main` ancestry에서 같은 SHA를 확인했습니다.
   - 미완료: 가상 시험은 공인 인증서, 외부 TCP 443 접근성, L4 분기, 실제 제한망 방화벽,
     인증서 자동 갱신을 검증하지 않았습니다. 별도 공인 서버/IP 또는 L4 분기와 실제 제한망이 필요합니다.
 - [x] **AD-011 · 인증 기능 확장 범위 결정 — 완료 (설계 결정만)**
