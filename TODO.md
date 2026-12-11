@@ -341,6 +341,13 @@ UI는 Microsoft Remote Desktop처럼 PC 목록과 원격 세션을 분리하는 
     있습니다.
   - 미검증: 실제 host/client Mac, 외부 네트워크·NAT·firewall 통과, 공인 coturn의 TURN/UDP·TURN/TCP와
     Mac 화면 캡처·OS 입력은 확인하지 않았습니다. AD-004 전체는 완료 처리하지 않습니다.
+  - PR [#102](https://github.com/zxcv859500/Aerodesk/pull/102) 병합 기록 (2026-12-11): 최종 head
+    `d7e96b3bc2c9009d85791a0e08c21af42e362049`의 독립 리뷰는 실행 가능한 발견 사항이 없다고 확인했습니다
+    ([리뷰 로그](https://github.com/zxcv859500/Aerodesk/pull/102#issuecomment-7610949048)). GitHub Actions
+    [run 48720168649](https://github.com/zxcv859500/Aerodesk/actions/runs/48720168649)의 Linux·Windows·macOS
+    job이 모두 성공했습니다. PR은 squash merge commit
+    `fcbe10a4b836f17064e5a27c37bb48e5a05ad7a7`로 병합됐고 같은 SHA를 `origin/main`에서 확인했습니다.
+    이 병합은 가상 검증 범위만 반영하므로 AD-004는 계속 미완료입니다.
 
 - [ ] **AD-005 · Windows RDP 기준 성능 측정 — 대기**
   - 선행: AD-013, AD-004. 같은 클라이언트·해상도·유사 화질·네트워크 조건으로
