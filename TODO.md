@@ -585,6 +585,15 @@ UI는 Microsoft Remote Desktop처럼 PC 목록과 원격 세션을 분리하는 
     `distribution-signing` Environment secrets로 macOS 서명·공증과 Windows Authenticode 서명을 수행하도록 추가했습니다.
     설정 방법은 [정식 배포 서명 안내](docs/signing.md)입니다. 이 Cloud 실행에서는 서명 자격 증명을 사용할 수 없어
     signed workflow를 실행하지 않았으며, 실제 서명·공증과 신뢰 확인은 미완료입니다.
+  - PR [#98](https://github.com/zxcv859500/Aerodesk/pull/98) 병합 기록 (2026-12-11): 최종 head
+    `e5d656b6f5af7d2234ecfe0c725a21c62b41015d`의 1차 독립 리뷰에서 signed Windows installer 수명주기 시험이
+    unsigned 파일을 사용한다는 지적과 Windows Go 빌드 출력 디렉터리·실패 처리 누락을 발견해 수정했습니다.
+    같은 리뷰어의 재리뷰는 추가 실행 가능 지적 없음으로 확인했습니다 ([1차 리뷰](https://github.com/zxcv859500/Aerodesk/pull/98#issuecomment-7607518889),
+    [재리뷰](https://github.com/zxcv859500/Aerodesk/pull/98#issuecomment-7607585589)). YAML 구조·secret 경계·빌드 경로 정적 확인,
+    Bash 구문 및 `git diff --check`가 통과했습니다. Actions runs `48696470833`, `48697528469`, `48697908614`는
+    quota 절약을 위해 취소했고 검증 성공으로 세지 않았습니다. PR은 squash merge commit
+    `1cd59ccd52c12e8f82c6f204e571a3151cced76d`로 병합됐고 GitHub Merged 상태와 `origin/main`에서 같은 SHA를
+    확인했습니다. workflow 추가는 서명 수행 결과가 아니므로 실제 서명·공증·OS 신뢰 확인 전까지 AD-008은 미완료입니다.
 
 - [x] **AD-021 · 컨테이너 빌드 인증서 검증 — 완료**
   - 발견: 가상환경에서 docker build -f deploy/Dockerfile . 실행 시 Go builder가
