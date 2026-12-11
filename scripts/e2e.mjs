@@ -14,9 +14,18 @@ const require = createRequire(import.meta.url);
 const { chromium } = require("playwright");
 const root = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const artifacts = join(root, "artifacts");
-const temp = await mkdtemp(join(tmpdir(), "aerodesk-e2e-"));
 const processes = [];
 const forceTURN = process.env.E2E_TURN === "1";
+const externalTurnURL = process.env.E2E_TURN_URL || "";
+const externalTurnTransport = externalTurnURL.match(/\?transport=(udp|tcp)$/)?.[1] || "";
+const blockDirectUDP = process.env.E2E_BLOCK_DIRECT_UDP === "1";
+if (externalTurnURL && !forceTURN)
+  throw new Error("E2E_TURN_URL requires E2E_TURN=1");
+if (externalTurnURL && !/^turn:127\.0\.0\.1:\d+\?transport=(udp|tcp)$/.test(externalTurnURL))
+  throw new Error("E2E_TURN_URL must be a loopback TURN/UDP or TURN/TCP URL");
+if (blockDirectUDP && externalTurnTransport !== "tcp")
+  throw new Error("E2E_BLOCK_DIRECT_UDP requires a loopback TURN/TCP URL");
+const temp = await mkdtemp(join(tmpdir(), "aerodesk-e2e-"));
 let browser;
 let frameTimer;
 let audioTimer;
@@ -273,6 +282,27 @@ async function selectedCandidate(page) {
     };
   });
 }
+async function selectedCandidateDetails(page) {
+  return page.evaluate(async () => {
+    const pc = window.__testPeers.at(-1);
+    const stats = await pc.getStats();
+    let pair;
+    for (const stat of stats.values()) {
+      if (stat.type === "transport" && stat.selectedCandidatePairId) {
+        pair = stats.get(stat.selectedCandidatePairId);
+      }
+    }
+    if (!pair) return null;
+    const local = stats.get(pair.localCandidateId);
+    return {
+      local: local?.candidateType,
+      remote: stats.get(pair.remoteCandidateId)?.candidateType,
+      localProtocol: local?.protocol,
+      relayProtocol: local?.relayProtocol,
+      url: local?.url,
+    };
+  });
+}
 
 try {
   await mkdir(artifacts, { recursive: true });
@@ -315,10 +345,12 @@ try {
   const hostKey = randomBytes(32).toString("hex");
   const room = randomBytes(16).toString("hex");
   const token = randomBytes(32).toString("hex");
-  const turnSecret = randomBytes(32).toString("hex");
+  const turnSecret = process.env.E2E_TURN_SECRET || randomBytes(32).toString("hex");
+  if (forceTURN && !/^[a-f0-9]{64}$/i.test(turnSecret))
+    throw new Error("E2E_TURN_SECRET must be 64 hex characters");
   let turnFixture;
   let turnPort;
-  if (forceTURN) {
+  if (forceTURN && !externalTurnURL) {
     turnFixture = await startTurnFixture(turnSecret);
     turnPort = turnFixture.port;
   }
@@ -327,7 +359,7 @@ try {
     AERODESK_HOST_KEY: hostKey,
     AERODESK_STUN_URLS: "",
     AERODESK_TURN_URLS: forceTURN
-      ? `turn:127.0.0.1:${turnPort}?transport=udp`
+      ? externalTurnURL || `turn:127.0.0.1:${turnPort}?transport=udp`
       : "",
     AERODESK_TURN_SECRET: forceTURN ? turnSecret : "",
   };
@@ -431,7 +463,11 @@ try {
   browser = await chromium.launch({
     executablePath: process.env.CHROMIUM_PATH || undefined,
     headless: true,
-    args: ["--no-sandbox", "--autoplay-policy=no-user-gesture-required"],
+    args: [
+      "--no-sandbox",
+      "--autoplay-policy=no-user-gesture-required",
+      ...(blockDirectUDP ? ["--force-webrtc-ip-handling-policy=disable_non_proxied_udp"] : []),
+    ],
   });
   const context = await browser.newContext({
     viewport: { width: 1920, height: 1080 },
@@ -956,6 +992,12 @@ try {
   assert.ok(candidate, "selected ICE candidate pair exists");
   if (forceTURN)
     assert.deepEqual(candidate, { local: "relay", remote: "relay" });
+  if (externalTurnURL) {
+    const details = await selectedCandidateDetails(page);
+    assert.equal(details?.local, "relay", "external coturn test uses a TURN relay candidate");
+    assert.equal(details?.relayProtocol, externalTurnTransport, "selected relay protocol matches TURN transport");
+    assert.equal(details?.url, externalTurnURL);
+  }
   await page.screenshot({
     path: join(artifacts, "viewer-connected.png"),
     fullPage: true,
@@ -1272,7 +1314,7 @@ try {
     assert.deepEqual(restartCandidate, { local: "host", remote: "host" });
   }
   let turnRestartFrames = null;
-  if (forceTURN) {
+  if (turnFixture) {
     const peersBeforeTurnRestart = await page.evaluate(
       () => window.__testPeers.length,
     );
@@ -1458,8 +1500,11 @@ try {
       {
         result: "PASS",
         fixture: "synthetic H.264, not Mac capture",
-        path: forceTURN ? "forced local TURN relay" : "direct local connection",
+        path: externalTurnURL
+          ? `coturn TURN/${externalTurnTransport.toUpperCase()}${blockDirectUDP ? " with browser direct UDP blocked" : ""}`
+          : forceTURN ? "forced local TURN relay" : "direct local connection",
         candidate,
+        ...(externalTurnURL ? { turnTransport: await selectedCandidateDetails(page) } : {}),
         automaticRecovery: true,
         viewerReleaseDelivered,
         turnCredentialsRefreshed,
@@ -1497,9 +1542,13 @@ try {
           "host teardown releases held input; viewer message delivery tracked separately",
           "viewer retries before host re-authentication after active relay restart",
           "host re-registration gated until viewer retry is observed",
-          ...(forceTURN
+          ...(turnFixture
             ? [
                 "viewer recovery after local TURN fixture restart",
+              ]
+            : []),
+          ...(forceTURN
+            ? [
                 "stale relay candidate stats do not trigger renewal after selected direct-pair stats",
                 "planned viewer TURN credential renewal and video recovery",
               ]

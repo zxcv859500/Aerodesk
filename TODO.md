@@ -326,11 +326,21 @@ UI는 Microsoft Remote Desktop처럼 PC 목록과 원격 세션을 분리하는 
   - 결과: 배포 구성·컨테이너 시험 완료, 실제 서버 배포는 미실행.
   - 절차: [인터넷 배포 안내](docs/deployment.md).
 
-- [ ] **AD-004 · 서로 다른 네트워크에서 연결 — 외부 환경 필요**
-  - 선행: AD-001, AD-002, AD-003. 필요한 환경: 서로 다른 두 네트워크.
+- [ ] **AD-004 · 서로 다른 네트워크에서 연결 — 가상 경로 추가, 실제 네트워크 미검증**
+  - 실제 완료 선행: AD-001, AD-002, AD-003. 실제 기기·서로 다른 네트워크가 필요합니다.
   - 완료 기준: 직접 연결, 실제 coturn을 통한 TURN/UDP, UDP 차단 시 TURN/TCP에서
     실제 Mac 영상·입력·재접속을 확인합니다. 선택된 ICE 경로와 시험 조건을 기록합니다.
-  - 결과: 로컬 합성 영상의 직접/TURN 경유 시험만 완료했습니다.
+  - 가상 검증 가능 범위: 합성 미디어로 직접 경로와 coturn TURN/UDP, UDP client ingress를 끈
+    TURN/TCP 경로를 확인합니다. forced relay 선택, video/input, signaling 복구와 credential 갱신을 검사합니다.
+  - 가상 검증 (2026-12-11): `npm run test:e2e:coturn`에서 Docker coturn 4.19.2를 loopback에만
+    바인딩해 TURN/UDP와 UDP listener를 끈 TURN/TCP를 각각 실행했습니다. UDP는 relay-only ICE로, TCP는
+    Chromium direct UDP 차단 정책과 relay-only ICE로 검증했습니다. ICE stats의 `relay/relay`, 요청 transport와 일치하는 `relayProtocol`, TURN URL을
+    확인했습니다. 두 경로에서 합성 1280×720 영상 158–160프레임, audio, keyboard/pointer/wheel/clipboard,
+    signaling 재접속 및 relay 재시작 후 영상 복구, TURN credential 재발급·refresh 회귀가 통과했습니다.
+    상세 범위는 [AD-004 coturn TURN/UDP·TURN/TCP 가상 미디어 경로](docs/validation.md#ad-004-coturn-turnudpturntcp-가상-미디어-경로-2026-12-11)에
+    있습니다.
+  - 미검증: 실제 host/client Mac, 외부 네트워크·NAT·firewall 통과, 공인 coturn의 TURN/UDP·TURN/TCP와
+    Mac 화면 캡처·OS 입력은 확인하지 않았습니다. AD-004 전체는 완료 처리하지 않습니다.
 
 - [ ] **AD-005 · Windows RDP 기준 성능 측정 — 대기**
   - 선행: AD-013, AD-004. 같은 클라이언트·해상도·유사 화질·네트워크 조건으로
