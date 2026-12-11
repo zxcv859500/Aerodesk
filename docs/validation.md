@@ -322,6 +322,18 @@ TLS handshake, allocation, peer permission 검사를 다시 통과했습니다.
 외부 443/TCP 도달성, L4 분기, 실제 제한망 정책, 인증서 자동 갱신과 외부 peer의 영상 왕복은
 검증하지 않았습니다. AD-009는 미완료이며 실제 제한망·인증서 운영 확인이 남습니다.
 
+### AD-009 격리된 Docker 클라이언트 검증 (2026-12-11)
+
+`scripts/test-turn-tls.sh`를 개선해 coturn 서버와 TURN 클라이언트를 서로 다른 컨테이너로
+실행하고, 외부 경로가 차단된 Docker 내부 bridge에서 통신하도록 했습니다. 자체 서명 인증서의
+TLS 체인과 `turn-test` 호스트 이름, TURN REST HMAC 할당, 만료 자격 증명 거부, RFC 5737
+TEST-NET-1 IPv4 peer permission을 기본 5349/TCP와 443/TCP에서 모두 확인했습니다. 두 포트
+시험과 `bash -n scripts/test-turn-tls.sh`가 통과했습니다.
+
+이는 컨테이너 사이의 가상 연결이며 공인 서버 접근성, 443 이외 포트를 실제로 차단하는 기업
+방화벽, L4 라우팅, 공인 인증서 자동 갱신, 외부 peer 왕복은 검증하지 않습니다. 따라서 AD-009는
+미완료로 둡니다.
+
 ### AD-010 브라우저 PC 목록 저장 경계 (2026-12-07)
 
 `scripts/e2e.mjs`가 로컬 viewer에서 수동 room/token, session-link 입력, URL hash 세 경로로
