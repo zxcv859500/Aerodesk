@@ -22,7 +22,14 @@ function verifyTURNServers(servers, label) {
   const turnServers = servers.filter((server) =>
     server.urls.some((url) => expectedTURNURLs.has(url)),
   );
-  assert.equal(turnServers.length, expectedTURNURLs.size, `${label} did not receive both deployment TURN URLs`);
+  const receivedTURNURLs = new Set(
+    turnServers.flatMap((server) => server.urls).filter((url) => expectedTURNURLs.has(url)),
+  );
+  assert.deepEqual(
+    [...receivedTURNURLs].sort(),
+    [...expectedTURNURLs].sort(),
+    `${label} did not receive both deployment TURN URLs`,
+  );
   for (const server of turnServers) {
     assert.ok(server.username && server.credential, `${label} TURN credentials are missing`);
     const [expiryText, suffix, extra] = server.username.split(":");

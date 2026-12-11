@@ -329,8 +329,10 @@ UI는 Microsoft Remote Desktop처럼 PC 목록과 원격 세션을 분리하는 
     Linux CI에서 실행하도록 했습니다. `docker compose config --quiet`, Node/Bash/sh 구문 검사는 통과했습니다.
     로컬 runtime 실행은 Docker overlay 저장 공간 부족으로 Go builder stage에서 `no space left on device`가 나
     멈췄습니다. GitHub Actions run `48728960797`은 다른 Go·웹 검증까지 통과했지만, Linux job의 unprivileged
-    사용자에게 TCP 443 bind preflight가 `Permission denied`를 반환해 Compose를 시작하지 못했습니다. 해당
-    preflight를 수정해 CI에서 재검증하며, 전체 Compose 실행 성공 근거가 생기기 전까지 AD-003은 미완료입니다.
+    사용자에게 TCP 443 bind preflight가 `Permission denied`를 반환해 Compose를 시작하지 못했습니다. 다음 run
+    `48730182718`에서는 이 preflight를 고친 뒤 Compose와 HTTPS 인증서·health·viewer 응답까지 통과했으나,
+    host ICE 응답의 단일 `urls` 배열을 TURN URL별 서버 객체로 잘못 세는 smoke assertion에서 실패했습니다.
+    URL 집합으로 검사를 수정해 CI 재검증 중이며, Compose 전체 smoke 통과 전까지 AD-003은 미완료입니다.
   - 절차: [인터넷 배포 안내](docs/deployment.md).
 
 - [ ] **AD-004 · 서로 다른 네트워크에서 연결 — 가상 경로 추가, 실제 네트워크 미검증**
