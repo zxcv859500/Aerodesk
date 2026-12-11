@@ -315,6 +315,47 @@ TURN fixture build, `TMPDIR=/dev/shm/aerodesk-e2e-tmp E2E_TURN=1 node scripts/e2
 만료 갱신은 다루지 않습니다. 합성 스트림·로컬 Pion TURN 검증은 운영 coturn, 외부 네트워크 전환,
 실제 만료 시각에서의 연결 복구를 확인하지 않으므로 AD-015는 미완료입니다.
 
+### AD-015 짧은 TTL 자동 갱신 (2026-12-11)
+
+`AERODESK_TURN_CREDENTIAL_TTL`로 relay가 발급하는 TURN REST credential의 수명을 설정할 수 있게 했습니다.
+기본값은 `12h`, 허용 범위는 `1m`–`24h`입니다. 기본 배포 설정과 Compose에도 기본값을 전달합니다.
+짧은 만료 시각에서 브라우저가 실제 timeout event loop를 기다려 자동 갱신하는 경로를 검사합니다.
+
+브라우저 E2E의 `E2E_TURN_CREDENTIAL_TTL` 입력은 timing assertion과 90초 timeout 상한이 맞도록 `1m`만
+허용합니다. 예를 들어 `E2E_TURN=1 E2E_TURN_CREDENTIAL_TTL=2m node scripts/e2e.mjs`는 실제 E2E를 시작하기
+전 명시적 오류로 거부됩니다. relay 환경 변수 자체는 기본 `12h`, `1m`–`24h` 범위를 지원합니다.
+
+Pion loopback TURN fixture를 사용해 `TMPDIR=/dev/shm/aerodesk-e2e-tmp E2E_TURN=1
+E2E_TURN_CREDENTIAL_TTL=1m node scripts/e2e.mjs`를 실행했습니다. 테스트는 one-minute TTL로 예약된 browser timer가
+자연히 실행되는 것을 기다렸습니다. 자동 재인증 후 TURN username fingerprint가 바뀌고 새 peer 영상 10프레임과
+`relay/relay` 후보를 확인했습니다. 반복 실행에서 전체 합성 영상 128프레임, Linux suspend 복구 peer 영상
+14프레임, AudioContext RMS `0.1677`을 기록했습니다.
+
+Docker daemon의 VFS 저장공간 부족으로 저장소의 coturn 4.19.2 컨테이너 E2E는 컨테이너 생성 전에 실패했습니다.
+대신 Debian 13의 coturn 4.6.1 package와 필요한 shared library를 `/dev/shm`에 임시로 풀어 loopback-only UDP
+TURN 서버를 띄우고 같은 E2E를 실행했습니다:
+
+```sh
+TMPDIR=/dev/shm/aerodesk-e2e-tmp \
+  E2E_TURN=1 \
+  E2E_TURN_URL='turn:127.0.0.1:49300?transport=udp' \
+  E2E_TURN_SECRET='<ephemeral 64-hex test secret>' \
+  E2E_TURN_CREDENTIAL_TTL=1m \
+  node scripts/e2e.mjs
+```
+
+Coturn 시험에서 actual TURN REST HMAC 자격 증명으로 `relay/relay`, `relayProtocol=udp`, 갱신 후 새 peer 영상
+10프레임, 전체 합성 영상 127프레임을 확인했습니다. 별도 `turnutils_uclient` 요청에서 HMAC이 맞지만 username
+timestamp가 한 시간 지난 credential은 allocation이 거부됐습니다. 이 수동 서버는 Coturn 4.19.2 container
+경로를 대체하지 않습니다. Coturn 프로세스 자체의 restart는 이 run에서 시험하지 않았습니다.
+
+이외에 `go test -race -gcflags='github.com/kazzmir/opus-go/...=-d=checkptr=0' -buildvcs=false ./cmd/aerodesk-engine ./internal/relay`,
+`go vet -buildvcs=false ./cmd/aerodesk-engine ./internal/relay`, Go engine·TURN fixture build, Compose 설정 파싱,
+`node --check scripts/e2e.mjs`, `npm --prefix web test` (26/26), `git diff --check`가 통과했습니다.
+따라서 짧은 TTL browser renewal과 loopback Coturn의 유효·만료 REST credential 동작은 가상 검증했지만,
+고정 이미지 Coturn 4.19.2 전체 harness, 운영 12h 만료, 외부망 전환 및 paired native session은 확인하지
+않았으므로 AD-015는 미완료입니다.
+
 ### AD-006 Cloud signaling 중단 시 입력 해제 (2026-12-07)
 
 Cloud Linux의 `scripts/e2e.mjs`에서 연결을 수동 복구한 뒤 제어 모드를 켜고 `KeyB` keydown을

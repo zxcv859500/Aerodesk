@@ -16,6 +16,8 @@ const root = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const artifacts = join(root, "artifacts");
 const processes = [];
 const forceTURN = process.env.E2E_TURN === "1";
+const turnCredentialTTL = process.env.E2E_TURN_CREDENTIAL_TTL || "";
+const shortTurnCredentialTTL = turnCredentialTTL !== "";
 const externalTurnURL = process.env.E2E_TURN_URL || "";
 const externalTurnMatch = externalTurnURL.match(/^(turns?):((?:\d{1,3}\.){3}\d{1,3}):(\d+)\?transport=(udp|tcp)$/);
 const externalTurnTLS = externalTurnMatch?.[1] === "turns";
@@ -24,6 +26,10 @@ const blockDirectUDP = process.env.E2E_BLOCK_DIRECT_UDP === "1";
 const turnTLSSPKI = process.env.E2E_TURN_TLS_SPKI || "";
 if (externalTurnURL && !forceTURN)
   throw new Error("E2E_TURN_URL requires E2E_TURN=1");
+if (shortTurnCredentialTTL && !forceTURN)
+  throw new Error("E2E_TURN_CREDENTIAL_TTL requires E2E_TURN=1");
+if (shortTurnCredentialTTL && turnCredentialTTL !== "1m")
+  throw new Error("E2E_TURN_CREDENTIAL_TTL currently supports only 1m");
 if (externalTurnURL) {
   const address = externalTurnMatch?.[2]?.split(".").map(Number) || [];
   const port = Number(externalTurnMatch?.[3]);
@@ -48,6 +54,7 @@ let hostGateProxy;
 const hostEvents = [];
 const signalEvents = [];
 const turnCredentialFingerprints = [];
+let turnCredentialRenewalFrames = null;
 const binarySuffix = process.platform === "win32" ? ".exe" : "";
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -426,6 +433,7 @@ try {
       ? externalTurnURL || `turn:127.0.0.1:${turnPort}?transport=udp`
       : "",
     AERODESK_TURN_SECRET: forceTURN ? turnSecret : "",
+    AERODESK_TURN_CREDENTIAL_TTL: turnCredentialTTL,
   };
   let relay = start(relayArgs, relayEnv);
   await until(async () => {
@@ -538,7 +546,7 @@ try {
     viewport: { width: 1920, height: 1080 },
   });
   await context.addInitScript(
-    ({ forceTURN }) => {
+    ({ forceTURN, renewalCaptureThresholdMs }) => {
       const OriginalWebSocket = window.WebSocket;
       window.__testSockets = [];
       window.WebSocket = new Proxy(OriginalWebSocket, {
@@ -588,8 +596,15 @@ try {
           };
           return id;
         }
-        const id = originalSetTimeout(callback, delay, ...args);
-        if (window.__testCaptureTurnRenewal && delay > 60 * 60 * 1000) {
+        let id;
+        id = originalSetTimeout(() => {
+          if (window.__testTurnRenewal?.id === id) {
+            window.__testTurnRenewal = null;
+            window.__testTurnRenewalFired = true;
+          }
+          callback(...args);
+        }, delay);
+        if (window.__testCaptureTurnRenewal && delay > renewalCaptureThresholdMs) {
           window.__testTurnRenewal = {
             id,
             delay,
@@ -649,7 +664,10 @@ try {
         },
       });
     },
-    { forceTURN },
+    {
+      forceTURN,
+      renewalCaptureThresholdMs: shortTurnCredentialTTL ? 30_000 : 60 * 60 * 1000,
+    },
   );
   await context.addInitScript(() => {
     window.__testClipboard = { text: "" };
@@ -855,6 +873,56 @@ try {
     const rms = Math.sqrt(samples.reduce((sum, value) => sum + value * value, 0) / samples.length);
     return rms > 0.002;
   }), "host audio resumes after unmute");
+
+  if (forceTURN && shortTurnCredentialTTL) {
+    await page.waitForFunction(
+      () => (window.__testTurnRenewal?.delay ?? 0) > 0,
+      null,
+      { timeout: 10000 },
+    );
+    const peersBeforeRenewal = await page.evaluate(() => window.__testPeers.length);
+    const hostConnectionsBeforeRenewal = events.filter(
+      (event) => event.type === "status" && event.state === "connected",
+    ).length;
+    const credentialsBeforeRenewal = turnCredentialFingerprints.length;
+    const previousCredential = turnCredentialFingerprints.at(-1);
+    const scheduledDelay = await page.evaluate(() => window.__testTurnRenewal.delay);
+    assert.ok(
+      scheduledDelay > 0 && scheduledDelay < 60_000,
+      "short-lived TURN credentials schedule renewal before the one-minute expiry",
+    );
+    await page.waitForFunction(
+      () => window.__testTurnRenewalFired,
+      null,
+      { timeout: 90_000 },
+    );
+    await page.waitForFunction(
+      (previousPeers) =>
+        document.body.dataset.state === "connected" &&
+        window.__testPeers.length > previousPeers,
+      peersBeforeRenewal,
+      { timeout: 30000 },
+    );
+    await waitForVideo(page);
+    await waitForAudio(page);
+    turnCredentialRenewalFrames = await waitForDecodedFrames(page, 10);
+    await until(
+      () =>
+        events.filter((event) => event.type === "status" && event.state === "connected")
+          .length > hostConnectionsBeforeRenewal,
+      "host renegotiates after automatic short-TTL TURN renewal",
+    );
+    await until(
+      () => turnCredentialFingerprints.length > credentialsBeforeRenewal,
+      "viewer receives fresh credentials after short-TTL renewal",
+    );
+    assert.notEqual(
+      turnCredentialFingerprints.at(-1),
+      previousCredential,
+      "automatic short-TTL renewal replaces the TURN credentials",
+    );
+    assert.deepEqual(await selectedCandidate(page), { local: "relay", remote: "relay" });
+  }
 
   const secondaryVideo = page.locator('.remote-screen-tile[data-screen="1"] video');
   await secondaryVideo.waitFor({ state: "visible" });
@@ -1532,8 +1600,7 @@ try {
     const turnRestartCandidate = await selectedCandidate(page);
     assert.deepEqual(turnRestartCandidate, { local: "relay", remote: "relay" });
   }
-  let turnCredentialRenewalFrames = null;
-  if (forceTURN) {
+  if (forceTURN && !shortTurnCredentialTTL) {
     const peersBeforeDirectRoute = await page.evaluate(() => window.__testPeers.length);
     const scheduledDelay = await page.evaluate(
       () => window.__testTurnRenewal?.delay ?? null,
@@ -1731,8 +1798,12 @@ try {
             : []),
           ...(forceTURN
             ? [
-                "stale relay candidate stats do not trigger renewal after selected direct-pair stats",
-                "accelerated browser renewal timer fires and recovers video with fresh TURN credentials",
+                ...(shortTurnCredentialTTL
+                  ? []
+                  : ["stale relay candidate stats do not trigger renewal after selected direct-pair stats"]),
+                shortTurnCredentialTTL
+                  ? "one-minute TURN credential timer fires automatically and recovers video with fresh credentials"
+                  : "accelerated browser renewal timer fires and recovers video with fresh TURN credentials",
               ]
             : []),
           "mobile layout",

@@ -13,6 +13,7 @@ services:
     environment:
       AERODESK_HOST_KEY: ${AERODESK_HOST_KEY:?Set a random host registration key}
       AERODESK_TURN_SECRET: ${AERODESK_TURN_SECRET:?Set a separate random TURN secret}
+      AERODESK_TURN_CREDENTIAL_TTL: ${AERODESK_TURN_CREDENTIAL_TTL:-12h}
       AERODESK_DIRECTORY_PATH: /var/lib/aerodesk/directory.json
       AERODESK_STUN_URLS: stun:${AERODESK_DOMAIN:?Set your DNS name}:3478
       AERODESK_TURN_URLS: ${AERODESK_TURN_URLS:-turn:${AERODESK_DOMAIN}:3478?transport=udp,turn:${AERODESK_DOMAIN}:3478?transport=tcp}
