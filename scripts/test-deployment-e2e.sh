@@ -47,16 +47,32 @@ trap 'exit 143' TERM
 
 chmod 755 "$test_dir"
 python3 - <<'PY'
+import errno
 import socket
+from pathlib import Path
 
 tcp_ports = (3000, 443, 3478)
 udp_ports = (3478, *range(49160, 49201))
+try:
+    unprivileged_port_start = int(Path("/proc/sys/net/ipv4/ip_unprivileged_port_start").read_text())
+except OSError:
+    unprivileged_port_start = 1024
 for protocol, ports in ((socket.SOCK_STREAM, tcp_ports), (socket.SOCK_DGRAM, udp_ports)):
     for port in ports:
         with socket.socket(socket.AF_INET, protocol) as sock:
             try:
                 sock.bind(("127.0.0.1", port))
             except OSError as error:
+                # Hosted runners cannot bind-check privileged ports as the job user.
+                # Docker starts the host-network Caddy container with the capability
+                # needed for 443, so let Compose report any actual port conflict.
+                if (
+                    protocol == socket.SOCK_STREAM
+                    and port < unprivileged_port_start
+                    and error.errno == errno.EACCES
+                ):
+                    print(f"Skipping unprivileged bind preflight for TCP {port}; Compose will verify it.")
+                    continue
                 raise SystemExit(f"Local deployment test needs 127.0.0.1:{port} free: {error}")
 PY
 
