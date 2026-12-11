@@ -633,6 +633,19 @@ UI는 Microsoft Remote Desktop처럼 PC 목록과 원격 세션을 분리하는 
     통과했습니다. 이 시험은 signaling churn의 단기 Linux process 자원만 확인하며 RSS 12시간 누적, 실제 media/input,
     relay 재시작, 외부 네트워크, TURN 만료와 macOS sleep/lock/display 동작은 검증하지 않으므로 AD-006은 계속 미완료입니다.
     명령과 범위는 [AD-006 Linux relay lifecycle and resource soak](docs/validation.md#ad-006-linux-relay-lifecycle-and-resource-soak-2026-12-11)에 기록했습니다.
+  - 가상 반복 TURN 갱신 soak (2026-12-11): E2E에 `E2E_TURN_RENEWAL_CYCLES=1..12`를 추가해 1분 TTL의
+    자연 browser timer를 연속으로 기다리며 매 회차 새 credential fingerprint, `relay/relay`, 새 peer 영상 10프레임과
+    이전 peer 종료를 확인합니다. 첫 독립 리뷰에서 지적된 45초 연결 timeout 오인식을 막기 위해 renewal timer를
+    TURN username 만료 시각과 production delay 계산에 대조하고, 회차별 고유 timer token을 기록합니다. Token 발화 뒤
+    생성된 replacement peer도 해당 token과 index에 연결해 이전 peer의 종료와 새 peer 연결을 확인합니다.
+    Pion loopback과 Debian Coturn 4.6.1 loopback UDP에서 각각 12/12회가 통과했고,
+    timer 예약은 약 53–54초, 실제 대기는 약 52–54초로 각 예약값보다 2초 이상 짧아지지 않았습니다.
+    해당 회차 replacement peer에서 매번 영상 10프레임 이상을 확인했습니다. 합성 영상은 Pion에서 총 127프레임,
+    Coturn에서 129프레임을
+    디코딩했고 Coturn 경로는 `relayProtocol=udp`였습니다. 이는 약 11분의 연속 재인증·peer 교체 가속 시험이며,
+    실제 12시간 자원 누적·만료 기간, 4.19.2 Docker 이미지, macOS sleep/lock/display 또는 운영 외부망을 검증하지 않아
+    AD-006은 계속 미완료입니다. 상세 결과는
+    [AD-006 짧은 TTL 반복 TURN 갱신 soak](docs/validation.md#ad-006-짧은-ttl-반복-turn-갱신-soak-2026-12-11)에 있습니다.
   - PR [#99](https://github.com/zxcv859500/Aerodesk/pull/99) 병합 기록 (2026-12-11): 최종 head
     `c823255c5f534790df117fa8a9a874b0e3c374ac`의 1차 리뷰는 viewer-first `peer-left` 검사와 host-first viewer 종료의
     문서 표현을 맞추도록 지적했습니다. 재리뷰에서 회차 순서, 합성 signaling payload와 SDP의 구분, 중복 단어를
