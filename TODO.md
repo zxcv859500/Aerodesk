@@ -530,6 +530,15 @@ UI는 Microsoft Remote Desktop처럼 PC 목록과 원격 세션을 분리하는 
     새 race 시험, 전체 `go test -buildvcs=false -race -gcflags='github.com/kazzmir/opus-go/...=-d=checkptr=0' ./...`,
     `go vet -buildvcs=false ./...`가 통과했습니다. 이 합성 signaling 시험은 장기 RSS/FD 누적, 실제 영상·입력, 운영 relay,
     네트워크 전환, 12시간 만료 또는 macOS 잠자기를 검증하지 않으며 AD-006은 계속 미완료입니다.
+  - 가상 process-resource soak (2026-12-11): Linux 전용 시험을 32회 warmup 뒤 1,000회 측정으로 확장하고,
+    64개 loopback 주소로 production rate limit을 유지했습니다. viewer-first/host-first 종료, session 고유성,
+    `peer-left`, peer/room/pending 정리에 더해 `/proc/self/fd`, Go goroutine 수, GC 뒤 live heap을 기준선과 비교합니다.
+    허용 폭은 FD +2, goroutine +4, live heap +16 MiB입니다. 첫 계측은 테스트 helper의 지연된 `t.Cleanup`이 닫힌
+    클라이언트를 보관하고 host-first 클라이언트 소켓 하나가 열린 채 남는 문제를 찾아, 두 클라이언트 끝을 회차 안에
+    닫고 per-cycle cleanup closure를 없앴습니다. 수정 뒤 targeted race 시험 3회, 전체 Go race suite와 `go vet`이
+    통과했습니다. 이 시험은 signaling churn의 단기 Linux process 자원만 확인하며 RSS 12시간 누적, 실제 media/input,
+    relay 재시작, 외부 네트워크, TURN 만료와 macOS sleep/lock/display 동작은 검증하지 않으므로 AD-006은 계속 미완료입니다.
+    명령과 범위는 [AD-006 Linux relay lifecycle and resource soak](docs/validation.md#ad-006-linux-relay-lifecycle-and-resource-soak-2026-12-11)에 기록했습니다.
   - PR [#99](https://github.com/zxcv859500/Aerodesk/pull/99) 병합 기록 (2026-12-11): 최종 head
     `c823255c5f534790df117fa8a9a874b0e3c374ac`의 1차 리뷰는 viewer-first `peer-left` 검사와 host-first viewer 종료의
     문서 표현을 맞추도록 지적했습니다. 재리뷰에서 회차 순서, 합성 signaling payload와 SDP의 구분, 중복 단어를

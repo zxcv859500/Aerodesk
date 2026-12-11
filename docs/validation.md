@@ -311,29 +311,33 @@ viewer가 연결된 상태에서 signaling relay 프로세스를 종료하고 �
 실제 네트워크 변경·패킷 손실, 장시간 자원 누적, 12시간 TURN 만료, macOS native 입력·잠자기
 동작은 검증하지 않습니다.
 
-### AD-006 Linux relay lifecycle soak (2026-12-11)
+### AD-006 Linux relay lifecycle and resource soak (2026-12-11)
 
-Linux 전용 `internal/relay/relay_soak_linux_test.go`에서 200개의 독립 host/viewer 세션을 순차 생성하고
-각 세션마다 합성 offer/answer signaling 메시지를 전달한 뒤 연결을 닫습니다. 유효 SDP 협상은 시험하지
-않습니다. 0부터 시작하는 cycle index가 짝수일 때는 viewer를 먼저 닫고 host를 종료하며, 홀수일 때는
-host를 먼저 닫아 viewer도 함께 종료되는 경로를 반복합니다. 매 회차 고유 session ID와 종료 뒤 빈
-peer/room/pending 상태를 확인합니다. viewer-first 회차에서는 같은 session ID의 `peer-left`를, host-first
-회차에서는 viewer가 닫히는 것을 확인하고 마지막에 rate-limit source IP 상태도 검사합니다. 테스트는
-loopback IPv4 주소 8개로 출발지를 나눠 각 주소의 요청을 기본 60회 burst 한도 아래로 유지하며 production
-limiter 설정은 바꾸지 않습니다.
+Linux 전용 `internal/relay/relay_soak_linux_test.go`는 32회 사전 실행 뒤 host/viewer signaling 세션
+1,000회를 측정합니다. 매 회차 합성 offer/answer 메시지를 전달하고 host와 viewer 중 먼저 종료할 쪽을
+번갈아 바꿉니다. 고유 session ID, `peer-left` 또는 host-first 종료 시 viewer 종료, 종료 후 빈
+peer/room/pending 상태를 확인합니다. 변경하지 않은 기본 60회 burst 제한을 넘지 않도록 64개의 loopback
+IPv4 출발지 주소를 사용합니다.
 
-Go 1.27.4에서 다음 명령을 race detector와 함께 통과했습니다.
+사전 실행 뒤와 측정 종료 뒤에 `/proc/self/fd`, `runtime.NumGoroutine`, GC 후
+`runtime.MemStats.HeapAlloc`을 기록합니다. 종료 시 기준선보다 파일 디스크립터는 +2, goroutine은 +4,
+live heap은 +16 MiB 이내여야 합니다. 첫 계측에서 테스트 보조 코드의 자원 보유를 발견했습니다.
+연결별 `t.Cleanup` closure가 이미 닫은 클라이언트 참조를 테스트 종료까지 보관했고, host-first 경로는
+viewer 쪽 로컬 소켓을 닫지 않았습니다. 수정 뒤 각 회차 안에서 두 클라이언트를 닫고 cleanup closure를
+남기지 않습니다.
+
+로컬 Docker runner의 Go 1.27.4에서 targeted race 시험 3회, 전체 Go race suite와 `go vet`이 통과했습니다.
 
 ```sh
-go test -buildvcs=false -race ./internal/relay -run '^TestRelayHostViewerLifecycleSoak$' -count=1
+go test -buildvcs=false -race -gcflags='github.com/kazzmir/opus-go/...=-d=checkptr=0' ./internal/relay -run '^TestRelayHostViewerLifecycleSoak$' -count=3
 go test -buildvcs=false -race -gcflags='github.com/kazzmir/opus-go/...=-d=checkptr=0' ./...
 go vet -buildvcs=false ./...
 ```
 
-빌드 임시 파일과 race cache는 가득 찬 workspace overlay에 쓰지 않도록 `/dev/shm`에 두었습니다. 이는
-가속된 signaling/room 상태 churn이며 실제 미디어, 프로세스 재시작, RSS·파일 디스크립터 장기 누적,
-12시간 TURN 만료, 외부망 전환이나 macOS 잠자기 동작을 검증하지 않습니다. AD-006의 실기기·운영 환경
-완료 기준은 미충족입니다.
+이 검사는 Linux relay signaling churn과 프로세스의 파일 디스크립터·goroutine·live Go heap을 측정합니다.
+12시간 RSS 변화, 미디어/입력, 프로세스 재시작, 실제 네트워크 인터페이스 전환, TURN 자격 증명 만료,
+macOS 잠자기/잠금/화면 분리 또는 배포된 relay는 확인하지 않습니다. 이 항목들은 가상 시험 범위 밖에
+남아 있으므로 AD-006은 계속 열어 둡니다.
 
 ### AD-009 로컬 TURN/TLS 구성 (2026-12-07)
 
