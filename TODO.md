@@ -454,6 +454,17 @@ UI는 Microsoft Remote Desktop처럼 PC 목록과 원격 세션을 분리하는 
     `npm --prefix web test` 26/26, engine·TURN fixture Go 1.27.4 build, `node --check scripts/e2e.mjs`가
     통과했습니다. 이는 브라우저 timer callback의 가속 시험이며 실제 TURN 12시간 만료 전후를 확인하지 않아
     AD-015는 미완료입니다. 근거: [가상 검증 기록](docs/validation.md#ad-015-가속-turn-갱신-timer-2026-12-11).
+  - PR [#106](https://github.com/zxcv859500/Aerodesk/pull/106) 병합 기록 (2026-12-11): 최종 head
+    `b2da1d72f3ec51be968fd897f21d4b01f9e67188`의 첫 독립 리뷰에서 영상 임계값 5/10 불일치를 찾아
+    E2E에서 최소 10프레임을 강제하도록 수정했습니다. 같은 리뷰어의 재리뷰는 해결을 확인하고 추가
+    실행 가능 지적 없음으로 결론 냈습니다 ([1차 리뷰](https://github.com/zxcv859500/Aerodesk/pull/106#issuecomment-7614482563),
+    [재리뷰](https://github.com/zxcv859500/Aerodesk/pull/106#issuecomment-7614482933)). 수정 head에서
+    Go 1.27.4 engine·TURN fixture build, `node --check scripts/e2e.mjs`, 웹 단위 26/26, forced local TURN E2E
+    (156 합성 프레임, 갱신 영상 10프레임, suspend 복구 영상 14프레임·AudioContext RMS 0.1268),
+    `git diff --check`가 통과했습니다. `[skip ci]`로 Actions를 실행하지 않았고 로컬 결과는 GitHub status가 아닙니다.
+    미해결 review thread는 없었습니다. PR은 squash merge commit
+    `ddba4e51fcbc3560b012ba44f9b5770aca0da050`으로 병합됐고 GitHub의 Merged 상태와 `origin/main`의
+    HEAD 및 PR base의 ancestry에서 확인했습니다. 실제 12시간 credential expiry와 운영 coturn·외부망은 미검증입니다.
   - PR [#96](https://github.com/zxcv859500/Aerodesk/pull/96) 병합 근거 (2026-12-10): 최종 head
     `8dce726f11c934b57c8502adeb21373a12cf913e`에 대해 같은 독립 리뷰어가 두 번째 회차에서
     [실행 가능한 추가 지적 없음](https://github.com/zxcv859500/Aerodesk/pull/96#issuecomment-7596780197)을
