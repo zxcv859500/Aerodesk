@@ -482,7 +482,8 @@ UI는 Microsoft Remote Desktop처럼 PC 목록과 원격 세션을 분리하는 
     AD-015는 미완료입니다.
   - paired native authorization expiry 가상 회귀 (2026-12-11): directory API를 통해 host 승인과 audience별
     1시간 grant 발급을 만들고 가짜 시계로 만료를 검사합니다. 만료 시 grant·challenge·nonce 정리, relay gate 차단,
-    status의 404 응답과 credential 비노출, 새 session challenge 발급을 확인합니다. relay race 시험은 5초 만료의
+    status의 404 응답과 credential 비노출, 새 session challenge와 host가 받는 새 pending 요청을 확인합니다.
+    요청은 자동 승인되지 않고 host 승인을 기다립니다. relay race 시험은 5초 만료의
     host/viewer WebSocket이 모두 닫히고 session room이 제거되는지 확인했으며 3회 반복 통과했습니다.
     Go 1.27.4 Linux runner에서 `go test -race -buildvcs=false -gcflags='github.com/kazzmir/opus-go/...=-d=checkptr=0' ./internal/directory ./internal/relay`가 통과했습니다.
     이어 두 패키지 `go vet`도 통과했습니다. 이는 기존 Docker runner의 로컬 결과이며 GitHub status check로 기록하지 않았습니다.

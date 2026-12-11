@@ -152,7 +152,7 @@ func TestSweepExpiresPendingSessionAndReleasesHost(t *testing.T) {
 	}
 }
 
-func TestApprovedNativeSessionExpiryClearsPairedGrantsAndAllowsFreshChallenge(t *testing.T) {
+func TestApprovedNativeSessionExpiryClearsPairedGrantsAndAllowsFreshPendingRequest(t *testing.T) {
 	now := time.Unix(1_800_000_000, 0).UTC()
 	service, err := Open(filepath.Join(t.TempDir(), "directory.json"), testHostKey)
 	if err != nil {
@@ -310,17 +310,60 @@ func TestApprovedNativeSessionExpiryClearsPairedGrantsAndAllowsFreshChallenge(t 
 		t.Fatalf("expired session status disclosed a viewer grant: %v", response)
 	}
 
+	freshClientNonce := strings.Repeat("9", 64)
 	requestID = testID(t)
 	issuedAt = now.Unix()
 	signature = ed25519.Sign(clientPrivate, SigningMessage(
-		"session-challenge", pairID, clientID, strings.Repeat("9", 64), requestID, intString(issuedAt),
+		"session-challenge", pairID, clientID, freshClientNonce, requestID, intString(issuedAt),
 	))
 	status, response = postJSON(t, server.Client(), server.URL+"/v1/sessions/challenge", map[string]any{
-		"pairId": pairID, "clientId": clientID, "clientNonce": strings.Repeat("9", 64),
+		"pairId": pairID, "clientId": clientID, "clientNonce": freshClientNonce,
 		"requestId": requestID, "issuedAt": issuedAt,
 		"signature": base64.RawStdEncoding.EncodeToString(signature),
 	}, "")
-	if status != http.StatusCreated || response["sessionId"] == sessionID {
-		t.Fatalf("expired session prevented a fresh approval request: %d %v", status, response)
+	if status != http.StatusCreated {
+		t.Fatalf("create fresh session challenge status %d: %v", status, response)
+	}
+	freshSessionID, freshServerNonce := response["sessionId"].(string), response["serverNonce"].(string)
+	freshRequestExpiresAt := int64(response["expiresAt"].(float64))
+	requestID = testID(t)
+	issuedAt = now.Unix()
+	signature = ed25519.Sign(clientPrivate, SigningMessage(
+		"session-request", freshSessionID, clientID, hostID, pairID, freshClientNonce, freshServerNonce,
+		intString(freshRequestExpiresAt), requestID,
+	))
+	status, response = postJSON(t, server.Client(), server.URL+"/v1/sessions/request", map[string]any{
+		"sessionId": freshSessionID, "pairId": pairID, "clientId": clientID, "hostId": hostID,
+		"clientNonce": freshClientNonce, "serverNonce": freshServerNonce, "expiresAt": freshRequestExpiresAt,
+		"requestId": requestID, "signature": base64.RawStdEncoding.EncodeToString(signature),
+	}, "")
+	if status != http.StatusCreated || response["state"] != "pending" || response["sessionId"] != freshSessionID {
+		t.Fatalf("expired session prevented a fresh pending request: %d %v", status, response)
+	}
+
+	requestID = testID(t)
+	issuedAt = now.Unix()
+	signature = ed25519.Sign(hostPrivate, SigningMessage("session-pending", hostID, requestID, intString(issuedAt)))
+	status, response = postJSON(t, server.Client(), server.URL+"/v1/sessions/pending", map[string]any{
+		"hostId": hostID, "requestId": requestID, "issuedAt": issuedAt,
+		"signature": base64.RawStdEncoding.EncodeToString(signature),
+	}, "")
+	if status != http.StatusOK {
+		t.Fatalf("list fresh pending session status %d: %v", status, response)
+	}
+	freshPending, ok := response["sessions"].([]any)
+	if !ok || len(freshPending) != 1 {
+		t.Fatalf("host did not receive exactly one fresh pending session: %v", response["sessions"])
+	}
+	challengeJSON, err = json.Marshal(freshPending[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	var freshApproval sessionauth.ApprovalChallenge
+	if err := json.Unmarshal(challengeJSON, &freshApproval); err != nil {
+		t.Fatal(err)
+	}
+	if freshApproval.SessionID != freshSessionID || freshApproval.State != "pending" {
+		t.Fatalf("host received unexpected fresh session challenge: %+v", freshApproval)
 	}
 }

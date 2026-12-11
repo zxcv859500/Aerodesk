@@ -361,8 +361,9 @@ timestamp가 한 시간 지난 credential은 allocation이 거부됐습니다. �
 Go 1.27.4 Linux runner의 directory 통합 시험은 승인된 pairing으로 session challenge를 만들고 host가
 서명해 승인한 뒤, host/viewer audience별 grant가 같은 1시간 만료 시각을 갖는지 확인합니다. 가짜 시계를
 만료 시각으로 옮기면 두 grant의 서명 검증이 모두 실패하고 directory가 저장된 challenge·nonce·grant를
-지우며, relay gate가 session을 비활성화하고 host가 새 요청을 받을 수 있음을 검사합니다. 만료 session의
-status 조회는 404이며 authorization을 돌려주지 않고, 새 challenge는 새 session ID를 받습니다.
+지우며, relay gate가 session을 비활성화하고 host가 busy 상태에서 풀리는지 검사합니다. 만료 session의
+status 조회는 404이며 authorization을 돌려주지 않습니다. 새 challenge는 새 session ID를 발급하고, 그 ID로
+보낸 새 session request가 host의 pending 목록에 나타납니다. 새 요청은 자동 승인되지 않고 host 승인을 기다립니다.
 
 Relay 통합 시험은 5초짜리 동일 session grant로 host와 viewer를 모두 연결하고 만료 timer가 두 WebSocket을
 닫은 뒤 native room을 제거하는지 확인합니다. 기존 Cloud Docker Go 1.27.4 runner에서 아래 검증을 통과했습니다.
