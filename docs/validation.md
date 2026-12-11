@@ -297,6 +297,20 @@ callback을 실행했을 때 재접속하지 않고 peer 수와 연결 상태가
 복원한 뒤 갱신 callback을 가속 실행해 signaling 재접속, 새 TURN username fingerprint, 새 peer의 영상
 10프레임 디코딩도 확인했습니다. 실제 네트워크 route 변경이나 12시간 경과를 기다린 시험은 아닙니다.
 
+### AD-015 가속 TURN 갱신 timer (2026-12-11)
+
+forced local TURN 합성 영상 시험에서 기본 12시간 자격 증명으로 예약된 production timeout을 가속했습니다.
+테스트는 긴 timer를 취소한 다음 같은 production callback을 10ms native browser timeout으로 큐에 넣어
+timeout event loop가 실행하게 하고, callback이 fired 상태를 남겼는지 확인합니다. callback 직접 호출은
+사용하지 않습니다. 이후 signaling 재접속, 새 TURN username fingerprint, `relay/relay` ICE 후보, 새 peer
+영상 10프레임 복구를 확인했습니다. 전체 forced TURN E2E는 합성 H.264 영상 156프레임을 디코딩했고,
+Linux suspend recovery peer에서 영상 14프레임과 AudioContext RMS `0.1268`를 확인했습니다.
+
+Cloud Linux 검증은 `node --check scripts/e2e.mjs`, `npm --prefix web test` (26/26), Go 1.27.4 engine 및
+TURN fixture build, `TMPDIR=/dev/shm/aerodesk-e2e-tmp E2E_TURN=1 node scripts/e2e.mjs`로 실행했습니다.
+가속한 것은 예약된 browser callback이며 서버 credential TTL과 현재 시각은 바꾸지 않았습니다. 따라서
+이 시험은 실제 12시간 TURN 만료·만료 직전 relay 동작·외부 coturn 복구를 증명하지 않으며 AD-015는 미완료입니다.
+
 이 기능은 일반 browser room viewer에 한정됩니다. paired native session의 서명된 authorization
 만료 갱신은 다루지 않습니다. 합성 스트림·로컬 Pion TURN 검증은 운영 coturn, 외부 네트워크 전환,
 실제 만료 시각에서의 연결 복구를 확인하지 않으므로 AD-015는 미완료입니다.

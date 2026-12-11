@@ -446,6 +446,14 @@ UI는 Microsoft Remote Desktop처럼 PC 목록과 원격 세션을 분리하는 
     새 peer 영상 10프레임을 확인했습니다. 전체 명령·환경은 [가상 검증 기록](docs/validation.md#ad-015-가상-turn-자격-증명-갱신-2026-12-10)에 있습니다.
     실제 12시간 만료 전후·운영 coturn·외부망 복구·macOS capture와 장시간 동작은 확인하지 않았으므로
     AD-015는 미완료입니다. 이번 계획 재접속은 무중단 갱신이 아닙니다.
+  - Cloud 가속 timer 회귀 (2026-12-11): forced local TURN 합성 영상 E2E에서 테스트용 장시간 갱신 timer를
+    취소하고 production callback을 native browser timeout event loop에 10ms 뒤 예약했습니다. 콜백을 직접
+    호출하지 않고 timeout event가 fired 상태를 남긴 뒤 signaling 재접속, 새 TURN username fingerprint,
+    `relay/relay` 후보와 새 peer 영상 10프레임을 확인했습니다. 전체 시나리오에서 합성 영상 156프레임을
+    디코딩했고 Linux suspend 복구 peer의 영상 14프레임과 AudioContext RMS `0.1268`도 확인했습니다.
+    `npm --prefix web test` 26/26, engine·TURN fixture Go 1.27.4 build, `node --check scripts/e2e.mjs`가
+    통과했습니다. 이는 브라우저 timer callback의 가속 시험이며 실제 TURN 12시간 만료 전후를 확인하지 않아
+    AD-015는 미완료입니다. 근거: [가상 검증 기록](docs/validation.md#ad-015-가속-turn-갱신-timer-2026-12-11).
   - PR [#96](https://github.com/zxcv859500/Aerodesk/pull/96) 병합 근거 (2026-12-10): 최종 head
     `8dce726f11c934b57c8502adeb21373a12cf913e`에 대해 같은 독립 리뷰어가 두 번째 회차에서
     [실행 가능한 추가 지적 없음](https://github.com/zxcv859500/Aerodesk/pull/96#issuecomment-7596780197)을
