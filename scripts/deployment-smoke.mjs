@@ -39,7 +39,7 @@ function verifyTURNServers(servers, label) {
     assert.match(suffix, /^[a-f0-9]{32}$/i, `${label} TURN username has an invalid nonce`);
     assert.equal(
       server.credential,
-      createHmac("sha1", Buffer.from(turnSecret, "hex")).update(server.username).digest("base64"),
+      createHmac("sha1", turnSecret).update(server.username).digest("base64"),
       `${label} TURN credential does not match the configured coturn REST secret`,
     );
   }
