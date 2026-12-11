@@ -768,7 +768,10 @@ UI는 Microsoft Remote Desktop처럼 PC 목록과 원격 세션을 분리하는 
     `validate-source`가 선택한 tag에서 해석한 commit SHA를 checkout하도록 고쳤습니다. 이제 네 build/sign job이
     artifact source와 같은 commit의 build/lifecycle scripts를 사용합니다. PyYAML workflow 구조 검사에서 네 checkout ref,
     job dependency, signing Environment·secret 경계를 확인했고 Bash 구문 검사와 `git diff --check`도 통과했습니다.
-    서명 자격 증명이 없어 workflow 실행·서명·공증·OS trust는 확인하지 않았으며 AD-008은 미완료입니다.
+    PR [#110](https://github.com/zxcv859500/Aerodesk/pull/110)의 최종 head `c45f7541599316539b9a678b52cdd64b5cc19cfc`는
+    [독립 리뷰](https://github.com/zxcv859500/Aerodesk/pull/110#issuecomment-7619253889)에서 실행 가능한 지적이 없다고 확인했습니다.
+    squash merge commit `ff29950c72a1e4592f29d4e0f04a4e94816b4fa9`의 GitHub Merged 상태와 `origin/main` ancestry를 확인했습니다.
+    quota-free 정적 검증 결과만 사용했고 GitHub Actions status/run은 만들지 않았습니다. 서명 자격 증명이 없어 workflow 실행·서명·공증·OS trust는 확인하지 않았으며 AD-008은 미완료입니다.
 
 - [x] **AD-021 · 컨테이너 빌드 인증서 검증 — 완료**
   - 발견: 가상환경에서 docker build -f deploy/Dockerfile . 실행 시 Go builder가
