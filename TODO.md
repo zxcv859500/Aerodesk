@@ -1637,7 +1637,7 @@ UI는 Microsoft Remote Desktop처럼 PC 목록과 원격 세션을 분리하는 
     PR은 squash merge commit `48e0771c490e3fbfba211e86dec8f28b78a61b20`으로 병합됐고 `origin/main`에서
     같은 SHA를 확인했습니다. 서명·공증 및 SmartScreen/Gatekeeper 신뢰는 AD-008에 남습니다.
 
-- [ ] **AD-039 · 다운로드·쉬운 설치·첫 실행 경로 단순화 — 진행 중 (tagged Release 공개 검증 미완료)**
+- [x] **AD-039 · 다운로드·쉬운 설치·첫 실행 경로 단순화 — 완료 (v0.1.0 unsigned preview 공개 다운로드 검증)**
   - 선행: AD-038의 macOS·Windows 설치 패키지.
   - 배경: 현재 설치 파일은 사용자가 GitHub Actions workflow를 직접 실행하고, 하루 뒤 만료되는 OS별
     artifact를 찾아 내려받아야 합니다. Windows 첫 PC 등록은 PowerShell에서 pairing 명령도 실행해야 합니다.
@@ -1671,8 +1671,16 @@ UI는 Microsoft Remote Desktop처럼 PC 목록과 원격 세션을 분리하는 
     `SHA256SUMS` 생성을 검증했습니다. 두 installer checksum이 모두 `OK`였습니다. 확인한 임시 artifact 두 개는
     Actions 저장 공간을 아끼기 위해 삭제했습니다. PR은 squash merge commit
     `6df62a410567341872e5fae45ec4d53d09bb849d`로 병합됐고 `origin/main`에서 같은 SHA를 확인했습니다.
-  - 미완료: `vMAJOR.MINOR.PATCH` tag 생성과 GitHub Release 공개를 하지 않아 실제 Releases 다운로드 및
-    `publish-release` job은 실행되지 않았습니다. 그러므로 공개 다운로드 경로 검증 전까지 AD-039는 체크하지 않습니다.
+  - 공개 다운로드 완료 (2026-12-11): `v0.1.0` annotated tag는 main에 병합된
+    `0cf4a337e03d1804327944a1298ad507b8532dcd`를 가리킵니다. Actions run
+    [#48707000441](https://github.com/zxcv859500/Aerodesk/actions/runs/48707000441)에서 Linux·Windows·macOS build,
+    Windows UI/설치 수명주기, macOS headless contract/DMG 수명주기, 두 설치 파일 체크섬 검증과
+    `publish-release`가 모두 통과했습니다. GitHub의 공개
+    [v0.1.0 unsigned preview Release](https://github.com/zxcv859500/Aerodesk/releases/tag/v0.1.0)는 draft가 아니고
+    prerelease이며 Windows `.exe`, Apple Silicon `.dmg`, `SHA256SUMS`를 제공합니다. 인증 없이 공개 다운로드 URL로
+    세 파일을 내려받아 `sha256sum -c SHA256SUMS`가 두 설치 파일 모두 `OK`임을 확인했습니다.
+    Windows installer는 53,012,252 bytes, macOS DMG는 6,677,870 bytes였습니다. 서명되지 않은 preview임을
+    Release 설명에 고지했습니다. 이로써 공개 다운로드·무결성·가상 설치 경로 기준은 충족되어 AD-039를 완료합니다.
     package signing/notarization 및 SmartScreen/Gatekeeper 신뢰는 AD-008에 남습니다.
 
 WindowServer 그리기 명령 전송, 별도 로그인 세션, FileVault 부팅 전 접속은

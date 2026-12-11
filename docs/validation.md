@@ -35,9 +35,19 @@ dialog의 성공·HTTP 404·network error·retry, 1회 코드가 프로세스 �
 ([재리뷰](https://github.com/zxcv859500/Aerodesk/pull/94#issuecomment-7591791233)), 최종 AD-039 설치 기준을
 구체화한 head도 확인했습니다 ([최종 리뷰](https://github.com/zxcv859500/Aerodesk/pull/94#issuecomment-7591854675)).
 
-실제 버전 tag나 공개 GitHub Release는 만들지 않았으므로, `publish-release`와 사용자 계정에서 Releases 자산을
-내려받는 흐름은 검증하지 않았습니다. 따라서 TODO의 AD-039는 완료로 표시하지 않습니다. unsigned 패키지의
-서명·공증과 SmartScreen/Gatekeeper 신뢰는 AD-008에 남고, headless macOS GUI launch도 확인하지 않았습니다.
+2026-12-10 당시에는 실제 버전 tag나 공개 GitHub Release를 만들지 않아 `publish-release`와 Releases 다운로드를
+검증하지 않았고, AD-039를 열어 두었습니다. unsigned 패키지의 서명·공증과 SmartScreen/Gatekeeper 신뢰는 AD-008에
+남고, headless macOS GUI launch도 확인하지 않았습니다.
+
+2026-12-11 `v0.1.0` tag가 main에 병합된 commit `0cf4a337e03d1804327944a1298ad507b8532dcd`를 가리키도록 생성했습니다.
+Tag Actions run [#48707000441](https://github.com/zxcv859500/Aerodesk/actions/runs/48707000441)은 Linux·Windows·macOS
+검증, installer lifecycle, `SHA256SUMS` 생성·검증과 `publish-release`를 모두 통과했습니다. GitHub에 공개된
+[unsigned preview Release](https://github.com/zxcv859500/Aerodesk/releases/tag/v0.1.0)는 prerelease이며 release notes에
+서명되지 않은 패키지 경고를 표시합니다. 공개 asset URL에서 인증 없이 Windows installer, macOS DMG, `SHA256SUMS`를
+내려받았습니다. 배포된 `SHA256SUMS`로 `sha256sum -c`를 실행해 두 installer 모두 `OK`임을 확인했습니다.
+Windows installer SHA-256은 `c71d3892257d10402bff651f74f5e6edcb1fff752600659567b8f1c4b37f4321`, macOS DMG SHA-256은
+`a33986a06ef7b7657bec60ecf5e73b4f78b3b2b3080f9db3e24ce9d2728aa16f`입니다. 공개 다운로드 경로와 가상 설치 검증을
+완료해 AD-039를 체크했습니다. Package signing/notarization, SmartScreen/Gatekeeper 신뢰는 AD-008에 남습니다.
 
 ### AD-035 Windows paired-session client 가상 검증 (2026-12-10)
 
