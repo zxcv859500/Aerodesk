@@ -1159,6 +1159,15 @@ UI는 Microsoft Remote Desktop처럼 PC 목록과 원격 세션을 분리하는 
     443/TCP 모두에서 TLS 체인·호스트 이름 검증, TURN REST HMAC allocation, 만료 자격 증명 거부,
     TEST-NET-1 IPv4 peer permission이 통과했습니다. `bash -n scripts/test-turn-tls.sh`도 통과했습니다.
     근거와 경계는 [검증 기록](docs/validation.md#ad-009-격리된-docker-클라이언트-검증-2026-12-11)에 있습니다.
+  - PR [#97](https://github.com/zxcv859500/Aerodesk/pull/97) 병합 기록 (2026-12-11): 최종 head
+    `e958a5101b97631dbc6bf0e43afecc3eea681c5a`에서 첫 독립 리뷰의 임시 디렉터리 정리·할당 실패 진단
+    지적을 수정했고, 같은 리뷰어의 재리뷰는 추가 발견 사항이 없다고 확인했습니다
+    ([1차 리뷰](https://github.com/zxcv859500/Aerodesk/pull/97#issuecomment-7606790496),
+    [재리뷰](https://github.com/zxcv859500/Aerodesk/pull/97#issuecomment-7606907638)). 기본 5349/TCP와
+    443/TCP Docker 시험 및 chmod 실패 주입 정리가 통과했습니다. Actions run `48691410509`,
+    `48692823685`, `48693214349`는 쿼터 절약을 위해 취소했으며 검증으로 세지 않았습니다. PR은 squash
+    merge commit `32cdfa32a70a1f218a75616cd02c2ab5448b9707`로 병합됐고 GitHub Merged 상태와 `origin/main`에서
+    같은 SHA를 확인했습니다.
   - 미완료: 가상 시험은 공인 인증서, 외부 TCP 443 접근성, L4 분기, 실제 제한망 방화벽,
     인증서 자동 갱신을 검증하지 않았습니다. 별도 공인 서버/IP 또는 L4 분기와 실제 제한망이 필요합니다.
 - [x] **AD-011 · 인증 기능 확장 범위 결정 — 완료 (설계 결정만)**
