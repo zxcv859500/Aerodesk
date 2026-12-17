@@ -388,7 +388,7 @@ UI는 Microsoft Remote Desktop처럼 PC 목록과 원격 세션을 분리하는 
 
 ## P1 — 안정화와 배포 준비
 
-- [ ] **AD-040 · 저장소 비밀정보·공급망 보안 점검 — 수정 및 로컬 검증 완료, PR 대기**
+- [x] **AD-040 · 저장소 비밀정보·공급망 보안 점검 — 완료 (PR #111 병합)**
   - 범위: 추적 파일과 Git 이력의 credential·개인정보 후보, Go/npm/Swift/NuGet 의존성,
     GitHub Actions와 컨테이너 이미지 참조, 배포 권한 경계를 점검합니다.
   - 완료 기준: 현재 트리에서 실제 credential이 없음을 확인하고, 검증된 취약 의존성을 갱신하며,
@@ -407,6 +407,7 @@ UI는 Microsoft Remote Desktop처럼 PC 목록과 원격 세션을 분리하는 
   - 공개 Git commit metadata에 개인 이메일 주소가 포함된 이력이 확인되어 AD-041로 분리했습니다.
     해당 항목은 소스 credential이 아니며 공개 이력 재작성/강제 푸시 없이 제거할 수 없습니다.
   - 상세 명령, 결과, 보안 경계와 미검증 범위는 [저장소 보안 점검](docs/validation.md#ad-040-저장소-비밀정보-및-공급망-보안-점검-2026-12-17)에 기록합니다.
+  - 최종 head `a2263e572324ba4bd5ae65fe27b2462d2b297ab4`의 Actions run [49966033282](https://github.com/zxcv859500/Aerodesk/actions/runs/49966033282)에서 Linux·macOS·Windows 검사가 모두 통과했습니다. 독립 리뷰는 실행 가능한 발견 사항이 없음을 확인했고([리뷰 기록](https://github.com/zxcv859500/Aerodesk/pull/111#issuecomment-7793809208)), 미해결 인라인 리뷰 스레드도 없었습니다. PR [#111](https://github.com/zxcv859500/Aerodesk/pull/111)은 squash merge commit `07afe24ebada6b92986a0e2e4c173702c2768fd8`로 병합됐고, GitHub와 `origin/main`에서 같은 SHA를 확인했습니다.
 
 - [ ] **AD-041 · 공개 Git 이력의 개인 이메일 메타데이터 정리 — 저장소 소유자 결정 필요**
   - 공개 저장소의 기존 commit author metadata에 개인 이메일이 포함되어 있습니다. credential 노출은
