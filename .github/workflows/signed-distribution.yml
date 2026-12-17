@@ -113,22 +113,22 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Building identity-probe.exe failed with exit code $LASTEXITCODE." }
       - name: Build Windows install verification harness
         run: dotnet build windows/AeroDesk.WindowsClient.UiChecks/AeroDesk.WindowsClient.UiChecks.csproj --configuration Release
-      - name: Download WebView2 Evergreen Bootstrapper
+      - name: Download and verify Windows installer tools
         shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Path build -Force | Out-Null
-          Invoke-WebRequest 'https://go.microsoft.com/fwlink/p/?LinkId=2124703' -OutFile 'build/MicrosoftEdgeWebView2Setup.exe'
+        run: ./scripts/prepare-windows-installer-tools.ps1
       - name: Publish Windows client
         run: dotnet publish windows/AeroDesk.WindowsClient/AeroDesk.WindowsClient.csproj --configuration Release --runtime win-x64 --self-contained true --output build/windows-publish
-      - name: Install Inno Setup
-        run: choco install innosetup -y --no-progress
       - name: Build unsigned installer
         shell: pwsh
         env:
           APP_VERSION: ${{ needs.validate-source.outputs.version }}
         run: |
-          $compiler = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
-          if (-not (Test-Path $compiler)) { throw "Inno Setup compiler not found at $compiler" }
+          $compilerCandidates = @(
+            (Join-Path $env:ProgramFiles 'Inno Setup 7\ISCC.exe'),
+            (Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 7\ISCC.exe')
+          )
+          $compiler = $compilerCandidates | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+          if (-not $compiler) { throw 'Verified Inno Setup 7 compiler was not installed.' }
           & $compiler "/DAppVersion=$env:APP_VERSION" windows/AeroDesk.WindowsClient.Setup.iss
           if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed with exit code $LASTEXITCODE." }
           New-Item -ItemType Directory -Path dist/signing-input -Force | Out-Null

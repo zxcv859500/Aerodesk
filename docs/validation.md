@@ -1649,7 +1649,7 @@ permissions, and physical-device behavior remain unverified.
 
 ## AD-040 저장소 비밀정보 및 공급망 보안 점검 (2026-12-17)
 
-Gitleaks 8.30.1 scanned the current source tree and all refs (five remote branches and two tags). The updated current
+Gitleaks 8.30.1 scanned the current source tree and all refs (five remote branches and one named tag). The updated current
 tree has no findings. The all-ref history scan reports four heuristic matches across three patterns: an old deterministic
 local-only Keychain smoke-test identity value in two commits, a deterministic relay test key, and a Swift property
 declaration whose identifier resembled a credential. None was a production credential. The Keychain smoke test now
@@ -1669,9 +1669,12 @@ Go modules, npm, NuGet, and Swift weekly. GitHub Actions use verified full commi
 Coturn images use verified manifest digests.
 
 The workflow and deployment review confirmed read-only default CI permissions, narrowly scoped release-write permission,
-and signing secrets isolated to the distribution-signing environment. Compose binds the relay's published port to
-loopback and runs the relay read-only without Linux capabilities. These are configuration inspections; this audit did
-not run a public deployment, rotate deployed credentials, or execute Docker image builds.
+and signing secrets isolated to the distribution-signing environment. The Windows installer pipeline verifies the
+Microsoft signer for the evergreen WebView2 bootstrapper and pins the official Inno Setup 7.1.1 installer by SHA-256.
+Windows CI also pins the FFmpeg 9.1.0 Chocolatey package by its SHA-256 before installing from a local package feed.
+Compose binds the relay's published port to loopback and runs the relay read-only without Linux capabilities. These are
+configuration inspections; this audit did not run a public deployment, rotate deployed credentials, or execute Docker
+image builds.
 
 Quota-free checks completed on Cloud Linux:
 

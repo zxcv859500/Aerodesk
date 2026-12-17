@@ -205,28 +205,28 @@ jobs:
         run: npx playwright install chromium
       - name: Install ffmpeg
         shell: pwsh
-        run: choco install ffmpeg -y --no-progress
+        run: ./scripts/install-pinned-ffmpeg.ps1
       - run: go build -o build/aerodesk-engine.exe ./cmd/aerodesk-engine
       - run: go build -o build/aerodesk-client.exe ./cmd/aerodesk-client
       - run: go build -o build/turn-fixture.exe ./scripts/turn-fixture
       - run: go build -o build/identity-probe.exe ./scripts/identity-probe
       - name: Build Windows client and UI checks
         run: dotnet build windows/AeroDesk.WindowsClient.UiChecks/AeroDesk.WindowsClient.UiChecks.csproj --configuration Release
-      - name: Download WebView2 Evergreen Bootstrapper
+      - name: Download and verify Windows installer tools
         shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Path build -Force | Out-Null
-          Invoke-WebRequest 'https://go.microsoft.com/fwlink/p/?LinkId=2124703' -OutFile 'build/MicrosoftEdgeWebView2Setup.exe'
+        run: ./scripts/prepare-windows-installer-tools.ps1
       - name: Publish Windows client package
         run: dotnet publish windows/AeroDesk.WindowsClient/AeroDesk.WindowsClient.csproj --configuration Release --runtime win-x64 --self-contained true --output build/windows-publish
-      - name: Install Inno Setup
-        run: choco install innosetup -y --no-progress
       - name: Build Windows installer
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Path dist -Force | Out-Null
-          $compiler = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
-          if (-not (Test-Path $compiler)) { throw "Inno Setup compiler not found at $compiler" }
+          $compilerCandidates = @(
+            (Join-Path $env:ProgramFiles 'Inno Setup 7\ISCC.exe'),
+            (Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 7\ISCC.exe')
+          )
+          $compiler = $compilerCandidates | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+          if (-not $compiler) { throw 'Verified Inno Setup 7 compiler was not installed.' }
           $version = '0.1.0'
           if ($env:GITHUB_REF_TYPE -eq 'tag') {
             if ($env:GITHUB_REF_NAME -notmatch '^v(?<Version>\d+\.\d+\.\d+)$') { throw "Release tag must use vMAJOR.MINOR.PATCH: $env:GITHUB_REF_NAME" }
