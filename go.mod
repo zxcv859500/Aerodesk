@@ -1,13 +1,13 @@
 module github.com/zxcv859500/Aerodesk
 
-go 1.26.0
+go 1.27.0
 
 toolchain go1.27.5
 
 require (
 	github.com/danieljoos/wincred v1.2.3
 	github.com/gorilla/websocket v1.5.3
-	github.com/kazzmir/opus-go v1.6.0
+	github.com/kazzmir/opus-go v1.7.1
 	github.com/pion/interceptor v0.1.53
 	github.com/pion/rtcp v1.2.21
 	github.com/pion/rtp v1.10.6
