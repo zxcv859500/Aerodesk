@@ -24,7 +24,7 @@ import (
 	"github.com/zxcv859500/Aerodesk/internal/sessionauth"
 )
 
-const testKey = "0123456789abcdef0123456789abcdef"
+var testKey = strings.Repeat("k", 32)
 const testRoom = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 const testToken = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
 

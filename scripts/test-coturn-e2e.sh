@@ -20,7 +20,7 @@ docker_local() {
 }
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-image=${AERODESK_COTURN_IMAGE:-coturn/coturn:4.19.2-r0}
+image=${AERODESK_COTURN_IMAGE:-coturn/coturn:4.19.2-r0@sha256:ccdbc51e6f072130b0fc9eebda21f8d026d0a25581746c52557e887818011a3f}
 test_dir=$(mktemp -d)
 container_prefix="aerodesk-coturn-e2e-$$"
 container_names=()

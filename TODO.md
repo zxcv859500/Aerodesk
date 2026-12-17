@@ -388,6 +388,33 @@ UI는 Microsoft Remote Desktop처럼 PC 목록과 원격 세션을 분리하는 
 
 ## P1 — 안정화와 배포 준비
 
+- [ ] **AD-040 · 저장소 비밀정보·공급망 보안 점검 — 수정 및 로컬 검증 완료, PR 대기**
+  - 범위: 추적 파일과 Git 이력의 credential·개인정보 후보, Go/npm/Swift/NuGet 의존성,
+    GitHub Actions와 컨테이너 이미지 참조, 배포 권한 경계를 점검합니다.
+  - 완료 기준: 현재 트리에서 실제 credential이 없음을 확인하고, 검증된 취약 의존성을 갱신하며,
+    외부 실행 참조를 immutable SHA/digest로 고정합니다. 정적 분석과 기존 quota-free 회귀 검증이
+    통과해야 합니다. 실제 서비스 자격 증명 회전·외부 서버·macOS/Windows OS 동작은 범위에 포함하지 않습니다.
+  - 2026-12-17 점검: Gitleaks 8.30.1 현재 트리 검사에서 누출 없음. Go OSV 28개 모듈 검사와
+    govulncheck에서 취약점 0건, `npm audit`에서 취약점 0건을 확인했습니다. Go 모듈 세 개를
+    보안 수정 버전으로 갱신하고 GitHub Actions·Docker image·Windows installer build tool을
+    immutable SHA/digest로 고정했으며, CI E2E에서 동적으로 받던 FFmpeg 의존성은 추적하는 H.264 fixture로
+    대체했습니다.
+    `npm run test:e2e`와 `E2E_TURN=1 npm run test:e2e`가 로컬 Linux에서 모두 통과해 fixture 기반 direct 및
+    forced-TURN 영상·복구 경로를 확인했습니다.
+    Dependabot에 Swift·NuGet 생태계도 추가했습니다. 전체 Git 이력 검사에서 잡힌 네 항목은
+    과거 로컬 테스트 fixture와 키 타입 식별자 오탐이었습니다. 현재 테스트 secret은
+    실행마다 임의 생성하고 타입 식별자를 바꿨습니다. 현재 디렉터리 검사에서는 발견되지 않습니다.
+  - 공개 Git commit metadata에 개인 이메일 주소가 포함된 이력이 확인되어 AD-041로 분리했습니다.
+    해당 항목은 소스 credential이 아니며 공개 이력 재작성/강제 푸시 없이 제거할 수 없습니다.
+  - 상세 명령, 결과, 보안 경계와 미검증 범위는 [저장소 보안 점검](docs/validation.md#ad-040-저장소-비밀정보-및-공급망-보안-점검-2026-12-17)에 기록합니다.
+
+- [ ] **AD-041 · 공개 Git 이력의 개인 이메일 메타데이터 정리 — 저장소 소유자 결정 필요**
+  - 공개 저장소의 기존 commit author metadata에 개인 이메일이 포함되어 있습니다. credential 노출은
+    아니지만 공개 개인정보입니다.
+  - 삭제하려면 기존 commit/tag 참조를 재작성하고 원격 브랜치에 강제 푸시해야 합니다. 기존 clone·fork·PR
+    참조의 SHA도 바뀌거나 남을 수 있어 영향과 제거 범위를 먼저 정해야 합니다. 소유자 승인 전에는
+    공유 이력을 덮어쓰지 않습니다.
+
 ## RDP 대비 격차 분석에서 추가된 작업
 
 - [x] **AD-014 · Windows RDP 대비 기능 격차 분석 — 완료**

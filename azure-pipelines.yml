@@ -33,8 +33,6 @@ stages:
             displayName: Install Node dependencies
           - script: npx playwright install --with-deps chromium
             displayName: Install Playwright Chromium
-          - script: sudo apt-get update && sudo apt-get install -y ffmpeg
-            displayName: Install ffmpeg
           - script: mkdir -p build
             displayName: Create build directory
           - script: go build -o build/aerodesk-engine ./cmd/aerodesk-engine
@@ -74,8 +72,6 @@ stages:
             displayName: Install Node dependencies
           - script: npx playwright install chromium
             displayName: Install Playwright Chromium
-          - script: brew install ffmpeg
-            displayName: Install ffmpeg
           - script: mkdir -p build
             displayName: Create build directory
           - script: ./scripts/build-macos.sh
@@ -117,8 +113,6 @@ stages:
             displayName: Install Node dependencies
           - script: npx playwright install chromium
             displayName: Install Playwright Chromium
-          - powershell: choco install ffmpeg -y --no-progress
-            displayName: Install ffmpeg
           - powershell: New-Item -ItemType Directory -Force build | Out-Null
             displayName: Create build directory
           - script: go build -o build/aerodesk-engine.exe ./cmd/aerodesk-engine

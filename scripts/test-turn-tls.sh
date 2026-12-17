@@ -19,7 +19,7 @@ docker_local() {
     docker --host=unix:///var/run/docker.sock "$@"
 }
 
-image=${AERODESK_COTURN_IMAGE:-coturn/coturn:4.19.2-r0}
+image=${AERODESK_COTURN_IMAGE:-coturn/coturn:4.19.2-r0@sha256:ccdbc51e6f072130b0fc9eebda21f8d026d0a25581746c52557e887818011a3f}
 tls_port=${AERODESK_TEST_TURN_TLS_PORT:-5349}
 
 test_dir=$(mktemp -d)

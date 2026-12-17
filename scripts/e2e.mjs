@@ -1,7 +1,7 @@
-// Real WebRTC integration test using generated video, not a Mac screen.
-// Prerequisites: build/aerodesk-engine, ffmpeg with libx264, Playwright Chromium.
+// Real WebRTC integration test using checked-in synthetic video, not a Mac screen.
+// Prerequisites: build/aerodesk-engine, checked-in H.264 fixtures, Playwright Chromium.
 import assert from "node:assert/strict";
-import { spawn, execFileSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { mkdtemp, readFile, mkdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -389,37 +389,8 @@ async function selectedCandidateDetails(page) {
 try {
   await mkdir(artifacts, { recursive: true });
   const framesBySize = new Map();
-  for (const [name, size] of [["small", "640x360"], ["large", "1280x720"]]) {
-    const fixture = join(temp, `pattern-${name}.h264`);
-    execFileSync("ffmpeg", [
-      "-hide_banner",
-      "-loglevel",
-      "error",
-      "-f",
-      "lavfi",
-      "-i",
-      `testsrc2=size=${size}:rate=30`,
-      "-t",
-      "3",
-      "-an",
-      "-c:v",
-      "libx264",
-      "-profile:v",
-      "baseline",
-      "-level",
-      "3.1",
-      "-pix_fmt",
-      "yuv420p",
-      "-preset",
-      "ultrafast",
-      "-tune",
-      "zerolatency",
-      "-x264-params",
-      "aud=1:repeat-headers=1:keyint=30:scenecut=0",
-      "-f",
-      "h264",
-      fixture,
-    ]);
+  for (const name of ["small", "large"]) {
+    const fixture = join(root, "scripts", "testdata", `pattern-${name}.h264`);
     framesBySize.set(name, accessUnits(await readFile(fixture)));
   }
   const port = await unusedPort();

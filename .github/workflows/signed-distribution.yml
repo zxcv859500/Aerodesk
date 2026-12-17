@@ -22,7 +22,7 @@ jobs:
       version: ${{ steps.validate.outputs.version }}
       commit: ${{ steps.validate.outputs.commit }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -56,15 +56,15 @@ jobs:
     needs: validate-source
     runs-on: macos-15-intel
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ needs.validate-source.outputs.commit }}
           persist-credentials: false
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
           go-version: '1.27.x'
           cache: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '22'
       - run: npm ci
@@ -76,7 +76,7 @@ jobs:
         run: |
           mkdir -p dist/signing-input
           ditto -c -k --keepParent dist/AeroDesk.app dist/signing-input/AeroDesk-macos-arm64.app.zip
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: unsigned-macos-${{ needs.validate-source.outputs.version }}
           path: dist/signing-input/AeroDesk-macos-arm64.app.zip
@@ -86,18 +86,18 @@ jobs:
     needs: validate-source
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ needs.validate-source.outputs.commit }}
           persist-credentials: false
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
         with:
           dotnet-version: '10.0.x'
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
           go-version: '1.27.x'
           cache: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '22'
       - run: npm ci
@@ -113,22 +113,22 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Building identity-probe.exe failed with exit code $LASTEXITCODE." }
       - name: Build Windows install verification harness
         run: dotnet build windows/AeroDesk.WindowsClient.UiChecks/AeroDesk.WindowsClient.UiChecks.csproj --configuration Release
-      - name: Download WebView2 Evergreen Bootstrapper
+      - name: Download and verify Windows installer tools
         shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Path build -Force | Out-Null
-          Invoke-WebRequest 'https://go.microsoft.com/fwlink/p/?LinkId=2124703' -OutFile 'build/MicrosoftEdgeWebView2Setup.exe'
+        run: ./scripts/prepare-windows-installer-tools.ps1
       - name: Publish Windows client
         run: dotnet publish windows/AeroDesk.WindowsClient/AeroDesk.WindowsClient.csproj --configuration Release --runtime win-x64 --self-contained true --output build/windows-publish
-      - name: Install Inno Setup
-        run: choco install innosetup -y --no-progress
       - name: Build unsigned installer
         shell: pwsh
         env:
           APP_VERSION: ${{ needs.validate-source.outputs.version }}
         run: |
-          $compiler = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
-          if (-not (Test-Path $compiler)) { throw "Inno Setup compiler not found at $compiler" }
+          $compilerCandidates = @(
+            (Join-Path $env:ProgramFiles 'Inno Setup 7\ISCC.exe'),
+            (Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 7\ISCC.exe')
+          )
+          $compiler = $compilerCandidates | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+          if (-not $compiler) { throw 'Verified Inno Setup 7 compiler was not installed.' }
           & $compiler "/DAppVersion=$env:APP_VERSION" windows/AeroDesk.WindowsClient.Setup.iss
           if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed with exit code $LASTEXITCODE." }
           New-Item -ItemType Directory -Path dist/signing-input -Force | Out-Null
@@ -136,7 +136,7 @@ jobs:
           Copy-Item build/identity-probe.exe dist/signing-input/
           New-Item -ItemType Directory -Path dist/signing-input/ui-checks -Force | Out-Null
           Copy-Item -Recurse windows/AeroDesk.WindowsClient.UiChecks/bin/Release/net10.0-windows/* dist/signing-input/ui-checks/
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: unsigned-windows-${{ needs.validate-source.outputs.version }}
           path: dist/signing-input/*
@@ -147,11 +147,11 @@ jobs:
     runs-on: macos-15-intel
     environment: distribution-signing
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ needs.validate-source.outputs.commit }}
           persist-credentials: false
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: unsigned-macos-${{ needs.validate-source.outputs.version }}
           path: ${{ runner.temp }}/unsigned-macos
@@ -233,7 +233,7 @@ jobs:
           spctl --assess --type execute --verbose=2 "$app"
       - name: Verify signed DMG lifecycle
         run: ./scripts/test-macos-dmg.sh dist/AeroDesk-macos-arm64.dmg
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: AeroDesk-macos-arm64-signed-${{ needs.validate-source.outputs.version }}
           path: dist/AeroDesk-macos-arm64.dmg
@@ -244,14 +244,14 @@ jobs:
     runs-on: windows-latest
     environment: distribution-signing
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ needs.validate-source.outputs.commit }}
           persist-credentials: false
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
         with:
           dotnet-version: '10.0.x'
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: unsigned-windows-${{ needs.validate-source.outputs.version }}
           path: ${{ runner.temp }}/unsigned-windows
@@ -307,7 +307,7 @@ jobs:
           finally {
               Pop-Location
           }
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: AeroDesk-windows-x64-signed-${{ needs.validate-source.outputs.version }}
           path: dist/AeroDesk-Setup-windows-x64.exe

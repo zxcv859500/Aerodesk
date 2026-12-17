@@ -973,9 +973,9 @@ layout, VoiceOver, permissions, or physical-device behavior. AD-033 remains inco
 각 OS runner에서 플랫폼별 빌드와 계약 시험을 실행합니다.
 
 - `ubuntu-latest`: Go race/vet, 브라우저 단위 테스트, 직접 WebRTC와 로컬 TURN E2E.
-- `macos-15-intel`: Go·브라우저 단위 시험, Swift 앱·계약 시험, Apple Silicon arm64 앱/DMG 빌드. 중복 FFmpeg 기반
+- `macos-15-intel`: Go·브라우저 단위 시험, Swift 앱·계약 시험, Apple Silicon arm64 앱/DMG 빌드. 중복 fixture 기반
   direct/TURN E2E는 실행하지 않으며 Linux·Windows job에서 계속 검증합니다.
-- `windows-latest`: Go race/vet, 브라우저 단위 테스트, 직접/TURN E2E와 `.exe` 실행 파일 경로.
+- `windows-latest`: Go race/vet, 브라우저 단위 테스트, 저장소 fixture 기반 직접/TURN E2E와 `.exe` 실행 파일 경로.
 
 이 CI는 운영체제별 컴파일·합성 영상·브라우저 경로를 확인하지만, 실제 Mac의
 ScreenCaptureKit TCC, VideoToolbox 하드웨어 인코더, CGEvent 권한, RDP와의 지연
@@ -1000,14 +1000,14 @@ Linux에서 Windows/macOS hosted runner를 재현하지 않으므로 이 작업�
 | --- | --- | --- |
 | Go | `go test -race ./...`, `go vet ./...` | 인증, 잘못된 메시지, 세션 수명, 프레임 파싱, 동시성 |
 | 브라우저 입력 계산 | `npm --prefix web test` | 영상 여백 좌표, 범위, 버튼/키 동작 등 실제 helper 테스트 |
-| 합성 영상 E2E | 자동 브라우저 + 생성한 H.264 입력 | 협상, 실제 영상 디코딩, 데이터 채널, 종료/재접속 |
+| 합성 영상 E2E | 자동 브라우저 + 저장소의 H.264 fixture | 협상, 실제 영상 디코딩, 데이터 채널, 종료/재접속 |
 | Mac 앱 빌드 | `AERODESK_MACOS_SDK=/path/to/sdk ./scripts/build-macos.sh` on macOS | 지정 SDK의 Swift/API/링크 오류, arm64 번들, helper 포함 |
 | Mac 캡처·입력 | M2 이상 Mac의 직접 조작 | 아래 실제 하드웨어 점검 |
 | 인터넷 | 서로 다른 두 네트워크 | 직접 경로와 TURN 경유 경로 각각 |
 | 제한망 | UDP 차단/패킷 손실 주입 | TURN/TCP 동작, 복구·품질·지연 변화 |
 
-합성 영상 E2E는 Go, Node.js, ffmpeg와 Playwright Chromium이 설치된 개발 환경에서
-다음 순서로 실행합니다. 두 번째 실행은 테스트용 TURN 서버를 사용합니다.
+합성 영상 E2E는 Go, Node.js와 Playwright Chromium이 설치된 개발 환경에서 다음 순서로
+실행합니다. 입력 영상은 저장소의 테스트 fixture를 사용하며, 두 번째 실행은 테스트용 TURN 서버를 사용합니다.
 
 ```sh
 npm ci
@@ -1646,3 +1646,47 @@ issues ([round 1](https://github.com/zxcv859500/Aerodesk/pull/100#issuecomment-7
 was squash-merged as `0cf4a337e03d1804327944a1298ad507b8532dcd`; GitHub reports it merged and `origin/main` contains the same
 SHA. The feature branch was deleted. AD-033 stays open because actual macOS accessibility, keyboard, VoiceOver,
 permissions, and physical-device behavior remain unverified.
+
+## AD-040 저장소 비밀정보 및 공급망 보안 점검 (2026-12-17)
+
+Gitleaks 8.30.1 scanned the current source tree and all refs (five remote branches and one named tag). The updated current
+tree has no findings. The all-ref history scan reports four heuristic matches across three patterns: an old deterministic
+local-only Keychain smoke-test identity value in two commits, a deterministic relay test key, and a Swift property
+declaration whose identifier resembled a credential. None was a production credential. The Keychain smoke test now
+generates fresh values with `openssl rand`; the relay fixture builds its test key at runtime, and the Swift property is
+named `signer`. Historical commits retain the original fixtures; no credential rotation was needed for them.
+
+The sensitive-filename review found only `deploy/.env.example`, which contains placeholders and documentation-only sample
+network values. No private key, certificate, service-account file, or populated environment file was found in the local
+checkout. The repository ignore rules exclude `.env` files and common private-key/certificate extensions while allowing
+the example file.
+
+The Go module review found OSV advisories in `golang.org/x/crypto`, `golang.org/x/net`, and `golang.org/x/sys` at their
+previous versions. These were updated to `v0.62.0`, `v0.65.0`, and `v0.51.0`; the module now requires Go 1.27.5.
+After the updates, the OSV query covered 28 module versions with zero advisories, and `govulncheck ./...` reported no
+reachable vulnerabilities. `npm audit` reported zero vulnerabilities. Dependabot now checks GitHub Actions, Docker,
+Go modules, npm, NuGet, and Swift weekly. GitHub Actions use verified full commit SHAs; the Go, distroless, Caddy, and
+Coturn images use verified manifest digests.
+
+The workflow and deployment review confirmed read-only default CI permissions, narrowly scoped release-write permission,
+and signing secrets isolated to the distribution-signing environment. The Windows installer pipeline verifies the
+Microsoft signer for the evergreen WebView2 bootstrapper and pins the official Inno Setup 7.1.1 installer by SHA-256.
+The E2E pipeline now reads checked-in synthetic H.264 fixtures instead of installing FFmpeg from mutable Linux, macOS,
+or Windows package feeds. Compose binds the relay's published port to loopback and runs the relay read-only without
+Linux capabilities. These are configuration inspections; this audit did not run a public deployment, rotate deployed
+credentials, or execute Docker image builds.
+
+Quota-free checks completed on Cloud Linux:
+
+- `go test -race -gcflags='github.com/kazzmir/opus-go/...=-d=checkptr=0' ./...`, `go vet ./...`, `go build -trimpath ./...`, and `go mod tidy -diff` passed.
+- `npm --prefix web test` passed 26/26 tests; `npm audit` reported zero vulnerabilities.
+- After replacing runtime FFmpeg generation with checked-in fixtures, `npm run test:e2e` passed the direct host-candidate path and decoded 195 1280×720 frames; `E2E_TURN=1 npm run test:e2e` passed the relay-candidate path and decoded 160 frames, including TURN credential renewal and reconnect checks.
+- Gitleaks current-tree scan reported no findings. Bash and Node syntax checks and workflow/Compose YAML parsing passed.
+- Gosec reported 14 matches, all reviewed as bounded casts, intended PCM signed-bit reinterpretation, the standard
+  HMAC-SHA1 required by TURN REST credentials, operator-configured local state paths with file-type/permission checks,
+  or ignored close errors while returning the primary failure. No exploitable issue was identified from those matches.
+
+The Linux audit could not exercise macOS Keychain automation or Windows/.NET package behavior. No GitHub Actions status
+checks were run as part of this local audit. The public Git history also contains an author's personal email in commit
+metadata; it is not a source credential. Removing it requires rewriting shared history and force-pushing, so that
+separate decision is tracked as AD-041 and remains open.
