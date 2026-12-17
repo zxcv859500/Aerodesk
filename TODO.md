@@ -397,8 +397,8 @@ UI는 Microsoft Remote Desktop처럼 PC 목록과 원격 세션을 분리하는 
   - 2026-12-17 점검: Gitleaks 8.30.1 현재 트리 검사에서 누출 없음. Go OSV 28개 모듈 검사와
     govulncheck에서 취약점 0건, `npm audit`에서 취약점 0건을 확인했습니다. Go 모듈 세 개를
     보안 수정 버전으로 갱신하고 GitHub Actions와 Docker image를 immutable ref로 고정했으며,
-    Dependabot에 Swift·NuGet 생태계도 추가했습니다. 전체 Git 이력 검사에서 잡힌 세 항목은
-    과거의 로컬 테스트 fixture 상수 두 개와 키 타입 식별자 오탐이었습니다. 현재 테스트 secret은
+    Dependabot에 Swift·NuGet 생태계도 추가했습니다. 전체 Git 이력 검사에서 잡힌 네 항목은
+    과거 로컬 테스트 fixture와 키 타입 식별자 오탐이었습니다. 현재 테스트 secret은
     실행마다 임의 생성하고 타입 식별자를 바꿨습니다. 현재 디렉터리 검사에서는 발견되지 않습니다.
   - 공개 Git commit metadata에 개인 이메일 주소가 포함된 이력이 확인되어 AD-041로 분리했습니다.
     해당 항목은 소스 credential이 아니며 공개 이력 재작성/강제 푸시 없이 제거할 수 없습니다.

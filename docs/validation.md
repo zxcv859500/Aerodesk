@@ -1649,12 +1649,12 @@ permissions, and physical-device behavior remain unverified.
 
 ## AD-040 저장소 비밀정보 및 공급망 보안 점검 (2026-12-17)
 
-Gitleaks 8.30.1 scanned the current source tree and the reachable Git history. The updated current tree has no findings.
-The history scan reports three heuristic matches from older commits: deterministic local-only Keychain smoke-test values,
-a deterministic relay test key, and a Swift property declaration whose identifier resembled a credential. None was a
-production credential. The Keychain smoke test now generates fresh values with `openssl rand`; the relay fixture builds
-its test key at runtime, and the Swift property is named `signer`. The historical scanner still sees the earlier commits;
-no credential rotation was needed for these fixtures.
+Gitleaks 8.30.1 scanned the current source tree and all refs (five remote branches and two tags). The updated current
+tree has no findings. The all-ref history scan reports four heuristic matches across three patterns: an old deterministic
+local-only Keychain smoke-test identity value in two commits, a deterministic relay test key, and a Swift property
+declaration whose identifier resembled a credential. None was a production credential. The Keychain smoke test now
+generates fresh values with `openssl rand`; the relay fixture builds its test key at runtime, and the Swift property is
+named `signer`. Historical commits retain the original fixtures; no credential rotation was needed for them.
 
 The sensitive-filename review found only `deploy/.env.example`, which contains placeholders and documentation-only sample
 network values. No private key, certificate, service-account file, or populated environment file was found in the local
