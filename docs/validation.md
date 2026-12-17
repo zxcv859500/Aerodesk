@@ -1646,3 +1646,43 @@ issues ([round 1](https://github.com/zxcv859500/Aerodesk/pull/100#issuecomment-7
 was squash-merged as `0cf4a337e03d1804327944a1298ad507b8532dcd`; GitHub reports it merged and `origin/main` contains the same
 SHA. The feature branch was deleted. AD-033 stays open because actual macOS accessibility, keyboard, VoiceOver,
 permissions, and physical-device behavior remain unverified.
+
+## AD-040 저장소 비밀정보 및 공급망 보안 점검 (2026-12-17)
+
+Gitleaks 8.30.1 scanned the current source tree and the reachable Git history. The updated current tree has no findings.
+The history scan reports three heuristic matches from older commits: deterministic local-only Keychain smoke-test values,
+a deterministic relay test key, and a Swift property declaration whose identifier resembled a credential. None was a
+production credential. The Keychain smoke test now generates fresh values with `openssl rand`; the relay fixture builds
+its test key at runtime, and the Swift property is named `signer`. The historical scanner still sees the earlier commits;
+no credential rotation was needed for these fixtures.
+
+The sensitive-filename review found only `deploy/.env.example`, which contains placeholders and documentation-only sample
+network values. No private key, certificate, service-account file, or populated environment file was found in the local
+checkout. The repository ignore rules exclude `.env` files and common private-key/certificate extensions while allowing
+the example file.
+
+The Go module review found OSV advisories in `golang.org/x/crypto`, `golang.org/x/net`, and `golang.org/x/sys` at their
+previous versions. These were updated to `v0.62.0`, `v0.65.0`, and `v0.51.0`; the module now requires Go 1.27.5.
+After the updates, the OSV query covered 28 module versions with zero advisories, and `govulncheck ./...` reported no
+reachable vulnerabilities. `npm audit` reported zero vulnerabilities. Dependabot now checks GitHub Actions, Docker,
+Go modules, npm, NuGet, and Swift weekly. GitHub Actions use verified full commit SHAs; the Go, distroless, Caddy, and
+Coturn images use verified manifest digests.
+
+The workflow and deployment review confirmed read-only default CI permissions, narrowly scoped release-write permission,
+and signing secrets isolated to the distribution-signing environment. Compose binds the relay's published port to
+loopback and runs the relay read-only without Linux capabilities. These are configuration inspections; this audit did
+not run a public deployment, rotate deployed credentials, or execute Docker image builds.
+
+Quota-free checks completed on Cloud Linux:
+
+- `go test -race -gcflags='github.com/kazzmir/opus-go/...=-d=checkptr=0' ./...`, `go vet ./...`, `go build -trimpath ./...`, and `go mod tidy -diff` passed.
+- `npm --prefix web test` passed 26/26 tests; `npm audit` reported zero vulnerabilities.
+- Gitleaks current-tree scan reported no findings. Bash and Node syntax checks and workflow/Compose YAML parsing passed.
+- Gosec reported 14 matches, all reviewed as bounded casts, intended PCM signed-bit reinterpretation, the standard
+  HMAC-SHA1 required by TURN REST credentials, operator-configured local state paths with file-type/permission checks,
+  or ignored close errors while returning the primary failure. No exploitable issue was identified from those matches.
+
+The Linux audit could not exercise macOS Keychain automation or Windows/.NET package behavior. No GitHub Actions status
+checks were run as part of this local audit. The public Git history also contains an author's personal email in commit
+metadata; it is not a source credential. Removing it requires rewriting shared history and force-pushing, so that
+separate decision is tracked as AD-041 and remains open.

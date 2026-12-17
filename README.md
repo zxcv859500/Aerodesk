@@ -57,7 +57,7 @@ RDP 역시 구성에 따라 H.264 YUV420/YUV444 영상 인코딩을 사용합니
 
 ### 2. Mac 앱 빌드
 
-Mac에 Xcode Command Line Tools 또는 Xcode, Go 1.24 이상이 필요합니다.
+Mac에 Xcode Command Line Tools 또는 Xcode, Go 1.27.5 이상이 필요합니다.
 사용하려는 Xcode를 `xcode-select`로 선택한 후 저장소 루트에서 실행합니다.
 
 ```sh

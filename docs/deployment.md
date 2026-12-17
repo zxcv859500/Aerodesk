@@ -107,7 +107,8 @@ coturn의 `no-tcp-relay`는 RFC 6062 TCP 릴레이 할당을 끄는 옵션이며
 배포하거나 적절한 L4 분기를 구성하고 `AERODESK_TURN_URLS`에 `turns:` URL을
 추가하세요. 선택적 설정은 `deploy/turn-certs`를 `/etc/coturn/certs`에 마운트하고
 `AERODESK_TURN_TLS_CERT`, `AERODESK_TURN_TLS_KEY`를 설정하는 방식입니다.
-기본 `coturn/coturn:4.19.2-r0` 이미지는 `nobody`(UID/GID 65534)로 실행됩니다. 마운트한
+Compose는 검증된 `coturn/coturn:4.19.2-r0` manifest digest를 고정해 사용합니다. 이미지는
+`nobody`(UID/GID 65534)로 실행됩니다. 마운트한
 개인키는 이 사용자만 읽을 수 있도록 소유자·그룹과 권한을 맞추고, world-readable 권한은
 사용하지 마세요.
 

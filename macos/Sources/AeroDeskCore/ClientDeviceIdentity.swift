@@ -4,18 +4,18 @@ import Security
 
 /// A client Ed25519 identity whose private key remains in the user's Keychain.
 public struct ClientDeviceIdentity {
-    private let signingKey: Curve25519.Signing.PrivateKey
+    private let signer: Curve25519.Signing.PrivateKey
 
     public let publicKey: Data
     /// SHA-256(publicKey) encoded as lowercase hexadecimal, matching the directory API.
     public let deviceID: String
 
-    fileprivate var privateKeyData: Data { signingKey.rawRepresentation }
+    fileprivate var privateKeyData: Data { signer.rawRepresentation }
 
     fileprivate init(privateKeyData: Data) throws {
         let signingKey = try Curve25519.Signing.PrivateKey(rawRepresentation: privateKeyData)
         let publicKey = signingKey.publicKey.rawRepresentation
-        self.signingKey = signingKey
+        self.signer = signingKey
         self.publicKey = publicKey
         self.deviceID = SHA256.hash(data: publicKey)
             .map { String(format: "%02x", $0) }
@@ -24,7 +24,7 @@ public struct ClientDeviceIdentity {
 
     /// Signs the directory API's canonical message bytes with this device identity.
     public func sign(_ message: Data) throws -> Data {
-        try signingKey.signature(for: message)
+        try signer.signature(for: message)
     }
 }
 

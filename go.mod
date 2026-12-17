@@ -1,6 +1,8 @@
 module github.com/zxcv859500/Aerodesk
 
-go 1.24.0
+go 1.26.0
+
+toolchain go1.27.5
 
 require (
 	github.com/danieljoos/wincred v1.2.3
@@ -11,7 +13,7 @@ require (
 	github.com/pion/rtp v1.10.6
 	github.com/pion/turn/v5 v5.1.3
 	github.com/pion/webrtc/v4 v4.2.29
-	golang.org/x/sys v0.41.0
+	golang.org/x/sys v0.51.0
 	golang.org/x/time v0.14.0
 )
 
@@ -29,6 +31,6 @@ require (
 	github.com/pion/stun/v4 v4.0.1 // indirect
 	github.com/pion/transport/v5 v5.1.5 // indirect
 	github.com/wlynxg/anet v0.0.5 // indirect
-	golang.org/x/crypto v0.48.0 // indirect
-	golang.org/x/net v0.50.0 // indirect
+	golang.org/x/crypto v0.62.0 // indirect
+	golang.org/x/net v0.65.0 // indirect
 )
