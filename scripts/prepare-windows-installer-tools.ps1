@@ -28,9 +28,11 @@ $actualSha256 = (Get-FileHash -LiteralPath $innoSetupInstaller -Algorithm SHA256
 if ($actualSha256 -ne $innoSetupSha256) {
     throw "Inno Setup $innoSetupVersion SHA-256 mismatch: $actualSha256"
 }
-& $innoSetupInstaller /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-
-if ($LASTEXITCODE -ne 0) {
-    throw "Inno Setup $innoSetupVersion installation failed with exit code $LASTEXITCODE."
+$installerProcess = Start-Process -FilePath $innoSetupInstaller `
+    -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-' `
+    -Wait -PassThru
+if ($installerProcess.ExitCode -ne 0) {
+    throw "Inno Setup $innoSetupVersion installation failed with exit code $($installerProcess.ExitCode)."
 }
 
 $compilerCandidates = @(

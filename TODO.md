@@ -397,7 +397,10 @@ UI는 Microsoft Remote Desktop처럼 PC 목록과 원격 세션을 분리하는 
   - 2026-12-17 점검: Gitleaks 8.30.1 현재 트리 검사에서 누출 없음. Go OSV 28개 모듈 검사와
     govulncheck에서 취약점 0건, `npm audit`에서 취약점 0건을 확인했습니다. Go 모듈 세 개를
     보안 수정 버전으로 갱신하고 GitHub Actions·Docker image·Windows installer build tool을
-    immutable SHA/digest로 고정했으며,
+    immutable SHA/digest로 고정했으며, CI E2E에서 동적으로 받던 FFmpeg 의존성은 추적하는 H.264 fixture로
+    대체했습니다.
+    `npm run test:e2e`와 `E2E_TURN=1 npm run test:e2e`가 로컬 Linux에서 모두 통과해 fixture 기반 direct 및
+    forced-TURN 영상·복구 경로를 확인했습니다.
     Dependabot에 Swift·NuGet 생태계도 추가했습니다. 전체 Git 이력 검사에서 잡힌 네 항목은
     과거 로컬 테스트 fixture와 키 타입 식별자 오탐이었습니다. 현재 테스트 secret은
     실행마다 임의 생성하고 타입 식별자를 바꿨습니다. 현재 디렉터리 검사에서는 발견되지 않습니다.
