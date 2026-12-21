@@ -76,7 +76,7 @@ jobs:
         run: |
           mkdir -p dist/signing-input
           ditto -c -k --keepParent dist/AeroDesk.app dist/signing-input/AeroDesk-macos-arm64.app.zip
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: unsigned-macos-${{ needs.validate-source.outputs.version }}
           path: dist/signing-input/AeroDesk-macos-arm64.app.zip
@@ -136,7 +136,7 @@ jobs:
           Copy-Item build/identity-probe.exe dist/signing-input/
           New-Item -ItemType Directory -Path dist/signing-input/ui-checks -Force | Out-Null
           Copy-Item -Recurse windows/AeroDesk.WindowsClient.UiChecks/bin/Release/net10.0-windows/* dist/signing-input/ui-checks/
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: unsigned-windows-${{ needs.validate-source.outputs.version }}
           path: dist/signing-input/*
@@ -233,7 +233,7 @@ jobs:
           spctl --assess --type execute --verbose=2 "$app"
       - name: Verify signed DMG lifecycle
         run: ./scripts/test-macos-dmg.sh dist/AeroDesk-macos-arm64.dmg
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: AeroDesk-macos-arm64-signed-${{ needs.validate-source.outputs.version }}
           path: dist/AeroDesk-macos-arm64.dmg
@@ -307,7 +307,7 @@ jobs:
           finally {
               Pop-Location
           }
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: AeroDesk-windows-x64-signed-${{ needs.validate-source.outputs.version }}
           path: dist/AeroDesk-Setup-windows-x64.exe
