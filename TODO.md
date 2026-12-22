@@ -1885,6 +1885,15 @@ UI는 Microsoft Remote Desktop처럼 PC 목록과 원격 세션을 분리하는 
     Windows installer는 53,012,252 bytes, macOS DMG는 6,677,870 bytes였습니다. 서명되지 않은 preview임을
     Release 설명에 고지했습니다. 이로써 공개 다운로드·무결성·가상 설치 경로 기준은 충족되어 AD-039를 완료합니다.
     package signing/notarization 및 SmartScreen/Gatekeeper 신뢰는 AD-008에 남습니다.
+  - 추가 공개 Release (2026-12-22): `v0.1.1` annotated tag는 main commit
+    `3dca3e4c678abe618effbe53d61727be5a08188c`를 가리킵니다. Actions run
+    [#51181275645](https://github.com/zxcv859500/Aerodesk/actions/runs/51181275645)에서 Linux·Windows·macOS build/test,
+    Windows installer lifecycle, macOS DMG lifecycle, release asset checksum 검증과 `publish-release`가 모두 성공했습니다.
+    공개 [v0.1.1 unsigned preview Release](https://github.com/zxcv859500/Aerodesk/releases/tag/v0.1.1)는 prerelease입니다.
+    Windows installer와 Apple Silicon macOS DMG, `SHA256SUMS`를 공개 URL에서 내려받아 checksum을 다시 확인했습니다.
+    Windows installer SHA-256은 `d2ec3575136e32a4783909681370e3394f770f90e9a8ef75ed1bf56fcb6a6d20`,
+    macOS DMG SHA-256은 `5674cdf9fbf5d0b70a019836288f63c6fd1ce1fbda2ce7ee9752ec03aa182a13`입니다.
+    서명·공증과 SmartScreen/Gatekeeper 신뢰는 계속 AD-008에 남습니다.
 
 WindowServer 그리기 명령 전송, 별도 로그인 세션, FileVault 부팅 전 접속은
 **현재 설계 범위 밖**입니다. 커널 드라이버를 추가한다고 이 기능들이 자동으로
