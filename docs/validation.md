@@ -49,6 +49,17 @@ Windows installer SHA-256은 `c71d3892257d10402bff651f74f5e6edcb1fff752600659567
 `a33986a06ef7b7657bec60ecf5e73b4f78b3b2b3080f9db3e24ce9d2728aa16f`입니다. 공개 다운로드 경로와 가상 설치 검증을
 완료해 AD-039를 체크했습니다. Package signing/notarization, SmartScreen/Gatekeeper 신뢰는 AD-008에 남습니다.
 
+2026-12-22 `v0.1.1` annotated tag는 main commit `3dca3e4c678abe618effbe53d61727be5a08188c`를 가리킵니다.
+Tag Actions run [#51181275645](https://github.com/zxcv859500/Aerodesk/actions/runs/51181275645)의 Linux·Windows·macOS
+build/test, Windows installer lifecycle, macOS DMG lifecycle, checksum 검증과 `publish-release`가 모두 성공했습니다.
+공개 [v0.1.1 unsigned preview Release](https://github.com/zxcv859500/Aerodesk/releases/tag/v0.1.1)는 prerelease이며
+서명되지 않은 파일에 대한 경고를 표시합니다. 공개 URL에서 Windows installer (53,049,827 bytes), macOS arm64 DMG
+(6,771,179 bytes), `SHA256SUMS`를 내려받았습니다. `sha256sum -c SHA256SUMS`는 두 installer 모두 `OK`였습니다.
+Windows installer SHA-256은 `d2ec3575136e32a4783909681370e3394f770f90e9a8ef75ed1bf56fcb6a6d20`, macOS DMG SHA-256은
+`5674cdf9fbf5d0b70a019836288f63c6fd1ce1fbda2ce7ee9752ec03aa182a13`입니다. 이 결과는 CI 가상 검증과 공개 파일
+무결성을 확인하며, 실제 기기 신뢰 경고와 OS 동작을 확인한 것은 아닙니다. 서명·공증 및 SmartScreen/Gatekeeper 신뢰는
+AD-008에 남습니다.
+
 ### AD-035 Windows paired-session client 가상 검증 (2026-12-10)
 
 Cloud Linux에서 Docker Go 1.27.4 runner로 `go vet ./...`와 `go test -race ./...`가
