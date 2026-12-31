@@ -11,7 +11,7 @@ require (
 	github.com/pion/interceptor v0.1.53
 	github.com/pion/rtcp v1.2.21
 	github.com/pion/rtp v1.10.6
-	github.com/pion/turn/v5 v5.1.4
+	github.com/pion/turn/v5 v5.1.5
 	github.com/pion/webrtc/v4 v4.2.30
 	golang.org/x/sys v0.51.0
 	golang.org/x/time v0.16.0
